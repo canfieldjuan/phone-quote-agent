@@ -1,0 +1,33 @@
+{
+  "vehicle_classes": [
+    {"id": "sedan", "label": "sedan", "description": "A car, coupe, hatchback or sedan."},
+    {"id": "suv", "label": "SUV", "description": "An SUV or crossover."},
+    {"id": "truck", "label": "pickup truck", "description": "A pickup truck of any cab size."},
+    {"id": "van", "label": "van", "description": "A minivan or passenger van."}
+  ],
+  "packages": [
+    {"id": "exterior", "label": "exterior detail", "description": "Hand wash, wheels, tires, windows and a spray sealant. Outside only."},
+    {"id": "interior", "label": "interior detail", "description": "Vacuum, wipe-down of all surfaces, interior glass, and seat and carpet shampoo. Inside only."},
+    {"id": "full", "label": "full detail", "description": "The exterior detail and the interior detail together. Inside and outside."}
+  ],
+  "add_ons": [
+    {"id": "pet_hair", "label": "pet hair removal", "description": "Extra time to remove dog or cat hair from seats and carpet."},
+    {"id": "engine_bay", "label": "engine bay cleaning", "description": "Degrease and dress the engine compartment, under the hood."},
+    {"id": "headlight_restoration", "label": "headlight restoration", "description": "Sand and polish cloudy, foggy or yellowed headlights."},
+    {"id": "clay_wax", "label": "clay bar and wax", "description": "Clay bar treatment followed by a hand wax of the paint."},
+    {"id": "odor_treatment", "label": "odor treatment", "description": "Treatment for smoke, mildew or other lingering smells inside the vehicle."}
+  ],
+  "base_price_cents": {
+    "sedan": {"exterior": 6000, "interior": 9000, "full": 14000},
+    "suv": {"exterior": 7500, "interior": 11000, "full": 17000},
+    "truck": {"exterior": 8000, "interior": 11000, "full": 17500},
+    "van": {"exterior": 9000, "interior": 13000, "full": 20000}
+  },
+  "add_on_price_cents": {
+    "pet_hair": {"sedan": 3000, "suv": 4000, "truck": 4000, "van": 5000},
+    "engine_bay": {"sedan": 3500, "suv": 3500, "truck": 4500, "van": 4000},
+    "headlight_restoration": {"sedan": 5000, "suv": 5000, "truck": 5000, "van": 5000},
+    "clay_wax": {"sedan": 6000, "suv": 7500, "truck": 8000, "van": 9000},
+    "odor_treatment": {"sedan": 4500, "suv": 5500, "truck": 5500, "van": 6500}
+  }
+}

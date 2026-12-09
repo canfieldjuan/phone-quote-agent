@@ -1,0 +1,186 @@
+"""The menu and price table (contract section 3).
+
+A menu is parsed and validated once, then never changes. Anything that is not
+exactly the documented shape is rejected, so the rest of the code can treat a
+`Menu` as correct by construction.
+"""
+
+import hashlib
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from phone_quote_agent.money_shape import is_money_shaped
+
+ID_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,31}")
+LABEL_MAX = 40
+DESCRIPTION_MAX = 200
+PRICE_MIN_CENTS = 1
+PRICE_MAX_CENTS = 10_000_000
+
+_TOP_LEVEL_KEYS = frozenset(
+    {"vehicle_classes", "packages", "add_ons", "base_price_cents", "add_on_price_cents"}
+)
+_ITEM_KEYS = frozenset({"id", "label", "description"})
+
+
+class MenuError(ValueError):
+    """The menu file is not a valid menu. The process must not start."""
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    id: str
+    label: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class Menu:
+    vehicle_classes: tuple[Item, ...]
+    packages: tuple[Item, ...]
+    add_ons: tuple[Item, ...]
+    # Keyed (vehicle_class, package) and (add_on, vehicle_class). Only the price
+    # functions in pricing.py read these.
+    base_price_cents: Mapping[tuple[str, str], int]
+    add_on_price_cents: Mapping[tuple[str, str], int]
+    menu_version: str
+
+    def vehicle_class_ids(self) -> frozenset[str]:
+        return frozenset(i.id for i in self.vehicle_classes)
+
+    def package_ids(self) -> frozenset[str]:
+        return frozenset(i.id for i in self.packages)
+
+    def add_on_ids(self) -> frozenset[str]:
+        return frozenset(i.id for i in self.add_ons)
+
+    def label(self, item_id: str) -> str:
+        for item in (*self.vehicle_classes, *self.packages, *self.add_ons):
+            if item.id == item_id:
+                return item.label
+        raise KeyError(item_id)
+
+
+def load_menu(path: Path) -> Menu:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MenuError(f"cannot read menu file: {exc}") from exc
+    return parse_menu(text)
+
+
+def parse_menu(text: str) -> Menu:
+    data = _parse_strict_json(text)
+    if type(data) is not dict:
+        raise MenuError("menu must be a JSON object")
+    _require_exact_keys(data, _TOP_LEVEL_KEYS, "menu")
+
+    vehicle_classes = _parse_items(data["vehicle_classes"], "vehicle_classes")
+    packages = _parse_items(data["packages"], "packages")
+    add_ons = _parse_items(data["add_ons"], "add_ons")
+
+    seen: set[str] = set()
+    for item in (*vehicle_classes, *packages, *add_ons):
+        if item.id in seen:
+            raise MenuError(f"id {item.id!r} is used more than once")
+        seen.add(item.id)
+
+    vehicle_ids = [i.id for i in vehicle_classes]
+    base = _parse_price_map(
+        data["base_price_cents"], vehicle_ids, [i.id for i in packages], "base_price_cents"
+    )
+    add_on = _parse_price_map(
+        data["add_on_price_cents"], [i.id for i in add_ons], vehicle_ids, "add_on_price_cents"
+    )
+
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return Menu(
+        vehicle_classes=vehicle_classes,
+        packages=packages,
+        add_ons=add_ons,
+        base_price_cents=MappingProxyType(base),
+        add_on_price_cents=MappingProxyType(add_on),
+        menu_version=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+    )
+
+
+def _parse_strict_json(text: str) -> Any:
+    def reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise MenuError(f"duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    try:
+        # NaN and Infinity parse as floats and fail the exact-type checks below.
+        return json.loads(text, object_pairs_hook=reject_duplicates)
+    except json.JSONDecodeError as exc:
+        raise MenuError(f"menu is not valid JSON: {exc}") from exc
+
+
+def _require_exact_keys(obj: dict[str, Any], expected: frozenset[str], where: str) -> None:
+    actual = frozenset(obj)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise MenuError(f"{where}: missing keys {missing}, unexpected keys {extra}")
+
+
+def _parse_items(raw: Any, where: str) -> tuple[Item, ...]:
+    if type(raw) is not list:
+        raise MenuError(f"{where} must be a list")
+    items = []
+    for index, entry in enumerate(raw):
+        here = f"{where}[{index}]"
+        if type(entry) is not dict:
+            raise MenuError(f"{here} must be an object")
+        _require_exact_keys(entry, _ITEM_KEYS, here)
+        item_id, label, description = entry["id"], entry["label"], entry["description"]
+        if type(item_id) is not str or ID_PATTERN.fullmatch(item_id) is None:
+            raise MenuError(f"{here}: id {item_id!r} is not a valid id")
+        _check_line(label, LABEL_MAX, f"{here}.label")
+        _check_line(description, DESCRIPTION_MAX, f"{here}.description")
+        items.append(Item(id=item_id, label=label, description=description))
+    return tuple(items)
+
+
+def _check_line(value: Any, max_length: int, where: str) -> None:
+    if type(value) is not str:
+        raise MenuError(f"{where} must be a string")
+    if not 1 <= len(value) <= max_length:
+        raise MenuError(f"{where} must be 1 to {max_length} characters")
+    if not value.isprintable():
+        raise MenuError(f"{where} must be one printable line")
+    if is_money_shaped(value):
+        raise MenuError(f"{where} must not state money")
+
+
+def _parse_price_map(
+    raw: Any, outer_ids: list[str], inner_ids: list[str], where: str
+) -> dict[tuple[str, str], int]:
+    if type(raw) is not dict:
+        raise MenuError(f"{where} must be an object")
+    _require_exact_keys(raw, frozenset(outer_ids), where)
+    prices: dict[tuple[str, str], int] = {}
+    for outer in outer_ids:
+        row = raw[outer]
+        if type(row) is not dict:
+            raise MenuError(f"{where}.{outer} must be an object")
+        _require_exact_keys(row, frozenset(inner_ids), f"{where}.{outer}")
+        for inner in inner_ids:
+            cents = row[inner]
+            # `type(...) is int` on purpose: True is an int subclass and 150.0 is a float.
+            if type(cents) is not int or not PRICE_MIN_CENTS <= cents <= PRICE_MAX_CENTS:
+                raise MenuError(
+                    f"{where}.{outer}.{inner} must be an integer from "
+                    f"{PRICE_MIN_CENTS} to {PRICE_MAX_CENTS}"
+                )
+            prices[(outer, inner)] = cents
+    return prices
