@@ -193,3 +193,153 @@ def test_trace_file_is_private_and_never_overwritten(config, recorder):
         import os
 
         os.close(os.open(recorder.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+
+
+# --- unverified input cannot fill the disk ----------------------------------------
+
+TWILIO_SIZED_FORM = {**FORM, **{f"Field{i}": "x" * 40 for i in range(60)}}  # about 3 KiB
+
+
+def test_body_at_the_cap_is_read_and_one_byte_over_is_refused(client, config, recorder):
+    from cr_trace.app import MAX_BODY_BYTES
+
+    headers = {"content-type": "application/x-www-form-urlencoded"}
+    at_cap = client.post("/voice", content=b"a=" + b"x" * (MAX_BODY_BYTES - 2), headers=headers)
+    assert at_cap.status_code == 403  # read in full, then refused for its missing signature
+    over = client.post("/voice", content=b"a=" + b"x" * (MAX_BODY_BYTES - 1), headers=headers)
+    assert over.status_code == 413
+    recs = records(recorder)
+    assert [r["kind"] for r in recs] == ["run_start", "http_request", "http_oversize"]
+    assert recs[2]["declared_length"] == str(MAX_BODY_BYTES + 1)
+    assert set(recs[2]) == {"seq", "t_ms", "wall", "kind", "route", "declared_length"}
+
+
+@pytest.mark.parametrize("route", ["voice", "connect-action"])
+def test_large_body_is_refused_with_a_small_record(client, recorder, route):
+    before = recorder.path.stat().st_size
+    response = client.post(
+        f"/{route}",
+        content=b"a=" + b"x" * (5 * 1024 * 1024),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == 413
+    assert recorder.path.stat().st_size - before < 300
+
+
+def test_streamed_body_without_a_length_is_stopped_at_the_cap(client, recorder):
+    def chunks():
+        for _ in range(200):
+            yield b"x" * 1024
+
+    before = recorder.path.stat().st_size
+    response = client.post("/voice", content=chunks())
+    assert response.status_code == 413
+    assert recorder.path.stat().st_size - before < 300
+
+
+# "\xb2" is a superscript two: str.isdigit() accepts it and int() does not.
+@pytest.mark.parametrize("length", ["abc", "-5", "1e3", "\xb2", "99999999"])
+def test_dishonest_content_length_is_refused(app, length):
+    """Refused on the header alone: the three-byte body is never the reason."""
+    import anyio
+
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": b"a=1", "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/voice",
+        "raw_path": b"/voice",
+        "query_string": b"",
+        "headers": [(b"content-length", length.encode("latin-1"))],
+        "server": ("testserver", 80),
+        "client": ("testclient", 1),
+        "scheme": "http",
+        "http_version": "1.1",
+    }
+    anyio.run(app, scope, receive, send)
+    assert sent[0]["status"] == 413
+
+
+def test_many_unsigned_requests_cannot_pass_the_budget(config, tmp_path):
+    from cr_trace.app import create_app
+    from cr_trace.recorder import Recorder
+
+    budget = 20_000
+    recorder = Recorder(tmp_path, unverified_budget=budget)
+    client = TestClient(create_app(config, recorder))
+    start = recorder.path.stat().st_size
+    for _ in range(100):
+        assert post(client, "/voice", form=TWILIO_SIZED_FORM, signature="bad").status_code == 403
+        assert client.post("/voice", content=b"x" * 200_000).status_code == 413
+    assert recorder.path.stat().st_size - start <= budget
+    recorder.close()
+    recs = records(recorder)
+    assert recs[-1]["kind"] == "unverified_dropped"
+    kept = sum(r["kind"] in ("http_request", "http_oversize") for r in recs)
+    assert kept + recs[-1]["count"] == 200
+    assert recorder.path.stat().st_size - start <= budget + 200
+
+
+def test_signed_requests_are_recorded_in_full_whatever_the_budget(config, tmp_path, sign):
+    from cr_trace.app import create_app
+    from cr_trace.recorder import Recorder
+
+    recorder = Recorder(tmp_path, unverified_budget=0)
+    client = TestClient(create_app(config, recorder))
+    signature = sign(config.voice_url, TWILIO_SIZED_FORM)
+    assert post(client, "/voice", form=TWILIO_SIZED_FORM, signature="bad").status_code == 403
+    for _ in range(3):
+        response = post(client, "/voice", form=TWILIO_SIZED_FORM, signature=signature)
+        assert response.status_code == 200
+    recorder.close()
+    recs = records(recorder)
+    assert [r["kind"] for r in recs] == ["run_start"] + ["http_request"] * 3 + [
+        "unverified_dropped"
+    ]
+    assert all(r["form"] == TWILIO_SIZED_FORM for r in recs[1:4])
+    assert recs[-1]["count"] == 1
+    assert [r["seq"] for r in recs] == list(range(len(recs)))
+
+
+def test_wrong_signature_within_budget_is_recorded_in_full(client, recorder):
+    assert post(client, "/voice", form=TWILIO_SIZED_FORM, signature="bad").status_code == 403
+    recorder.close()
+    recs = records(recorder)
+    assert [r["kind"] for r in recs] == ["run_start", "http_request"]
+    assert recs[1]["form"] == TWILIO_SIZED_FORM
+    assert recs[1]["signature_valid"] is False
+    assert ["x-twilio-signature", "bad"] in recs[1]["headers"]
+
+
+def test_budget_boundary_is_exact(tmp_path, monkeypatch):
+    import datetime as real
+
+    from cr_trace import recorder as module
+
+    class FixedClock(real.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(module, "datetime", FixedClock)
+    monkeypatch.setattr(module.time, "monotonic_ns", lambda: 0)
+    for name in "abc":
+        (tmp_path / name).mkdir()
+    probe = module.Recorder(tmp_path / "a", unverified_budget=10**6)
+    probe.record_unverified("k", pad="x")
+    size = len(probe.path.read_bytes())
+
+    exact = module.Recorder(tmp_path / "b", unverified_budget=size)
+    exact.record_unverified("k", pad="x")
+    assert len(exact.path.read_bytes()) == size
+
+    short = module.Recorder(tmp_path / "c", unverified_budget=size - 1)
+    short.record_unverified("k", pad="x")
+    assert short.path.read_bytes() == b""
