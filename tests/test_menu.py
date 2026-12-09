@@ -1,0 +1,267 @@
+import json
+
+import pytest
+
+from phone_quote_agent.menu import MenuError, load_menu, parse_menu
+
+
+def parse(raw: dict):
+    return parse_menu(json.dumps(raw))
+
+
+def test_sample_menu_loads(menu):
+    assert [i.id for i in menu.vehicle_classes] == ["sedan", "suv", "truck", "van"]
+    assert [i.id for i in menu.packages] == ["exterior", "interior", "full"]
+    assert len(menu.add_ons) == 5
+    assert menu.label("suv") == "SUV"
+    assert len(menu.menu_version) == 64
+
+
+def test_menu_is_immutable(menu):
+    with pytest.raises(TypeError):
+        menu.base_price_cents[("sedan", "full")] = 1
+    with pytest.raises(AttributeError):
+        menu.packages = ()
+
+
+def test_unreadable_file_is_a_menu_error(tmp_path):
+    with pytest.raises(MenuError):
+        load_menu(tmp_path / "missing.json")
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(b"\xff\xfe")
+    with pytest.raises(MenuError):
+        load_menu(bad)
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '"menu"', "null", "3"])
+def test_not_a_json_object(text):
+    with pytest.raises(MenuError):
+        parse_menu(text)
+
+
+def test_duplicate_json_key_rejected(raw_menu):
+    text = json.dumps(raw_menu)
+    assert parse_menu(text)
+    duplicated = text[:-1] + ', "packages": []}'
+    with pytest.raises(MenuError, match="duplicate key"):
+        parse_menu(duplicated)
+
+
+def test_nan_rejected(raw_menu):
+    text = json.dumps(raw_menu).replace("6000", "NaN", 1)
+    with pytest.raises(MenuError):
+        parse_menu(text)
+
+
+# --- no extra keys, no missing keys -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key", ["vehicle_classes", "packages", "add_ons", "base_price_cents", "add_on_price_cents"]
+)
+def test_missing_top_level_key(raw_menu, key):
+    del raw_menu[key]
+    with pytest.raises(MenuError):
+        parse(raw_menu)
+
+
+def test_extra_top_level_key(raw_menu):
+    raw_menu["menu_version"] = "abc"
+    with pytest.raises(MenuError):
+        parse(raw_menu)
+
+
+@pytest.mark.parametrize("group", ["vehicle_classes", "packages", "add_ons"])
+def test_item_shape(raw_menu, group):
+    assert parse(raw_menu)
+
+    extra = json.loads(json.dumps(raw_menu))
+    extra[group][0]["price"] = 100
+    with pytest.raises(MenuError):
+        parse(extra)
+
+    for key in ("id", "label", "description"):
+        missing = json.loads(json.dumps(raw_menu))
+        del missing[group][0][key]
+        with pytest.raises(MenuError):
+            parse(missing)
+
+    not_object = json.loads(json.dumps(raw_menu))
+    not_object[group][0] = "sedan"
+    with pytest.raises(MenuError):
+        parse(not_object)
+
+    not_list = json.loads(json.dumps(raw_menu))
+    not_list[group] = {}
+    with pytest.raises(MenuError):
+        parse(not_list)
+
+
+# --- ids ------------------------------------------------------------------------------
+
+
+def rename_add_on(raw: dict, old: str, new) -> dict:
+    for item in raw["add_ons"]:
+        if item["id"] == old:
+            item["id"] = new
+    raw["add_on_price_cents"][new if isinstance(new, str) else "x"] = raw["add_on_price_cents"].pop(
+        old
+    )
+    return raw
+
+
+@pytest.mark.parametrize("good", ["a", "a_1", "pet_hair2", "a" * 32])
+def test_valid_ids(raw_menu, good):
+    assert parse(rename_add_on(raw_menu, "pet_hair", good))
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "Sedan", "1abc", "_a", "a-b", "a b", "a" * 33, "pet_hair\n", "é", 7, None]
+)
+def test_invalid_ids(raw_menu, bad):
+    with pytest.raises(MenuError):
+        parse(rename_add_on(raw_menu, "pet_hair", bad))
+
+
+def test_duplicate_id_in_one_list(raw_menu):
+    raw_menu["add_ons"].append(dict(raw_menu["add_ons"][0]))
+    with pytest.raises(MenuError, match="more than once"):
+        parse(raw_menu)
+
+
+def test_duplicate_id_across_lists(raw_menu):
+    # An add-on named like a package, with both price maps kept total.
+    with pytest.raises(MenuError, match="more than once"):
+        parse(rename_add_on(raw_menu, "pet_hair", "full"))
+
+
+# --- labels and descriptions ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [("label", 40), ("description", 200)],
+)
+def test_text_length_bounds(raw_menu, field, limit):
+    for good in ("x", "x" * limit):
+        raw_menu["packages"][0][field] = good
+        assert parse(raw_menu)
+    for bad in ("", "x" * (limit + 1)):
+        raw_menu["packages"][0][field] = bad
+        with pytest.raises(MenuError):
+            parse(raw_menu)
+
+
+@pytest.mark.parametrize("field", ["label", "description"])
+@pytest.mark.parametrize("bad", ["two\nlines", "tab\there", "bell\x07", 5, None, ["x"]])
+def test_text_must_be_one_printable_line(raw_menu, field, bad):
+    raw_menu["add_ons"][0][field] = bad
+    with pytest.raises(MenuError):
+        parse(raw_menu)
+
+
+@pytest.mark.parametrize("field", ["label", "description"])
+@pytest.mark.parametrize("bad", ["our $199 special", "only 20 bucks", "Ninety dollars off"])
+def test_text_must_not_state_money(raw_menu, field, bad):
+    raw_menu["add_ons"][0][field] = bad
+    with pytest.raises(MenuError, match="money"):
+        parse(raw_menu)
+
+
+@pytest.mark.parametrize("field", ["label", "description"])
+def test_text_with_plain_numbers_and_lookalikes_passes(raw_menu, field):
+    raw_menu["add_ons"][0][field] = "2 coats, 100 percent hand done"
+    assert parse(raw_menu)
+
+
+# --- prices ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("good", [1, 2, 9_999_999, 10_000_000])
+def test_price_bounds_pass(raw_menu, good):
+    raw_menu["base_price_cents"]["sedan"]["full"] = good
+    raw_menu["add_on_price_cents"]["pet_hair"]["van"] = good
+    assert parse(raw_menu)
+
+
+@pytest.mark.parametrize("bad", [0, -1, 10_000_001, 1.5, 100.0, "100", True, False, None, [100]])
+@pytest.mark.parametrize("table", ["base", "add_on"])
+def test_price_bounds_fail(raw_menu, bad, table):
+    if table == "base":
+        raw_menu["base_price_cents"]["sedan"]["full"] = bad
+    else:
+        raw_menu["add_on_price_cents"]["pet_hair"]["van"] = bad
+    with pytest.raises(MenuError):
+        parse(raw_menu)
+
+
+def test_base_price_map_must_be_total_and_exact(raw_menu):
+    missing_pair = json.loads(json.dumps(raw_menu))
+    del missing_pair["base_price_cents"]["van"]["full"]
+    with pytest.raises(MenuError):
+        parse(missing_pair)
+
+    missing_row = json.loads(json.dumps(raw_menu))
+    del missing_row["base_price_cents"]["van"]
+    with pytest.raises(MenuError):
+        parse(missing_row)
+
+    extra_row = json.loads(json.dumps(raw_menu))
+    extra_row["base_price_cents"]["boat"] = dict(extra_row["base_price_cents"]["van"])
+    with pytest.raises(MenuError):
+        parse(extra_row)
+
+    extra_pair = json.loads(json.dumps(raw_menu))
+    extra_pair["base_price_cents"]["van"]["ceramic"] = 100
+    with pytest.raises(MenuError):
+        parse(extra_pair)
+
+    row_not_object = json.loads(json.dumps(raw_menu))
+    row_not_object["base_price_cents"]["van"] = 100
+    with pytest.raises(MenuError):
+        parse(row_not_object)
+
+
+def test_add_on_price_map_must_be_total_and_exact(raw_menu):
+    missing_pair = json.loads(json.dumps(raw_menu))
+    del missing_pair["add_on_price_cents"]["clay_wax"]["truck"]
+    with pytest.raises(MenuError):
+        parse(missing_pair)
+
+    missing_row = json.loads(json.dumps(raw_menu))
+    del missing_row["add_on_price_cents"]["clay_wax"]
+    with pytest.raises(MenuError):
+        parse(missing_row)
+
+    extra_row = json.loads(json.dumps(raw_menu))
+    extra_row["add_on_price_cents"]["ceramic"] = dict(extra_row["add_on_price_cents"]["clay_wax"])
+    with pytest.raises(MenuError):
+        parse(extra_row)
+
+    extra_pair = json.loads(json.dumps(raw_menu))
+    extra_pair["add_on_price_cents"]["clay_wax"]["boat"] = 100
+    with pytest.raises(MenuError):
+        parse(extra_pair)
+
+    map_not_object = json.loads(json.dumps(raw_menu))
+    map_not_object["add_on_price_cents"] = []
+    with pytest.raises(MenuError):
+        parse(map_not_object)
+
+
+# --- menu_version ---------------------------------------------------------------------
+
+
+def test_menu_version_ignores_formatting_and_key_order(raw_menu):
+    compact = json.dumps(raw_menu, separators=(",", ":"))
+    spaced = json.dumps(dict(reversed(list(raw_menu.items()))), indent=4)
+    assert parse_menu(compact).menu_version == parse_menu(spaced).menu_version
+
+
+def test_menu_version_changes_with_content(raw_menu):
+    before = parse(raw_menu).menu_version
+    raw_menu["base_price_cents"]["sedan"]["full"] += 1
+    price_changed = parse(raw_menu).menu_version
+    raw_menu["packages"][0]["label"] = "outside detail"
+    label_changed = parse(raw_menu).menu_version
+    assert len({before, price_changed, label_changed}) == 3
