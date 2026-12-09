@@ -217,3 +217,28 @@ def test_public_host_is_checked_even_when_no_header_carries_it():
     records[4]["text"] = json.dumps({"type": "prompt", "voicePrompt": f"call {HOST} back"})
     with pytest.raises(RedactionLeak):
         redact_lines([json.dumps(r) for r in records])
+
+
+@pytest.mark.parametrize(
+    "name",
+    ['Jane "JJ" Doe', "back\\slash name", "tab\tin name", "line\nbreak name", "ünïcode näme"],
+)
+def test_sensitive_values_that_json_would_escape_are_still_caught(name):
+    """The check runs on decoded strings: a value with quotes, backslashes or
+    control characters looks different once serialized."""
+    records = raw_trace()
+    setup = json.loads(records[3]["text"])
+    setup["callerName"] = name
+    records[3]["text"] = json.dumps(setup)
+    assert name not in "\n".join(redact_lines([json.dumps(r) for r in records]))
+
+    records[4]["text"] = json.dumps({"type": "prompt", "voicePrompt": f"this is {name} calling"})
+    with pytest.raises(RedactionLeak):
+        redact_lines([json.dumps(r) for r in records])
+
+
+def test_a_sensitive_value_used_as_a_key_is_caught():
+    records = raw_trace()
+    records[4]["text"] = json.dumps({"type": "prompt", "voicePrompt": "hi", CALL_SID: True})
+    with pytest.raises(RedactionLeak):
+        redact_lines([json.dumps(r) for r in records])

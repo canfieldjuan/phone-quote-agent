@@ -12,6 +12,7 @@ Usage: uv run python -m cr_trace.redact RAW.jsonl REDACTED.jsonl
 
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -72,13 +73,29 @@ class RedactionLeak(RuntimeError):
 
 def redact_lines(raw_lines: list[str]) -> list[str]:
     records = [json.loads(line) for line in raw_lines if line.strip()]
-    out = [json.dumps(_redact_record(r), ensure_ascii=False) for r in records]
-    text = "\n".join(out)
-    leaked = sorted(lit for lit in _sensitive_literals(records) if lit in text)
+    redacted = [_redact_record(r) for r in records]
+    # Search the decoded strings, not the serialized JSON: serializing escapes
+    # quotes, backslashes and control characters, which would hide a match.
+    published = list(_strings(redacted))
+    literals = _sensitive_literals(records)
+    leaked = {lit for lit in literals if any(lit in text for text in published)}
     if leaked:
         # Report how many, never the values themselves.
         raise RedactionLeak(f"{len(leaked)} sensitive value(s) would have been published")
-    return out
+    return [json.dumps(r, ensure_ascii=False) for r in redacted]
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every string that would be published: values and keys, at any depth."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
 
 
 def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
