@@ -71,3 +71,19 @@ Say nothing private on the call: what is said stays in the redacted trace.
    (Partial prompts.)
 6. Press a keypad digit.
 7. Say "goodbye". (End message and action callback.)
+
+## Redact
+
+```bash
+cd tools && uv run python -m cr_trace.redact /path/to/raw-trace-....jsonl ../docs/traces/NAME.jsonl
+```
+
+Values are copied only for keys on an allow-list. Every other string becomes
+`<redacted:LENGTH>`, so a message shape nobody has seen yet stays visible
+without its contents. The redactor then searches its own output for every
+sensitive value found in the raw trace and writes nothing if one is present.
+Extending the allow-list is a reviewed change.
+
+A request without a valid signature could have come from anyone while the
+tunnel was open. For those the redacted trace keeps only the route, the
+failed signature result, and how many headers and form fields there were.
