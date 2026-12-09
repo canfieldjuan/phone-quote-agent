@@ -1,5 +1,6 @@
 """The quote form: one call's selection and its version (contract section 4)."""
 
+from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -40,22 +41,22 @@ class QuoteForm:
         return self._version
 
     def set_vehicle_class(self, item_id: str) -> Outcome:
-        if item_id not in self._menu.vehicle_class_ids():
+        if not _is_one_of(item_id, self._menu.vehicle_class_ids()):
             return Outcome.REJECTED
         return self._apply(replace(self._selection, vehicle_class=item_id))
 
     def set_package(self, item_id: str) -> Outcome:
-        if item_id not in self._menu.package_ids():
+        if not _is_one_of(item_id, self._menu.package_ids()):
             return Outcome.REJECTED
         return self._apply(replace(self._selection, package=item_id))
 
     def add_add_on(self, item_id: str) -> Outcome:
-        if item_id not in self._menu.add_on_ids():
+        if not _is_one_of(item_id, self._menu.add_on_ids()):
             return Outcome.REJECTED
         return self._apply(replace(self._selection, add_ons=self._selection.add_ons | {item_id}))
 
     def remove_add_on(self, item_id: str) -> Outcome:
-        if item_id not in self._menu.add_on_ids():
+        if not _is_one_of(item_id, self._menu.add_on_ids()):
             return Outcome.REJECTED
         return self._apply(replace(self._selection, add_ons=self._selection.add_ons - {item_id}))
 
@@ -65,3 +66,10 @@ class QuoteForm:
         self._selection = new
         self._version += 1
         return Outcome.CHANGED
+
+
+def _is_one_of(item_id: object, ids: Set[str]) -> bool:
+    """True only for a string that is in `ids`. Callers pass values that came
+    from outside, so anything that is not a string (including unhashable values,
+    which would make a set lookup raise) is simply not a menu id."""
+    return type(item_id) is str and item_id in ids

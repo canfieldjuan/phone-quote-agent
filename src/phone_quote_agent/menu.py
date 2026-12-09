@@ -121,8 +121,12 @@ def _parse_strict_json(text: str) -> Any:
     try:
         # NaN and Infinity parse as floats and fail the exact-type checks below.
         return json.loads(text, object_pairs_hook=reject_duplicates)
-    except json.JSONDecodeError as exc:
-        raise MenuError(f"menu is not valid JSON: {exc}") from exc
+    except MenuError:
+        raise
+    except (ValueError, RecursionError) as exc:
+        # ValueError covers malformed JSON and an integer literal too long to
+        # convert; RecursionError covers nesting too deep to parse.
+        raise MenuError(f"menu is not valid JSON: {type(exc).__name__}: {exc}") from exc
 
 
 def _require_exact_keys(obj: dict[str, Any], expected: frozenset[str], where: str) -> None:

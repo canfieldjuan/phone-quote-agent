@@ -20,6 +20,8 @@ def test_sample_menu_loads(menu):
 def test_menu_is_immutable(menu):
     with pytest.raises(TypeError):
         menu.base_price_cents[("sedan", "full")] = 1
+    with pytest.raises(TypeError):
+        menu.add_on_price_cents[("pet_hair", "sedan")] = 1
     with pytest.raises(AttributeError):
         menu.packages = ()
 
@@ -43,8 +45,17 @@ def test_duplicate_json_key_rejected(raw_menu):
     text = json.dumps(raw_menu)
     assert parse_menu(text)
     duplicated = text[:-1] + ', "packages": []}'
-    with pytest.raises(MenuError, match="duplicate key"):
+    with pytest.raises(MenuError, match=r"^duplicate key .packages.$"):
         parse_menu(duplicated)
+
+
+def test_parser_failures_are_menu_errors(raw_menu):
+    """Inputs the JSON parser itself gives up on must still be a MenuError."""
+    huge_integer = json.dumps(raw_menu).replace("6000", "9" * 5000, 1)
+    with pytest.raises(MenuError, match="ValueError"):
+        parse_menu(huge_integer)
+    with pytest.raises(MenuError, match="RecursionError"):
+        parse_menu("[" * 100_000)
 
 
 def test_nan_rejected(raw_menu):
@@ -88,12 +99,12 @@ def test_item_shape(raw_menu, group):
 
     not_object = json.loads(json.dumps(raw_menu))
     not_object[group][0] = "sedan"
-    with pytest.raises(MenuError):
+    with pytest.raises(MenuError, match=r"\[0\] must be an object"):
         parse(not_object)
 
     not_list = json.loads(json.dumps(raw_menu))
     not_list[group] = {}
-    with pytest.raises(MenuError):
+    with pytest.raises(MenuError, match=f"{group} must be a list"):
         parse(not_list)
 
 
@@ -218,8 +229,13 @@ def test_base_price_map_must_be_total_and_exact(raw_menu):
 
     row_not_object = json.loads(json.dumps(raw_menu))
     row_not_object["base_price_cents"]["van"] = 100
-    with pytest.raises(MenuError):
+    with pytest.raises(MenuError, match=r"base_price_cents\.van must be an object"):
         parse(row_not_object)
+
+    map_not_object = json.loads(json.dumps(raw_menu))
+    map_not_object["base_price_cents"] = []
+    with pytest.raises(MenuError, match="base_price_cents must be an object"):
+        parse(map_not_object)
 
 
 def test_add_on_price_map_must_be_total_and_exact(raw_menu):
@@ -245,8 +261,13 @@ def test_add_on_price_map_must_be_total_and_exact(raw_menu):
 
     map_not_object = json.loads(json.dumps(raw_menu))
     map_not_object["add_on_price_cents"] = []
-    with pytest.raises(MenuError):
+    with pytest.raises(MenuError, match="add_on_price_cents must be an object"):
         parse(map_not_object)
+
+    row_not_object = json.loads(json.dumps(raw_menu))
+    row_not_object["add_on_price_cents"]["clay_wax"] = [100]
+    with pytest.raises(MenuError, match=r"add_on_price_cents\.clay_wax must be an object"):
+        parse(row_not_object)
 
 
 # --- menu_version ---------------------------------------------------------------------
