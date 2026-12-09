@@ -4,7 +4,14 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
+
+# Secrets. Only the placeholder example is tracked.
 .env
+.env.*
 *.env
+*.env.*
 !config/example.env
-traces/
+
+# Raw call traces hold phone numbers and signatures. The trace tool also
+# refuses to write them inside the repository. Redacted traces live in docs/traces/.
+raw-trace-*
