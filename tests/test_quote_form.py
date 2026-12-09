@@ -3,6 +3,10 @@ import pytest
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
 
 
+class StrSubclass(str):
+    pass
+
+
 @pytest.fixture
 def form(menu) -> QuoteForm:
     return QuoteForm(menu)
@@ -66,6 +70,34 @@ def test_ids_outside_the_right_menu_list_are_rejected(form, operation, bad_id):
     form.add_add_on("pet_hair")
     before = (form.selection, form.version)
     assert getattr(form, operation)(bad_id) is Outcome.REJECTED
+    assert (form.selection, form.version) == before
+
+
+@pytest.mark.parametrize(
+    "not_a_string",
+    [
+        None,
+        7,
+        1.5,
+        True,
+        b"suv",
+        ("suv",),
+        frozenset({"suv"}),
+        ["suv"],
+        {"suv"},
+        {"id": "suv"},
+        StrSubclass("suv"),  # equal to a menu id, but not exactly a str
+    ],
+)
+@pytest.mark.parametrize(
+    "operation", ["set_vehicle_class", "set_package", "add_add_on", "remove_add_on"]
+)
+def test_non_string_ids_are_rejected_not_raised(form, operation, not_a_string):
+    form.set_vehicle_class("suv")
+    form.set_package("full")
+    form.add_add_on("pet_hair")
+    before = (form.selection, form.version)
+    assert getattr(form, operation)(not_a_string) is Outcome.REJECTED
     assert (form.selection, form.version) == before
 
 
