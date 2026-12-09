@@ -1,0 +1,156 @@
+# Phone quote agent: build sheet
+
+Status: FIXED. The operator accepted it on 2026-12-09. Changes follow section 2.
+Written by the oversight session on 2026-12-08.
+Pinned contract: `docs/CONTRACT.md` at `ebde699` (oversight PASS 2026-12-08,
+operator accepted 2026-12-09).
+
+This sheet says what gets built, in what order, and what proves each piece.
+`docs/CONTRACT.md` says how the agent must behave. Where they disagree, the
+contract wins and this sheet gets amended.
+
+## 1. How this sheet is used
+
+- The coding session builds only what is on this sheet, in this order.
+- The oversight session reviews every pull request against the slice it names
+  and the contract sections that slice lists.
+- This sheet does not track progress. Progress is the pull request list and
+  the oversight review records. That keeps this file unchanged while work
+  lands.
+
+## 2. Changing it
+
+- New work, a dropped slice, or a changed order: amend this sheet in its own
+  commit, oversight reviews it, the operator accepts it, then the work starts.
+- New or changed behavior: amend the contract first, in its own commit, under
+  the same review and acceptance. Never in the same commit as code.
+- A pull request that needs something not on this sheet stops and asks.
+
+## 3. What is fixed
+
+| Item | Value | Source |
+|---|---|---|
+| Product | Inbound phone quote agent that texts the confirmed quote | Contract section 1 |
+| Sample business | Mobile auto detailing | Operator, 2026-12-08: "auto detailing is fine" |
+| Voice layer | Twilio Conversation Relay | Contract section 1 |
+| Code base | The existing local repository, pushed to a new public one. No code from any other project | Coding session recommendation, hackathon rules |
+| Prices | Invented samples unless D3 says otherwise | Contract section 3 |
+| V1 scope | One inbound call, one vehicle, one quote that can change, a text of each confirmed version, hand-off to a person | Contract sections 1 and 6.5 |
+| Not in V1 | Booking, payment, calendars, outbound calls, several vehicles, other languages, customer records | Contract section 1 |
+
+## 4. Hackathon facts
+
+Reported by the coding session from `twilio.devpost.com/rules` on 2026-12-08.
+Oversight has not re-read the rules page.
+
+- Submissions close 2027-01-25, 5:00 pm PT.
+- The agent's number must stay reachable through 2027-02-16.
+- The repository must be public, with a license file that shows in the
+  repository's About section.
+- Demo video under 3 minutes, a text description, and a number judges can dial.
+- Work must be new or significantly changed after 2026-12-01.
+- Official Rules section 4: "Some Twilio features, including Conversation
+  Relay, are not available on trial accounts."
+- A promo code (USD 25, one per entrant, first come first served) must be
+  requested by 2027-01-22 noon PT; none are fulfilled from 2026-12-23 to
+  2027-01-04.
+
+Checked by oversight in Twilio's docs on 2026-12-08: the Twilio account must
+accept the Predictive and Generative AI/ML Features Addendum in the console
+before Conversation Relay works.
+
+## 5. What the operator provides
+
+Nothing here is created or bought by either session without the operator's go.
+
+| Needed | For |
+|---|---|
+| A Twilio account that is not a trial account, with the addendum accepted, and one phone number | Slice 3 onward |
+| Permission to run a temporary tunnel from the dev machine for test calls | Slice 3 |
+| The public repository (D2) and the go to push the existing history | Slice 1 |
+| A model API key, supplied through the environment | Slice 7 |
+| A host for the server (D5) | Slice 8 |
+
+## 6. Decisions still open (operator)
+
+Each one blocks the slice named beside it, not the slices before it.
+
+| Id | Decision | Blocks |
+|---|---|---|
+| D1 | Model and its fallback | Slice 7 |
+| D2 | Repository name, owner, license | Slice 1 |
+| D3 | Invented price list or a real detailer's menu with permission | Checkpoint B |
+| D4 | Owner number for hand-off, and whether the owner is sent the caller's number so a callback can be promised | Slice 10 |
+| D5 | Hosting provider | Slice 8 |
+| D6 | Opening line: whether the agent says it is automated and that prices are samples | Slice 6 |
+
+## 7. Slices
+
+One slice is one pull request, or several when it would pass about 1,000 lines
+including tests. Every pull request title starts with its slice number.
+Evidence numbers are items in contract section 12.
+
+| # | Slice | Contract sections | Done when |
+|---|---|---|---|
+| 0 | Contract and this sheet accepted | all | The operator accepts both in their own words |
+| 1 | Repository: push the existing local history to the new public repository; add license, README stub, Python project, test runner, CI on every pull request, example config with no secrets | 11 | CI runs and passes; license shows in About |
+| 2 | Menu, quote form, price functions. No network | 3, 4, 5 | Evidence 1, 2, 3 |
+| 3 | Conversation Relay trace, under the rules in section 8. Then the contract amendment that follows from it | 6.2, 6.2a, 7 (silence row), 8 | Evidence 12, and the captured handshake for evidence 8. Oversight reviews the trace. Contract 6.2 and 6.2a are confirmed or amended, the notes in the oversight review of `ebde699` are folded in, and the operator accepts the amendment |
+| 4 | Call session state machine and the replay harness, with a scripted model, including the off-menu line. No network. Does not start before slice 3 is done | 6.1, 6.2, 6.2a, 6.4, 8 | Evidence 4, and the stale model result and reply deadline scripts of evidence 6 |
+| 5 | Money channel: price templates, the model view, the backstop | 6.3 | Evidence 5 |
+| 6 | Twilio edge: signed webhook that returns TwiML, the opening line, signed WebSocket handshake, message parsing, wiring to the call session | 6.7, 7 (signature rows), 8 | Evidence 8 |
+| 7 | Model adapter: tool schemas generated from the menu, streamed replies, stale-turn discard, model-failure row | 2, 6.4, 7 | Adapter tests pass against recorded model outputs |
+| 8 | Deployment: public https and wss, secrets from the environment, the number pointed at it | 11 | A signed request from Twilio reaches the deployed server |
+| A | **Checkpoint: first live call, no text yet** | | A real call gets a quote, a mid-call change, the new read-back and a confirmation. Delay from end of caller speech to start of agent speech is measured |
+| 9 | Text message and consent | 6.5 | Evidence 7, and the one-SMS script of evidence 6 |
+| 10 | Hand-off and the remaining failure rows: silence, call cap, concurrency cap | 6.2a, 6.6, 7, 8 | Each of those rows has a test that fails when the behavior is removed; the silence and admission scripts of evidence 6 |
+| 11 | Evidence closure | 12 | Evidence 9 and 10 |
+| B | **Checkpoint: live proof** | 12 | Evidence 11, on the deployed number |
+| 12 | Submission: README, architecture diagram, demo video, text description | | Submitted on Devpost; number confirmed reachable |
+
+Slice 2 needs no Twilio account and no model, and can run while slice 3 waits
+on the account. Slice 3 comes before the state machine because two contract
+rules rest on Conversation Relay behavior that Twilio's docs do not spell out.
+Checkpoint A comes before the text message, hand-off and hardening on purpose:
+prove the call end to end first.
+
+## 8. Rules for the slice 3 trace
+
+The trace server is a throwaway logging tool, not product code. It runs
+before we know how the WebSocket handshake is signed, so it is bounded:
+
+- It is up only while a test call is being made, and the tunnel is closed
+  afterwards.
+- Its voice webhook verifies Twilio's signature, which is documented. An
+  unsigned request gets `403`.
+- The WebSocket address it hands to Twilio carries a random path segment made
+  fresh for each run. A connection on any other path is refused.
+- It keeps nothing except the trace.
+- The raw trace holds real phone numbers, the call and account identifiers,
+  the signature header and the tunnel address. It is kept outside the
+  repository and is never committed.
+- Only a redacted trace is committed, with those values replaced. Oversight
+  compares the redacted trace against the raw one before it passes the slice.
+- The tool is committed under `tools/`, outside the product package, so the
+  trace can be repeated.
+
+## 9. Rules for every pull request
+
+- It names its slice and changes nothing outside that slice.
+- It does not change `docs/CONTRACT.md` or this sheet. The slice 3 contract
+  amendment is the one exception and is its own commit.
+- Every guard has a test that passes good input and a test that rejects bad
+  input.
+- No secrets, real phone numbers or real prices are committed.
+- The review request to oversight names the repository, the pull request, the
+  exact head commit, what changed, and what was run. A verdict covers only
+  that commit.
+- Merge follows the operator's standing rule: required checks green, oversight
+  PASS on the exact head, no unresolved review threads.
+
+## 10. Dates
+
+Targets. These are oversight's recommendation, left to stand when the operator
+accepted this sheet on 2026-12-09. Changing one follows section 2:
+slice 3 trace by 2026-12-15, Checkpoint A by 2026-12-22, slices 9 to 11
+merged by 2027-01-10, Checkpoint B by 2027-01-15, submission by 2027-01-22.
