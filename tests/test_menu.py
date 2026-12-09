@@ -49,13 +49,28 @@ def test_duplicate_json_key_rejected(raw_menu):
         parse_menu(duplicated)
 
 
-def test_parser_failures_are_menu_errors(raw_menu):
-    """Inputs the JSON parser itself gives up on must still be a MenuError."""
+def test_inputs_the_parser_gives_up_on_are_menu_errors(raw_menu):
+    """Which exception the JSON parser raises for these depends on the
+    interpreter and its limits, so only the outcome is asserted here."""
     huge_integer = json.dumps(raw_menu).replace("6000", "9" * 5000, 1)
-    with pytest.raises(MenuError, match="ValueError"):
+    with pytest.raises(MenuError):
         parse_menu(huge_integer)
-    with pytest.raises(MenuError, match="RecursionError"):
+    with pytest.raises(MenuError):
         parse_menu("[" * 100_000)
+
+
+@pytest.mark.parametrize("raised", [ValueError("too long"), RecursionError("too deep")])
+def test_parser_exceptions_are_wrapped(monkeypatch, raw_menu, raised):
+    """Pins each wrapped exception type without relying on what a given
+    interpreter happens to raise for a given input."""
+
+    def failing_loads(*args, **kwargs):
+        raise raised
+
+    monkeypatch.setattr("phone_quote_agent.menu.json.loads", failing_loads)
+    with pytest.raises(MenuError, match=type(raised).__name__) as caught:
+        parse_menu(json.dumps(raw_menu))
+    assert caught.value.__cause__ is raised
 
 
 def test_nan_rejected(raw_menu):
