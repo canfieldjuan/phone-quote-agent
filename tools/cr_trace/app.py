@@ -29,6 +29,10 @@ LONG_REPLY = (
 )
 SHORT_REPLY = ("Okay.",)
 
+# Twilio's voice webhooks are a few kilobytes of form fields. Anything larger
+# than this did not come from Twilio.
+MAX_BODY_BYTES = 64 * 1024
+
 
 def render_twiml(config: TraceConfig) -> str:
     attributes = {"url": config.websocket_url, **config.twiml_attributes}
@@ -63,30 +67,59 @@ def create_app(config: TraceConfig, recorder: Recorder) -> Starlette:
         twiml_attributes=dict(config.twiml_attributes),
     )
 
-    async def signed_form(request: Request, signed_url: str) -> dict[str, str] | None:
-        """The form fields of a request Twilio signed for `signed_url`, or None.
-        The URL comes from configuration, never from the request's own headers."""
-        body = (await request.body()).decode("utf-8", errors="replace")
-        form = dict(parse_qsl(body, keep_blank_values=True))
+    async def read_capped(request: Request) -> bytes | None:
+        """The request body, or None when it is larger than any real Twilio
+        webhook. Refused on the declared length when there is one, and a body
+        with no honest length is never read past the cap."""
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isascii() or not declared.isdigit()):
+            return None
+        if declared is not None and int(declared) > MAX_BODY_BYTES:
+            return None
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                return None
+        return bytes(body)
+
+    async def signed_form(request: Request, signed_url: str) -> dict[str, str] | Response:
+        """The form fields of a request Twilio signed for `signed_url`, or the
+        refusal to send. The URL comes from configuration, never from the
+        request's own headers."""
+        raw = await read_capped(request)
+        if raw is None:
+            recorder.record_unverified(
+                "http_oversize",
+                route=request.url.path,
+                declared_length=request.headers.get("content-length", "")[:20],
+            )
+            return PlainTextResponse("payload too large", status_code=413)
+        form = dict(parse_qsl(raw.decode("utf-8", errors="replace"), keep_blank_values=True))
         signature = request.headers.get("x-twilio-signature", "")
         valid = bool(signature) and validator.validate(signed_url, form, signature)
-        recorder.record(
+        # Only a valid signature proves the sender, so only then is the record
+        # exempt from the run's budget for unverified input.
+        write = recorder.record if valid else recorder.record_unverified
+        write(
             "http_request",
             route=request.url.path,
             headers=[[k, v] for k, v in request.headers.items()],
             form=form,
             signature_valid=valid,
         )
-        return form if valid else None
+        return form if valid else PlainTextResponse("forbidden", status_code=403)
 
     async def voice(request: Request) -> Response:
-        if await signed_form(request, config.voice_url) is None:
-            return PlainTextResponse("forbidden", status_code=403)
+        outcome = await signed_form(request, config.voice_url)
+        if isinstance(outcome, Response):
+            return outcome
         return Response(render_twiml(config), media_type="text/xml")
 
     async def connect_action(request: Request) -> Response:
-        if await signed_form(request, config.action_url) is None:
-            return PlainTextResponse("forbidden", status_code=403)
+        outcome = await signed_form(request, config.action_url)
+        if isinstance(outcome, Response):
+            return outcome
         return Response(
             '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>',
             media_type="text/xml",

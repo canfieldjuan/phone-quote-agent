@@ -16,6 +16,11 @@ URL form validates the WebSocket handshake signature (item 8).
 - The raw trace holds phone numbers, ids and signatures. The tool refuses to
   write it inside this repository. Only a redacted trace is committed.
 - The server listens on loopback only.
+- A request body over 64 KiB is refused with 413 and only its route and
+  declared length are recorded. Requests without a valid signature are
+  recorded in full only while a 1 MiB budget for the run lasts; after that
+  they are counted, and the count is written when the run closes. Signed
+  requests and the WebSocket session are always recorded in full.
 
 ## Settings
 
