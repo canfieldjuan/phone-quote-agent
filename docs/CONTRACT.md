@@ -1,7 +1,8 @@
 # Phone quote agent: behavioral contract
 
-Status: PROPOSED, revision 2. Not accepted. No implementation exists.
-Revision 2 answers oversight review of `0a1d90a` (R1 to R10 and three notes).
+Status: PROPOSED, revision 3. Not accepted. No implementation exists.
+Revision 2 answered oversight review of `0a1d90a` (R1 to R10 and three notes).
+Revision 3 answers the delta review of `b859c25` (F1, F2).
 Accepting this contract is the operator's decision. Implementation starts only
 after that acceptance. If implementation reveals a missing decision, this file
 is amended and recommitted before the behavior is coded.
@@ -147,10 +148,20 @@ Two further per-call fields: `pending_read_back` (a version or none) and
    set clears it. The state stays `COLLECTING`, and rule 2 speaks the
    read-back again after the caller's interruption has been handled.
 4. When a final `prompt` (`last: true`) arrives while `pending_read_back` is
-   `v` and `v` is the current version, the state becomes `READ_BACK(v)` and
-   `pending_read_back` is cleared, before that prompt is processed. This is
-   the only way to reach `READ_BACK`. It uses only documented messages: the
-   server never needs to be told that playback finished.
+   `v` and `v` is the current version, and the utterance it ends is
+   **eligible**, the state becomes `READ_BACK(v)` and `pending_read_back` is
+   cleared, before that prompt is processed. This is the only way to reach
+   `READ_BACK`.
+
+   An utterance runs from its first observed caller activity (8) to its final
+   `prompt`. It is eligible only if that first activity was observed after the
+   read-back's audio could have started: later than `playback_start_allowance`
+   after the first read-back token was sent. The allowance is configuration
+   (default 2.5 seconds) and must cover text-to-speech start-up plus the delay
+   before a partial prompt reports speech. An utterance that is not eligible,
+   including one already in progress when `pending_read_back` was set, neither
+   promotes the state nor clears `pending_read_back`. It is processed as an
+   ordinary turn, and a `confirm` proposed from it is rejected by rule 5.
 5. A confirmation is accepted only when the state is `READ_BACK(v)`, the
    confirmation names version `v`, and `v` equals the current `version`. Any
    other confirmation is rejected and changes nothing.
@@ -159,11 +170,46 @@ Two further per-call fields: `pending_read_back` (a version or none) and
 7. A hand-off request moves any non-terminal state to `HANDOFF`.
 8. A caller hang-up or a closed connection moves any state to `ENDED`.
 
-Rule 4 rests on one fact about Conversation Relay that the docs do not state
-outright: when a caller talks over agent speech, the `interrupt` message
-arrives before the final `prompt` for that speech. Section 12 item 12 requires
-a real-session trace proving it. If the trace disproves it, this contract is
-amended before the state machine is built on it.
+**What rules 3 and 4 can and cannot see.** The server is not told when agent
+audio starts or ends by any message documented on the pages read so far. Rules
+3 and 4 are a proxy built from documented messages, and they rest on two
+things the docs do not state outright:
+
+- when a caller talks over agent speech that is playing, the `interrupt`
+  message arrives before the final `prompt` for that speech;
+- read-back audio starts within `playback_start_allowance` of its first token
+  being sent.
+
+The class this proxy can miss is speech that begins before the read-back audio
+starts but is first reported after the allowance has passed. That caller could
+be recorded as having heard a quote they did not hear.
+
+The stronger mechanism is an agent-speech-ended signal from Conversation
+Relay. The `events` attribute offers `speaker-events` and `tokens-played`, but
+their message shapes are not in the docs pages read. Section 12 item 12
+requires a real-session trace that captures them and tests both assumptions
+above. If the trace shows a usable speech-ended signal, rule 4 is amended to
+promote only after that signal for the read-back, and the allowance is
+removed. If the trace disproves either assumption, this contract is amended
+before the state machine is built on it.
+
+### 6.2a When the agent has finished speaking
+
+Silence handling (7) and rule 4 both need "the agent has finished speaking".
+One definition serves both.
+
+- If the trace in section 12 item 12 shows a speech-ended signal, that signal
+  is the definition, by amendment.
+- Until then the call session uses an estimate. For each stretch of agent
+  speech: `estimated_end = time the first token was sent +
+  playback_start_allowance + characters sent x per_character_duration`.
+  `per_character_duration` is configuration (default 75 milliseconds), set
+  slower than real speech on purpose so the estimate errs late.
+- Tolerance: the estimate may be late by up to 30 percent of the speech
+  length and must not be early. The trace measures real start delay and speech
+  rate, and the defaults are corrected from it.
+- The silence clock (7) starts at `estimated_end` of the agent's last speech.
+  It never starts at token send.
 
 ### 6.3 Who speaks about money
 
@@ -245,6 +291,9 @@ progress.
   question. The caller's answer reaches the call session only as
   `set_sms_consent(granted)`, which sets `granted` or `declined`. It is
   accepted in any non-terminal state and can be changed later in the call.
+  Whether the caller really agreed depends on the model reporting it
+  faithfully; code does not check it. The worst case is one unrequested text
+  of the caller's own quote to the caller's own number.
 - **Trigger.** A text for version `v` is sent when, and only when, the state
   is `CONFIRMED(v)`, `v` is the current version, `sms_consent` is `granted`,
   the call is textable, and no text has been sent for `(call_sid, v)`. That
@@ -294,7 +343,7 @@ are samples, is operator decision D6.
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Caller hears a fixed "one moment" line once; the turn is retried once; a second failure triggers hand-off with reason `agent_unavailable` |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
-| Caller is silent after the agent finishes | Re-prompt at 10 seconds and again at 20 seconds; at 30 seconds a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timers |
+| Caller is silent after the agent has finished speaking (6.2a) | Re-prompt 10 seconds after that point and again at 20 seconds; at 30 seconds a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timers. A re-prompt is itself agent speech, so the clock for the next interval is measured from its own finish |
 | Connection closes or caller hangs up before a send was decided | No SMS. Call state is discarded |
 | Connection closes after a send was decided (6.5 trigger) | That send still completes once |
 | Conversation Relay `error` message | Logged with its description; the call continues unless Twilio ends it |
@@ -318,9 +367,11 @@ are samples, is operator decision D6.
   speech-to-text delay and is accepted.
 - **Every deferred event is stamped and checked.** A model result carries the
   turn number it was requested for and is discarded whole (no proposals
-  applied, no text spoken) when that is not the current turn. A timer carries
-  the activity number at which it was set and is discarded when that is not
-  the current activity number. No deferred event acts on state it was not
+  applied, no text spoken) when that is not the current turn. The model
+  reply deadline is stamped with the turn number too, so a partial prompt
+  during a slow model call does not cancel it. A silence timer carries the
+  activity number at which it was set and is discarded when that is not the
+  current activity number. No deferred event acts on state it was not
   scheduled against.
 - SMS sending is keyed by `(call_sid, version)` and checked-and-recorded by
   the call's single consumer before the send, so two events cannot both send.
@@ -339,10 +390,12 @@ are samples, is operator decision D6.
 
 I1. Every amount spoken or texted is the output of `quote` or `item_price`
     under the loaded menu: a `quote` of a selection that existed in this call,
-    or an `item_price` for a menu item and the call's current vehicle class.
+    or an `item_price` for a menu item and the vehicle class set when it was
+    spoken.
 I2. No state field holds an id outside the menu.
-I3. A snapshot exists only for a version that was read back without
-    interruption (6.2 rule 4) and then confirmed while still current.
+I3. A snapshot exists only for a version that reached `READ_BACK` through
+    6.2 rule 4 (read back, not interrupted, and followed by an eligible
+    utterance) and was then confirmed while still current.
 I4. An SMS body is a function of one snapshot, the menu labels, and whether an
     earlier version was texted. Nothing else.
 I5. At most one SMS per `(call_sid, version)`; the recipient is always the
@@ -396,7 +449,11 @@ The contract is met when all of the following exist and pass.
    messages and scripted model outputs, with no network. Required scripts:
    happy path; change after read-back; change after confirmation (confirmation
    cancelled, new read-back required); interrupted read-back then "yes"
-   (rejected, read-back repeated); confirm with stale version (rejected);
+   (rejected, read-back repeated); "yeah" whose first activity came before
+   the read-back was sent, and "yeah" whose first activity came inside the
+   playback start allowance (neither promotes; `confirm` rejected;
+   `pending_read_back` kept; a later eligible "yes" confirms); confirm with
+   stale version (rejected);
    confirm before any read-back (rejected); off-menu request (fixed line,
    quote and state unchanged).
 5. **Money channel**: (a) the model view is built from typed events and no
@@ -407,7 +464,10 @@ The contract is met when all of the following exist and pass.
    it" and one other digit-bearing sentence.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
-   ordering "goodbye timer due, partial prompt already arrived" (I7); two
+   ordering "goodbye timer due, partial prompt already arrived" (I7); a long
+   read-back followed by silence produces no re-prompt before the read-back's
+   estimated end plus the first interval; a partial prompt during a slow
+   model call does not cancel the reply deadline; two
    confirmation events for one version produce one SMS (I5); two simultaneous
    webhooks at cap minus one admit exactly one call.
 7. **SMS**: body equals the template applied to the snapshot (I4); consent
@@ -434,9 +494,16 @@ The contract is met when all of the following exist and pass.
 12. **Conversation Relay trace**: messages captured from a real session
     showing (a) `interrupt` arriving before the final `prompt` when the caller
     talks over agent speech, (b) no `interrupt` when the caller waits for the
-    agent to finish, and (c) partial prompts arriving before the final
-    `prompt` with `partialPrompts="true"`. This is required before the state
-    machine in 6.2 is treated as settled.
+    agent to finish, (c) partial prompts arriving before the final `prompt`
+    with `partialPrompts="true"`, (d) the caller speaking after the last
+    read-back token is sent and before audio starts, recording whether an
+    `interrupt` arrives and whether the read-back still plays, (e) every
+    message received with `events` set to `speaker-events` and
+    `tokens-played`, to establish whether a speech-ended signal exists and
+    its shape, and (f) measured delay from first token sent to audio start,
+    and speech length against characters sent, for the defaults in 6.2 and
+    6.2a. This is required before the state machine in 6.2 is treated as
+    settled.
 
 ## 13. Open decisions (operator)
 
