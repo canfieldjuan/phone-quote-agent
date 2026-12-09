@@ -10,9 +10,19 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "httpx2>=1",
     "pytest>=8",
     "ruff>=0.8",
 ]
+# Only for tools/cr_trace, the throwaway trace server. Not product dependencies.
+trace = [
+    "starlette>=0.40",
+    "twilio>=9",
+    "uvicorn[standard]>=0.30",
+]
+
+[tool.uv]
+default-groups = ["dev", "trace"]
 
 [build-system]
 requires = ["hatchling"]
@@ -22,13 +32,15 @@ build-backend = "hatchling.build"
 packages = ["src/phone_quote_agent"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "tools/tests"]
+pythonpath = ["tools"]
 addopts = "--strict-markers --strict-config -ra"
 xfail_strict = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+src = ["src", "tools"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
