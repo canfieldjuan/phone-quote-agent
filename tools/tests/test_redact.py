@@ -242,3 +242,88 @@ def test_a_sensitive_value_used_as_a_key_is_caught():
     records[4]["text"] = json.dumps({"type": "prompt", "voicePrompt": "hi", CALL_SID: True})
     with pytest.raises(RedactionLeak):
         redact_lines([json.dumps(r) for r in records])
+
+
+# --- requests nobody signed -------------------------------------------------------
+
+
+def unsigned_request() -> dict:
+    return {
+        "seq": 9,
+        "t_ms": 70.0,
+        "wall": "w",
+        "kind": "http_request",
+        "route": "/cr-trace/voice",
+        "headers": [["X-Scanner-Says-Hello", "1"], ["host", HOST], ["user-agent", "scanner"]],
+        "form": {"scanner-injected-text": "1", "CallStatus": "injected-status-value"},
+        "signature_valid": False,
+    }
+
+
+@pytest.mark.parametrize("flag", [False, None, "true", 1, "absent"])
+def test_unsigned_request_publishes_only_counts(flag):
+    record = unsigned_request()
+    if flag == "absent":
+        del record["signature_valid"]
+    else:
+        record["signature_valid"] = flag
+    out = redact([*raw_trace(), record])[-1]
+    assert out == {
+        "seq": 9,
+        "t_ms": 70.0,
+        "kind": "http_request",
+        "route": "/voice",
+        "signature_valid": False,
+        "header_count": 3,
+        "form_field_count": 2,
+    }
+    text = "\n".join(redact_lines([json.dumps(r) for r in [*raw_trace(), record]]))
+    for planted in ("Scanner", "scanner", "injected"):
+        assert planted not in text, planted
+
+
+def test_signed_request_still_publishes_its_shape():
+    record = {**unsigned_request(), "signature_valid": True}
+    out = redact([*raw_trace(), record])[-1]
+    assert [name for name, _ in out["headers"]] == ["X-Scanner-Says-Hello", "host", "user-agent"]
+    assert out["form"] == {
+        "scanner-injected-text": "<redacted:1>",
+        "CallStatus": "injected-status-value",
+    }
+    assert "header_count" not in out
+
+
+def test_oversize_and_dropped_records_publish_nothing_the_sender_chose():
+    records = [
+        *raw_trace(),
+        {
+            "seq": 9,
+            "t_ms": 1.0,
+            "wall": "w",
+            "kind": "http_oversize",
+            "route": "/voice",
+            "declared_length": "hello from a scanner",
+        },
+        {
+            "seq": 10,
+            "t_ms": 2.0,
+            "wall": "w",
+            "kind": "http_request",
+            "route": "/x/scanner-path",
+            "headers": [],
+            "form": {},
+            "signature_valid": False,
+        },
+        {"seq": 11, "t_ms": 3.0, "wall": "w", "kind": "unverified_dropped", "count": 7},
+        {"seq": 12, "t_ms": 4.0, "wall": "w", "kind": "unverified_dropped", "count": "seven"},
+        {"seq": 13, "t_ms": 5.0, "wall": "w", "kind": "some_future_kind", "note": "free text"},
+    ]
+    out = redact(records)[-5:]
+    assert out[0] == {"seq": 9, "t_ms": 1.0, "kind": "http_oversize", "route": "/voice"}
+    assert out[1]["route"] == "<other>"
+    assert out[2]["count"] == 7
+    assert out[3]["count"] is None
+    assert out[4] == {"seq": 13, "t_ms": 5.0, "kind": "some_future_kind"}
+    assert redact(raw_trace())[1]["route"] == "/voice"
+    connect = {**unsigned_request(), "route": "/cr-trace/connect-action"}
+    assert redact([*raw_trace(), connect])[-1]["route"] == "/connect-action"

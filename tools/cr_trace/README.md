@@ -83,3 +83,7 @@ Values are copied only for keys on an allow-list. Every other string becomes
 without its contents. The redactor then searches its own output for every
 sensitive value found in the raw trace and writes nothing if one is present.
 Extending the allow-list is a reviewed change.
+
+A request without a valid signature could have come from anyone while the
+tunnel was open. For those the redacted trace keeps only the route, the
+failed signature result, and how many headers and form fields there were.

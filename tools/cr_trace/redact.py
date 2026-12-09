@@ -64,6 +64,7 @@ _SENSITIVE_MESSAGE_KEYS = frozenset(
 _SENSITIVE_HEADERS = frozenset(
     {"x-twilio-signature", "host", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "origin"}
 )
+ROUTES_KEPT = frozenset({"voice", "connect-action"})
 _MIN_LITERAL = 6  # shorter values would match by accident and say nothing
 
 
@@ -104,13 +105,26 @@ def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
     if kind == "run_start":
         out["twiml_attributes"] = record.get("twiml_attributes")
     elif kind == "http_request":
-        out["route"] = "/" + str(record.get("route", "")).rsplit("/", 1)[-1]
-        out["headers"] = _headers(record.get("headers", []))
-        out["form"] = {
-            key: (value if key in FORM_KEYS_KEPT else _placeholder(value))
-            for key, value in record.get("form", {}).items()
-        }
-        out["signature_valid"] = record.get("signature_valid")
+        out["route"] = _route(record)
+        # Only a valid signature proves Twilio sent the request. Anyone can send
+        # the others while the tunnel is open, so nothing they chose is
+        # published: not a field name, not a header name, only how many.
+        signed = record.get("signature_valid") is True
+        out["signature_valid"] = signed
+        if signed:
+            out["headers"] = _headers(record.get("headers", []))
+            out["form"] = {
+                key: (value if key in FORM_KEYS_KEPT else _placeholder(value))
+                for key, value in record.get("form", {}).items()
+            }
+        else:
+            out["header_count"] = len(record.get("headers", []))
+            out["form_field_count"] = len(record.get("form", {}))
+    elif kind == "http_oversize":
+        out["route"] = _route(record)
+    elif kind == "unverified_dropped":
+        count = record.get("count")
+        out["count"] = count if type(count) is int else None
     elif kind == "ws_handshake":
         out["headers"] = _headers(record.get("headers", []))
         out["query_present"] = bool(record.get("query"))
@@ -123,6 +137,13 @@ def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
     elif kind == "ws_close":
         out["code"] = record.get("code")
     return out
+
+
+def _route(record: dict[str, Any]) -> str:
+    """The route by name, without the tunnel's path prefix. A closed set: the
+    path of a request is chosen by its sender."""
+    last = str(record.get("route", "")).rsplit("/", 1)[-1]
+    return "/" + last if last in ROUTES_KEPT else "<other>"
 
 
 def _headers(pairs: list[list[str]]) -> list[list[str]]:
