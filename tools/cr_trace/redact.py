@@ -109,7 +109,7 @@ def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
         # Only a valid signature proves Twilio sent the request. Anyone can send
         # the others while the tunnel is open, so nothing they chose is
         # published: not a field name, not a header name, only how many.
-        signed = record.get("signature_valid") is True
+        signed = _sender_proved(record)
         out["signature_valid"] = signed
         if signed:
             out["headers"] = _headers(record.get("headers", []))
@@ -137,6 +137,15 @@ def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
     elif kind == "ws_close":
         out["code"] = record.get("code")
     return out
+
+
+def _sender_proved(record: dict[str, Any]) -> bool:
+    """False for the records a stranger could have caused: HTTP requests without
+    a valid Twilio signature. Everything else was written by this tool or
+    arrived on the WebSocket, which only the holder of the run token reaches."""
+    if record.get("kind") == "http_request":
+        return record.get("signature_valid") is True
+    return record.get("kind") != "http_oversize"
 
 
 def _route(record: dict[str, Any]) -> str:
@@ -194,6 +203,11 @@ def _sensitive_literals(records: list[dict[str, Any]]) -> set[str]:
         if kind == "run_start":
             add(record.get("run_token"))
             add(urlsplit(str(record.get("public_url", ""))).hostname)
+        if not _sender_proved(record):
+            # Nothing from this record is published beyond counts, so nothing in
+            # it can leak. Collecting its values would let any stranger stop the
+            # redaction by sending a word the real session also contains.
+            continue
         for name, value in record.get("headers", []) if kind != "run_start" else []:
             if name.lower() in _SENSITIVE_HEADERS:
                 for part in str(value).split(","):

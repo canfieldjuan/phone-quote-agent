@@ -327,3 +327,41 @@ def test_oversize_and_dropped_records_publish_nothing_the_sender_chose():
     assert redact(raw_trace())[1]["route"] == "/voice"
     connect = {**unsigned_request(), "route": "/cr-trace/connect-action"}
     assert redact([*raw_trace(), connect])[-1]["route"] == "/connect-action"
+
+
+@pytest.mark.parametrize("kind", ["http_request", "http_oversize"])
+def test_a_stranger_cannot_stop_the_redaction(kind):
+    """Words sent without a signature are not published, so they are not searched
+    for either: otherwise one request naming a word the session uses would block
+    every redaction of the trace."""
+    stranger = {
+        "seq": 9,
+        "t_ms": 70.0,
+        "wall": "w",
+        "kind": kind,
+        "route": "/voice",
+        "headers": [["host", "run_start"], ["x-forwarded-for", "prompt, interrupt"]],
+        "form": {"Foo": "run_start", "Bar": "full detail", "from": "http_request"},
+        "signature_valid": False,
+    }
+    out = redact([*raw_trace(), stranger])
+    assert out[4]["message"]["voicePrompt"] == "full detail"
+    assert len(out) == len(raw_trace()) + 1
+
+
+def test_a_signed_request_still_feeds_the_leak_check():
+    signed = {
+        "seq": 9,
+        "t_ms": 70.0,
+        "wall": "w",
+        "kind": "http_request",
+        "route": "/connect-action",
+        "headers": [["x-forwarded-for", "198.51.100.23"]],
+        "form": {"ForwardedFrom": "+15005550123"},
+        "signature_valid": True,
+    }
+    for said in ("+15005550123", "15005550123", "198.51.100.23"):
+        records = [*raw_trace(), signed]
+        records[4] = {**records[4], "text": json.dumps({"type": "prompt", "voicePrompt": said})}
+        with pytest.raises(RedactionLeak):
+            redact_lines([json.dumps(r) for r in records])
