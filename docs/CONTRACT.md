@@ -487,9 +487,12 @@ its value.
 - The effects of one event are carried out in order, and a send that fails
   does not stop the ones after it: a timer set by the same event is still
   set. A message for a socket that has closed is dropped and logged.
-- When the socket closes, for any reason, the call session gets the closed
-  connection of 6.2 rule 8, and the call's state is removed as section 8
-  says.
+- When a call's own socket closes (the one whose `setup` created the call's
+  state), for any reason, the call session gets the closed connection of
+  6.2 rule 8, and the call's state is removed as section 8 says. A socket
+  that never created state, because its first message was not a valid
+  `setup` or its `callSid` already had state, reaches no call session when
+  it closes.
 
 ### 6.3 Who speaks about money
 
