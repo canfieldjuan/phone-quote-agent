@@ -95,10 +95,11 @@ Evidence numbers are items in contract section 12.
 | 0 | Contract and this sheet accepted | all | The operator accepts both in their own words |
 | 1 | Repository: push the existing local history to the new public repository; add license, README stub, Python project, test runner, CI on every pull request, example config with no secrets | 11 | CI runs and passes; license shows in About |
 | 2 | Menu, quote form, price functions. No network | 3, 4, 5 | Evidence 1, 2, 3 |
-| 3 | Conversation Relay trace, under the rules in section 8. Then the contract amendment that follows from it | 6.2, 6.2a, 7 (silence row), 8 | Evidence 12, and the captured handshake for evidence 8. Oversight reviews the trace. Contract 6.2 and 6.2a are confirmed or amended, the notes in the oversight review of `ebde699` are folded in, and the operator accepts the amendment |
-| 4 | Call session state machine and the replay harness, with a scripted model, including the off-menu line. No network. Does not start before slice 3 is done | 6.1, 6.2, 6.2a, 6.4, 8 | Evidence 4, and the stale model result and reply deadline scripts of evidence 6 |
-| 5 | Money channel: price templates, the model view, the backstop | 6.3 | Evidence 5 |
-| 6 | Twilio edge: signed webhook that returns TwiML, the opening line, signed WebSocket handshake, message parsing, wiring to the call session | 6.7, 7 (signature rows), 8 | Evidence 8 |
+| 2a | Menu rules added by contract revision 4: non-empty vehicle classes and packages, no leading or trailing space in labels and descriptions. No network | 3 | The added cases of evidence 1 |
+| 3 | Conversation Relay trace, under the rules in section 8. Then the contract amendment that follows from it | 6.2, 6.2a, 6.2b, 7 (silence row), 8 | Evidence 12, and the captured handshake for evidence 8. Oversight reviews the trace. Contract 6.2 and 6.2a are confirmed or amended, the notes in the oversight review of `ebde699` are folded in, and the operator accepts the amendment |
+| 4 | Call session state machine and the replay harness, with a scripted model, including the off-menu line. No network. Does not start before slice 3 is done | 6.1, 6.2, 6.2a, 6.4, 8 | Evidence 4, and the stale model result, reply deadline and speech watchdog scripts of evidence 6 |
+| 5 | Money channel: `amount_words`, price templates, the model view, the backstop | 6.3 | Evidence 5, and the `amount_words` part of evidence 2 |
+| 6 | Twilio edge: signed webhook that returns TwiML, the opening line, signed WebSocket handshake, message parsing, wiring to the call session | 6.2b, 6.7, 7 (signature rows), 8 | Evidence 8 and 13 |
 | 7 | Model adapter: tool schemas generated from the menu, streamed replies, stale-turn discard, model-failure row | 2, 6.4, 7 | Adapter tests pass against recorded model outputs |
 | 8 | Deployment: public https and wss, secrets from the environment, the number pointed at it | 11 | A signed request from Twilio reaches the deployed server |
 | A | **Checkpoint: first live call, no text yet** | | A real call gets a quote, a mid-call change, the new read-back and a confirmation. Delay from end of caller speech to start of agent speech is measured |
