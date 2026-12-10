@@ -602,3 +602,55 @@ def test_hand_off_drops_speech_still_waiting_to_be_sent(call):
     call.effects += out
     call.hear(FAILED)
     assert call.says(SpeechKind.MODEL_REPLY) == []
+
+
+def test_caller_talking_over_the_hand_off_line_ends_the_call(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    out = call.session.on_watchdog(again.stretch_id)
+    line = next(e for e in out if isinstance(e, Say))
+    assert line.kind is SpeechKind.READ_BACK_FAILED
+    turn = call.session.turn
+    call.client("on")
+    call.agent_off()
+    call.played(FAILED[:6])
+    assert call.interrupt() == [EndCall("read_back_failed")]
+    assert call.session.turn == turn
+    assert call.session.state is State.HANDOFF
+    assert call.session.on_watchdog(line.stretch_id) == []
+
+
+def test_a_partial_prompt_keeps_the_read_back_waiting_for_the_final(call):
+    say = _to_read_back(call)
+    call.talk_over("Wait.", heard=say.text[:5])
+    call.model([], reply="Sure.")
+    call.client("on")
+    call.partial("Add")  # the caller is still speaking; Twilio does not interrupt
+    assert call.hear("Sure.") == []
+    call.client("off")
+    call.final("Add wax.")
+    out = call.model([AddAddOn("clay_wax")])
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+
+
+def test_model_result_after_the_connection_closed_is_ignored(call):
+    call.hear(OPENING)
+    call.say("A sedan, full detail.")
+    call.session.on_closed()
+    assert call.model([SetVehicleClass("sedan"), SetPackage("full")], reply="Got it.") == []
+    assert call.session.version == 0
+
+
+@pytest.mark.parametrize("reply", ["", "   ", "\n"])
+def test_a_blank_model_reply_is_not_spoken(call, reply):
+    call.hear(OPENING)
+    call.say("Hmm.")
+    assert call.model([], reply=reply) == []
+
+
+@pytest.mark.parametrize("reason", [["caller_asked"], {"caller_asked": 1}])
+def test_an_unhashable_hand_off_reason_is_rejected(call, reason):
+    call.hear(OPENING)
+    call.say("Help.")
+    assert _results(call.model([RequestHandoff(reason)])) == [(False, "unknown hand-off reason")]

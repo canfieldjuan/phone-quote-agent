@@ -203,7 +203,15 @@ class CallSession:
         return self._drain()
 
     def on_interrupt(self) -> list[Effect]:
-        if not self._live():
+        if self.state is State.ENDED:
+            return self._drain()
+        if self.state is State.HANDOFF:
+            # The caller talked over the hand-off line: it has ended, and the
+            # call is passed on. Nothing else changes.
+            ended = self._speech.interrupt()
+            if ended is not None:
+                self._stretch_ended(ended)
+                self._pump()
             return self._drain()
         self._mark_caller_activity()
         self.turn += 1
@@ -349,6 +357,7 @@ class CallSession:
                 self._failed_version, self._failed_count = None, 0
             self.pending_read_back = None
         else:
+            assert version is not None  # read-backs always carry their version
             self.pending_read_back = None
             self._read_back_failed(version)
 
