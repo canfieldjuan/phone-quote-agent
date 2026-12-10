@@ -136,6 +136,43 @@ def test_hand_off_waits_for_the_one_moment_line_to_end(rig):
     assert rig.out[-1] == EndCall("agent_unavailable")
 
 
+def test_one_moment_line_still_waiting_is_said_before_the_hand_off(rig):
+    rig.final("A sedan.")  # the opening line is still playing
+    rig.loop.post(lambda s: s.on_model_failure(1, 1))
+    rig.loop.post(lambda s: s.on_model_failure(1, 2))
+    assert rig.session.state is State.HANDOFF
+    assert rig.says() == []
+    assert not any(isinstance(e, EndCall) for e in rig.out)
+    rig.hear(OPENING)
+    assert [(e.kind, e.text) for e in rig.says()] == [(SpeechKind.ONE_MOMENT, ONE_MOMENT)]
+    assert not any(isinstance(e, EndCall) for e in rig.out)
+    rig.hear(ONE_MOMENT)
+    assert rig.out[-1] == EndCall("agent_unavailable")
+    assert len(rig.says()) == 1
+
+
+def test_hand_off_drops_other_queued_speech_and_says_one_moment_once(rig):
+    rig.final("A sedan.")  # turn 1, during the opening line
+    rig.loop.post(lambda s: s.on_model_failure(1, 1))  # one-moment line queued
+    rig.final("An SUV.")  # turn 2, still during the opening line
+    rig.loop.post(lambda s: s.on_model_failure(2, 1))  # a second one queued
+    rig.loop.post(lambda s: s.on_model_failure(2, 2))
+    rig.hear(OPENING)
+    rig.hear(ONE_MOMENT)
+    assert [e.kind for e in rig.says()] == [SpeechKind.ONE_MOMENT]
+    assert rig.out[-1] == EndCall("agent_unavailable")
+
+
+def test_hand_off_after_the_line_was_already_said_does_not_repeat_it(rig):
+    rig.hear(OPENING)
+    rig.final("A sedan.")
+    rig.loop.post(lambda s: s.on_model_failure(1, 1))
+    rig.hear(ONE_MOMENT)
+    rig.loop.post(lambda s: s.on_model_failure(1, 2))
+    assert len(rig.says()) == 1
+    assert rig.out[-1] == EndCall("agent_unavailable")
+
+
 def test_model_failure_is_handled_like_a_passed_deadline(rig):
     rig.hear(OPENING)
     rig.final("A sedan.")

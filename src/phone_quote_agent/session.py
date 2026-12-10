@@ -316,7 +316,14 @@ class CallSession:
             self._queue.append((SpeechKind.ONE_MOMENT, self._lines.one_moment))
             self._request_model()
         else:
-            self._hand_off("agent_unavailable", line=None)
+            # The line owed for attempt 1 may still be waiting behind earlier
+            # speech. The caller hears it before the hand-off (section 7).
+            owed = SpeechKind.ONE_MOMENT in (kind for kind, _ in self._queue)
+            self._hand_off(
+                "agent_unavailable",
+                line=self._lines.one_moment if owed else None,
+                kind=SpeechKind.ONE_MOMENT,
+            )
         self._pump()
         return self._drain()
 
@@ -443,14 +450,18 @@ class CallSession:
         if self._failed_count >= READ_BACK_FAILURE_LIMIT and self._live():
             self._hand_off("read_back_failed", line=self._lines.read_back_failed)
 
-    def _hand_off(self, reason: str, *, line: str | None) -> None:
+    def _hand_off(
+        self, reason: str, *, line: str | None, kind: SpeechKind = SpeechKind.READ_BACK_FAILED
+    ) -> None:
+        """Enter HANDOFF. Queued speech is dropped; `line`, if given, is the one
+        thing still said before the call is handed over."""
         self.state = State.HANDOFF
         self.state_version = None
         self.pending_read_back = None
         self.handoff_reason = reason
         self._queue.clear()
         if line is not None:
-            self._queue.append((SpeechKind.READ_BACK_FAILED, line))
+            self._queue.append((kind, line))
 
     def _pump(self) -> None:
         """Send the next speech, if any is due and no stretch is in progress."""
