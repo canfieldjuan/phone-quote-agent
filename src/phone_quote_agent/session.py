@@ -13,8 +13,18 @@ from dataclasses import dataclass
 from enum import Enum
 
 from phone_quote_agent.menu import Menu
-from phone_quote_agent.pricing import QuoteLine, quote
+from phone_quote_agent.model_view import (
+    CallerSpeech,
+    FixedLineSpoken,
+    ModelReply,
+    PriceSpoken,
+    ProposalOutcome,
+    QuoteRead,
+    ViewEvent,
+)
+from phone_quote_agent.pricing import QuoteLine, item_price, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
+from phone_quote_agent.reply_screen import screen_reply
 from phone_quote_agent.speech import (
     WATCHDOG_BASE_SECONDS,
     WATCHDOG_SECONDS_PER_CHARACTER,
@@ -23,7 +33,7 @@ from phone_quote_agent.speech import (
     StretchEnded,
     watchdog_seconds,
 )
-from phone_quote_agent.spoken_lines import read_back_text
+from phone_quote_agent.spoken_lines import price_text, read_back_text
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -45,10 +55,18 @@ class SpeechKind(Enum):
     OFF_MENU = "off_menu"
     ONE_MOMENT = "one_moment"
     READ_BACK_FAILED = "read_back_failed"
+    PRICE = "price"
+    ASK_VEHICLE = "ask_vehicle"
+    NEUTRAL = "neutral"
 
 
-# What the model can propose (6.4). `say_price` and `set_sms_consent` arrive
-# with the slices that own them and are rejected as unknown until then.
+# One piece of speech waiting to be sent: what it is, its text, and the model
+# view event recorded when it is sent (None: the fixed line's own marker).
+Queued = tuple[SpeechKind, str, ViewEvent | None]
+
+
+# What the model can propose (6.4). `set_sms_consent` arrives with the slice
+# that owns it and is rejected as unknown until then.
 @dataclass(frozen=True, slots=True)
 class SetVehicleClass:
     id: object
@@ -57,6 +75,11 @@ class SetVehicleClass:
 @dataclass(frozen=True, slots=True)
 class SetPackage:
     id: object
+
+
+@dataclass(frozen=True, slots=True)
+class SayPrice:
+    item: object
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +169,8 @@ class Lines:
     off_menu: str
     read_back_failed: str
     one_moment: str
+    ask_vehicle: str  # spoken for a price question when no vehicle is chosen
+    neutral: str  # spoken once when the backstop held back model reply text
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +194,9 @@ class CallSession:
         self._kinds: dict[int, tuple[SpeechKind, int | None]] = {
             self._speech.opening_stretch_id: (SpeechKind.OPENING, None)
         }
-        self._queue: deque[tuple[SpeechKind, str]] = deque()
+        self._queue: deque[Queued] = deque()
+        # The model view (6.3). The opening line is sent as the call connects.
+        self.view: list[ViewEvent] = [FixedLineSpoken(SpeechKind.OPENING.value)]
         self._effects: list[Effect] = [
             SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(lines.opening))
         ]
@@ -231,6 +258,7 @@ class CallSession:
         self._utterance_open = False
         self._turn_text = text
         self._attempt = 0
+        self.view.append(CallerSpeech(self.turn, text))
         self._request_model()
         return self._drain()
 
@@ -290,14 +318,22 @@ class CallSession:
         if not self._is_awaited(turn, attempt):
             return self._drain()
         self._awaiting_model = False
-        fixed_lines: list[tuple[SpeechKind, str]] = []
+        lines: list[Queued] = []
         for index, proposal in enumerate(proposals):
-            accepted, reason = self._apply(proposal, fixed_lines)
+            accepted, reason = self._apply(proposal, lines)
             self._effects.append(ProposalResult(turn, index, accepted, reason))
+            self.view.append(ProposalOutcome(turn, index, accepted, reason))
         if self.state is not State.HANDOFF:
-            if reply_text is not None and reply_text.strip():
-                self._queue.append((SpeechKind.MODEL_REPLY, reply_text))
-            self._queue.extend(fixed_lines)
+            # Order of speech from one response (6.3): reply text, the neutral
+            # line if the backstop held anything back, then the proposals' lines.
+            screened = screen_reply(reply_text or "")
+            if screened.text:
+                self._queue.append(
+                    (SpeechKind.MODEL_REPLY, screened.text, ModelReply(turn, screened.text))
+                )
+            if screened.held_back:
+                self._queue.append((SpeechKind.NEUTRAL, self._lines.neutral, None))
+            self._queue.extend(lines)
         self._pump()
         return self._drain()
 
@@ -313,12 +349,12 @@ class CallSession:
         if not self._is_awaited(turn, attempt):
             return self._drain()
         if attempt < MODEL_ATTEMPTS:
-            self._queue.append((SpeechKind.ONE_MOMENT, self._lines.one_moment))
+            self._queue.append((SpeechKind.ONE_MOMENT, self._lines.one_moment, None))
             self._request_model()
         else:
             # The line owed for attempt 1 may still be waiting behind earlier
             # speech. The caller hears it before the hand-off (section 7).
-            owed = SpeechKind.ONE_MOMENT in (kind for kind, _ in self._queue)
+            owed = SpeechKind.ONE_MOMENT in (kind for kind, _, _ in self._queue)
             self._hand_off(
                 "agent_unavailable",
                 line=self._lines.one_moment if owed else None,
@@ -346,9 +382,7 @@ class CallSession:
             text, self._timing.watchdog_base_seconds, self._timing.watchdog_seconds_per_character
         )
 
-    def _apply(
-        self, proposal: object, fixed_lines: list[tuple[SpeechKind, str]]
-    ) -> tuple[bool, str]:
+    def _apply(self, proposal: object, lines: list[Queued]) -> tuple[bool, str]:
         if self.state is State.HANDOFF:
             return False, "the call is being handed off"
         match proposal:
@@ -363,8 +397,10 @@ class CallSession:
             case Confirm(version=version):
                 return self._confirm(version)
             case DeclineOffMenu():
-                fixed_lines.append((SpeechKind.OFF_MENU, self._lines.off_menu))
+                lines.append((SpeechKind.OFF_MENU, self._lines.off_menu, None))
                 return True, "off-menu line queued"
+            case SayPrice(item=item):
+                return self._say_price(item, lines)
             case RequestHandoff(reason=reason):
                 if type(reason) is not str or reason not in MODEL_HANDOFF_REASONS:
                     return False, "unknown hand-off reason"
@@ -372,6 +408,24 @@ class CallSession:
                 return True, "hand-off started"
             case _:
                 return False, "unknown proposal"
+
+    def _say_price(self, item: object, lines: list[Queued]) -> tuple[bool, str]:
+        """Queue the answer to a price question. Changes nothing else (6.3)."""
+        if type(item) is not str or item not in (
+            self._menu.package_ids() | self._menu.add_on_ids()
+        ):
+            return False, "item is not a package or an add-on"
+        vehicle_class = self._form.selection.vehicle_class
+        if vehicle_class is None:
+            lines.append((SpeechKind.ASK_VEHICLE, self._lines.ask_vehicle, None))
+            return True, "asked for the vehicle"
+        text = price_text(
+            self._menu.label(item),
+            self._menu.label(vehicle_class),
+            item_price(item, vehicle_class, self._menu),
+        )
+        lines.append((SpeechKind.PRICE, text, PriceSpoken(item, vehicle_class)))
+        return True, "price answer queued"
 
     def _changed(self, outcome: Outcome) -> tuple[bool, str]:
         if outcome is Outcome.REJECTED:
@@ -461,15 +515,15 @@ class CallSession:
         self.handoff_reason = reason
         self._queue.clear()
         if line is not None:
-            self._queue.append((kind, line))
+            self._queue.append((kind, line, None))
 
     def _pump(self) -> None:
         """Send the next speech, if any is due and no stretch is in progress."""
         if self.state is State.ENDED or self._speech.in_progress:
             return
         if self._queue:
-            kind, text = self._queue.popleft()
-            self._say(kind, text, None)
+            kind, text, event = self._queue.popleft()
+            self._say(kind, text, None, event)
         elif self.state is State.HANDOFF:
             if not self._end_sent:
                 self._end_sent = True
@@ -493,8 +547,14 @@ class CallSession:
             and not self._utterance_open
         )
 
-    def _say(self, kind: SpeechKind, text: str, version: int | None) -> None:
+    def _say(
+        self, kind: SpeechKind, text: str, version: int | None, event: ViewEvent | None = None
+    ) -> None:
         stretch_id = self._speech.begin(text)
+        # Recorded when sent, not when reported played (6.3).
+        if event is None:
+            event = QuoteRead(version) if version is not None else FixedLineSpoken(kind.value)
+        self.view.append(event)
         self._kinds[stretch_id] = (kind, version)
         self._spoke_since_promotion = True
         self._effects.append(Say(stretch_id, kind, text))

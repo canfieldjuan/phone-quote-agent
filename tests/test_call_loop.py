@@ -22,6 +22,8 @@ from phone_quote_agent.session import (
 
 OPENING = "Thanks for calling."
 ONE_MOMENT = "One moment."
+ASK_VEHICLE = "What kind of vehicle do you have?"
+NEUTRAL = "I can't speak to that here."
 DEADLINE = 8.0
 
 
@@ -48,6 +50,8 @@ class Rig:
             off_menu="I can't quote that.",
             read_back_failed="A person will help you.",
             one_moment=ONE_MOMENT,
+            ask_vehicle=ASK_VEHICLE,
+            neutral=NEUTRAL,
         )
         self.session = CallSession(
             "CA-test", menu, lines, timing or Timing(reply_deadline_seconds=DEADLINE)
