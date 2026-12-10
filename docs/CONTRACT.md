@@ -1,15 +1,17 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 3 was accepted by the operator at `ebde699`. Revision 4,
-this text, is PROPOSED and not accepted. It is the amendment that 6.2 and
-section 12 item 12 required after the Conversation Relay trace. Sections 1,
-2, 4, 5, 6.1, 6.4, 6.5, 6.7 and 11 are unchanged from revision 3.
+Status: revision 4 was accepted by the operator at `d24f48a`. Revision 5,
+this text, is PROPOSED and not accepted. It changes only 6.2 rules 2 and 3
+and section 12 items 4 and 6: the call session state machine (build sheet
+slice 4) needed two conditions on when the read-back is sent that revision 4
+did not state, and what closes a caller utterance that never ends.
+Revision 3 was accepted at `ebde699`. Revision 4 is the amendment that 6.2
+and section 12 item 12 required after the Conversation Relay trace.
 Revision 2 answered oversight review of `0a1d90a` (R1 to R10 and three notes).
 Revision 3 answers the delta review of `b859c25` (F1, F2).
-Accepting this revision is the operator's decision. The call session state
-machine (build sheet slice 4) starts only after that acceptance. If
-implementation reveals a missing decision, this file is amended and
-recommitted before the behavior is coded.
+Accepting this revision is the operator's decision. If implementation
+reveals a missing decision, this file is amended and recommitted before the
+behavior is coded.
 
 **Trace citations.** A citation such as (run 2, 22 to 31) names a file in
 `docs/traces/` and the `seq` numbers of records in it: run 1 is
@@ -156,14 +158,41 @@ Two further per-call fields: `pending_read_back` (a version or none) and
 1. An accepted change that increments `version` moves the call to
    `COLLECTING` from any of `COLLECTING`, `READ_BACK`, `CONFIRMED`, and clears
    `pending_read_back`. This is the rule that cancels a confirmation.
-2. When the selection is complete, the state is `COLLECTING`,
-   `pending_read_back` is none, and no stretch of agent speech is in progress
-   (6.2a), the call session speaks the read-back for the current version (6.3) as one
-   stretch of speech and sets `pending_read_back` to that version when the
-   last read-back token has been sent to Twilio.
+2. When all of these hold, the call session speaks the read-back for the
+   current version (6.3) as one stretch of speech and sets
+   `pending_read_back` to that version when the last read-back token has been
+   sent to Twilio:
+
+   - the selection is complete and the state is `COLLECTING`;
+   - `pending_read_back` is none;
+   - no stretch of agent speech is in progress (6.2a);
+   - no model result is due. One is due from a final `prompt` until the
+     model result for that turn has been applied, the model-failure row of
+     section 7 has ended the wait, or an `interrupt` has abandoned the
+     request (section 7);
+   - no caller utterance is open. One is open from a partial `prompt` or an
+     `interrupt` until the final `prompt` that ends it, or until it is closed
+     by silence as below.
+
+   **An utterance that never gets a final `prompt`.** While a caller
+   utterance is open, each caller activity sets a timer for the first silence
+   interval of section 7, stamped with its activity number (section 8). If
+   the interval passes with no further caller activity, the utterance is
+   closed. The call then continues as when the first interval after a speech
+   end passes: the read-back is spoken if this rule makes it due, otherwise
+   the first re-prompt of section 7; silence intervals then run from the end
+   of that speech. The closed utterance also ends there for rule 5: its
+   activity does not make a later utterance not eligible. No silence timer
+   runs while a model result is due and no utterance is open, so a caller
+   waiting on the model is not re-prompted.
+
+   The last two keep the read-back from being spoken over a turn the caller
+   is still taking, or before the change they asked for has been applied.
 3. An `interrupt` message from Conversation Relay while `pending_read_back` is
-   set clears it. The state stays `COLLECTING`, and rule 2 speaks the
-   read-back again after the caller's interruption has been handled. A
+   set clears it. The state stays `COLLECTING`. The caller's interruption has
+   been handled when the model result for the turn it began has been applied
+   (or the wait for it has ended, as in rule 2); rule 2 then speaks the
+   read-back again if it is still due. A
    read-back that fails by mismatch or watchdog (6.2a) also clears
    `pending_read_back`, at the end of that stretch.
 4. The state becomes `READ_BACK(v)`, and `pending_read_back` is cleared, when
@@ -646,7 +675,12 @@ The contract is met when all of the following exist and pass.
    scripts: happy path (read-back played in full, speech end, eligible "yes",
    confirmed); change after read-back; change after confirmation
    (confirmation cancelled, new read-back required); interrupted read-back
-   then "yes" (rejected, read-back repeated); `agentSpeaking` `off` arriving
+   then "yes" (rejected, read-back repeated); a final `prompt` heard while
+   other agent speech is playing, with no `interrupt` (when that speech ends,
+   no read-back is sent until the model result for that turn is applied); a
+   partial `prompt` while other agent speech is playing, with no `interrupt`
+   (when that speech ends, no read-back is sent until the final `prompt` and
+   its model result); `agentSpeaking` `off` arriving
    before the last `tokensPlayed`, and after it (both promote); played text
    that differs from sent text only in whitespace (promotes); a final "yes"
    whose `clientSpeaking` `on` came before the speech end (not eligible,
@@ -684,7 +718,10 @@ The contract is met when all of the following exist and pass.
    before it; a partial prompt during a slow
    model call does not cancel the reply deadline; two
    confirmation events for one version produce one SMS (I5); two simultaneous
-   webhooks at cap minus one admit exactly one call.
+   webhooks at cap minus one admit exactly one call; an `interrupt` or a
+   partial `prompt` with no final `prompt` after it (the utterance is closed
+   after one silence interval, then the read-back if it is due or else the
+   first re-prompt is spoken, and nothing waits for the call cap).
 7. **SMS**: body equals the template applied to the snapshot (I4); consent
    then confirm, and confirm then consent, each send exactly once; declined
    consent sends nothing; consent granted while a newer unconfirmed version is
