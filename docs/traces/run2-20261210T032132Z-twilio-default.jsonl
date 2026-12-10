@@ -1,0 +1,188 @@
+{"seq": 0, "t_ms": 0.03, "kind": "run_start", "twiml_attributes": {"welcomeGreeting": "Trace line connected. Say something when you are ready.", "language": "en-US", "partialPrompts": "true", "includeInPrompt": "turn-state", "dtmfDetection": "true", "events": "speaker-events tokens-played config-updated"}}
+{"seq": 1, "t_ms": 7367.883, "kind": "http_request", "route": "/voice", "signature_valid": true, "headers": [["host", "<redacted:29>"], ["user-agent", "<redacted:15>"], ["content-length", "<redacted:3>"], ["accept", "<redacted:3>"], ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"], ["i-twilio-idempotency-token", "<redacted:36>"], ["tailscale-funnel-request", "<redacted:2>"], ["x-egress-region", "<redacted:3>"], ["x-forwarded-for", "<redacted:13>"], ["x-forwarded-host", "<redacted:29>"], ["x-forwarded-proto", "<redacted:5>"], ["x-home-region", "<redacted:3>"], ["x-twilio-answertimeout", "<redacted:5>"], ["x-twilio-answertimeout", "<redacted:5>"], ["x-twilio-service-flow-event", "<redacted:267>"], ["x-twilio-signature", "<redacted:28>"], ["accept-encoding", "<redacted:4>"]], "form": {"Called": "<redacted:12>", "ToState": "<redacted:2>", "CallerCountry": "<redacted:2>", "Direction": "inbound", "CallerState": "<redacted:2>", "ToZip": "<redacted:0>", "CallSid": "<redacted:34>", "To": "<redacted:12>", "CallerZip": "<redacted:5>", "ToCountry": "<redacted:2>", "StirVerstat": "<redacted:22>", "CallToken": "<redacted:332>", "CalledZip": "<redacted:0>", "ApiVersion": "2010-04-01", "CalledCity": "<redacted:0>", "CallStatus": "ringing", "From": "<redacted:12>", "AccountSid": "<redacted:34>", "CalledCountry": "<redacted:2>", "CallerCity": "<redacted:9>", "ToCity": "<redacted:0>", "FromCountry": "<redacted:2>", "Caller": "<redacted:12>", "FromCity": "<redacted:9>", "CalledState": "<redacted:2>", "FromZip": "<redacted:5>", "FromState": "<redacted:2>"}}
+{"seq": 2, "t_ms": 7595.422, "kind": "ws_handshake", "headers": [["host", "<redacted:29>"], ["user-agent", "<redacted:13>"], ["accept-encoding", "<redacted:4>"], ["cache-control", "<redacted:8>"], ["connection", "Upgrade"], ["pragma", "<redacted:8>"], ["sec-websocket-key", "<redacted:24>"], ["sec-websocket-version", "13"], ["tailscale-funnel-request", "<redacted:2>"], ["upgrade", "websocket"], ["x-amzn-bedrock-agentcore-runtime-custom-twilio-signature", "<redacted:28>"], ["x-forwarded-for", "<redacted:11>"], ["x-forwarded-host", "<redacted:29>"], ["x-forwarded-proto", "<redacted:5>"], ["x-twilio-signature", "<redacted:28>"]], "query_present": false, "signature_forms": {"wss": true, "wss_trailing_slash": false, "https": false, "https_trailing_slash": false}}
+{"seq": 3, "t_ms": 7667.383, "kind": "ws_in", "message": {"type": "setup", "sessionId": "<redacted:34>", "callSid": "<redacted:34>", "parentCallSid": "<redacted:0>", "from": "<redacted:12>", "to": "<redacted:12>", "forwardedFrom": "<redacted:12>", "callerName": "<redacted:0>", "direction": "inbound", "callType": "PSTN", "callStatus": "RINGING", "accountSid": "<redacted:34>", "customParameters": {}}}
+{"seq": 4, "t_ms": 7668.183, "kind": "ws_in", "message": {"type": "info", "name": "configUpdated", "value": {"session": {"ttsLanguage": "<redacted:5>", "transcriptionLanguage": "<redacted:5>", "interruptible": "true", "preemptible": "false", "reportInputDuringAgentSpeech": "<redacted:4>", "dtmfDetection": "<redacted:4>", "echoPromptFiltering": "<redacted:5>", "partialPrompts": "<redacted:4>", "speechTimeout": "<redacted:4>", "turnDetection": "<redacted:5>", "includeInPrompt": "<redacted:10>", "ignoreBackchannel": "<redacted:5>", "profanityFilter": "<redacted:4>", "backgroundNoiseReduction": "<redacted:5>", "eotThreshold": "<redacted:3>", "turnMinSilence": "<redacted:3>"}}}}
+{"seq": 5, "t_ms": 7668.407, "kind": "ws_in", "message": {"type": "info", "name": "configUpdated", "value": {"language": [{"code": "<redacted:5>", "ttsProvider": "<redacted:10>", "voice": "<redacted:20>", "byottsConnector": "<redacted:0>", "ttsTextNormalization": "<redacted:0>"}]}}}
+{"seq": 6, "t_ms": 7699.437, "kind": "ws_in", "message": {"type": "info", "name": "configUpdated", "value": {"language": [{"code": "<redacted:5>", "transcriptionProvider": "<redacted:8>", "speechModel": "<redacted:14>", "hints": "<redacted:0>", "asrSmartFormat": "<redacted:4>"}]}}}
+{"seq": 7, "t_ms": 8495.514, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 8, "t_ms": 9704.814, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Trace line connected."}}
+{"seq": 9, "t_ms": 11244.795, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Say something when you are ready."}}
+{"seq": 10, "t_ms": 11244.887, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 11, "t_ms": 13261.13, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 12, "t_ms": 13261.222, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 13, "t_ms": 13719.578, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 14, "t_ms": 13719.909, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 15, "t_ms": 13719.982, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 16, "t_ms": 13720.057, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 17, "t_ms": 13720.096, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 18, "t_ms": 13720.128, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 19, "t_ms": 13720.15, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 20, "t_ms": 13720.169, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 21, "t_ms": 13720.2, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 22, "t_ms": 13952.977, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 23, "t_ms": 14885.328, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 24, "t_ms": 16324.656, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 25, "t_ms": 17685.108, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred seventy dollars."}}
+{"seq": 26, "t_ms": 19544.737, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Pet hair removal, forty dollars."}}
+{"seq": 27, "t_ms": 21784.604, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Clay bar and wax, seventy five dollars."}}
+{"seq": 28, "t_ms": 23505.363, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Odor treatment, fifty five dollars."}}
+{"seq": 29, "t_ms": 25365.597, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Your total is three hundred forty dollars."}}
+{"seq": 30, "t_ms": 26405.222, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Does that sound right?"}}
+{"seq": 31, "t_ms": 26405.289, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 32, "t_ms": 41150.201, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 33, "t_ms": 41150.591, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 34, "t_ms": 41925.805, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 35, "t_ms": 41925.865, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 36, "t_ms": 41925.883, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 37, "t_ms": 41925.934, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 38, "t_ms": 41925.963, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 39, "t_ms": 41925.988, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 40, "t_ms": 41926.012, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 41, "t_ms": 41926.035, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 42, "t_ms": 41926.065, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 43, "t_ms": 42171.179, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 44, "t_ms": 43148.767, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 45, "t_ms": 44585.174, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 46, "t_ms": 45950.781, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred seventy dollars."}}
+{"seq": 47, "t_ms": 46008.157, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 48, "t_ms": 46010.624, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 49, "t_ms": 46013.823, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote. Full detail for an SUV, one hundred seventy dollars.", "durationUntilInterruptMs": 3822}}
+{"seq": 50, "t_ms": 46013.848, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Wait. Stop.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 51, "t_ms": 46253.025, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 52, "t_ms": 46253.383, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Wait. Stop.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 53, "t_ms": 46253.42, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 54, "t_ms": 46253.473, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 55, "t_ms": 46253.51, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 56, "t_ms": 46253.551, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 57, "t_ms": 46253.578, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 58, "t_ms": 46253.606, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 59, "t_ms": 46253.635, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 60, "t_ms": 46490.641, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 61, "t_ms": 47465.378, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 62, "t_ms": 48905.48, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 63, "t_ms": 49347.448, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 64, "t_ms": 49347.882, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 65, "t_ms": 49349.992, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred "}}
+{"seq": 66, "t_ms": 49350.045, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote. Full detail for an SUV, one hundred ", "durationUntilInterruptMs": 2850}}
+{"seq": 67, "t_ms": 49350.07, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 68, "t_ms": 49883.521, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 69, "t_ms": 49883.581, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Full detail.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 70, "t_ms": 49883.597, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 71, "t_ms": 49883.656, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 72, "t_ms": 49883.684, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 73, "t_ms": 49883.706, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 74, "t_ms": 49883.727, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 75, "t_ms": 49883.748, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 76, "t_ms": 49883.767, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 77, "t_ms": 50122.105, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 78, "t_ms": 51084.791, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 79, "t_ms": 52440.401, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 80, "t_ms": 52440.502, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 81, "t_ms": 52440.522, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 82, "t_ms": 52442.598, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Full detail for an SUV,"}}
+{"seq": 83, "t_ms": 52442.811, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote.Full detail for an SUV,", "durationUntilInterruptMs": 2315}}
+{"seq": 84, "t_ms": 52442.844, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Yeah.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 85, "t_ms": 52442.869, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 86, "t_ms": 52442.931, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 87, "t_ms": 52442.968, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 88, "t_ms": 52442.998, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 89, "t_ms": 52443.028, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 90, "t_ms": 52443.064, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 91, "t_ms": 52443.115, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 92, "t_ms": 52702.166, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 93, "t_ms": 53664.8, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 94, "t_ms": 55104.484, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 95, "t_ms": 56465.307, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred seventy dollars."}}
+{"seq": 96, "t_ms": 56473.136, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 97, "t_ms": 56473.181, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 98, "t_ms": 56473.842, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 99, "t_ms": 56476.103, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote. Full detail for an SUV, one hundred seventy dollars.", "durationUntilInterruptMs": 3759}}
+{"seq": 100, "t_ms": 56476.141, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Uh-huh.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 101, "t_ms": 56476.158, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 102, "t_ms": 56476.211, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 103, "t_ms": 56476.242, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 104, "t_ms": 56476.267, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 105, "t_ms": 56476.294, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 106, "t_ms": 56476.324, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 107, "t_ms": 56476.346, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 108, "t_ms": 56705.92, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 109, "t_ms": 57684.641, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 110, "t_ms": 59124.822, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 111, "t_ms": 59452.827, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 112, "t_ms": 59452.891, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 113, "t_ms": 59453.146, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 114, "t_ms": 59455.348, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred"}}
+{"seq": 115, "t_ms": 59455.384, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote. Full detail for an SUV, one hundred", "durationUntilInterruptMs": 2739}}
+{"seq": 116, "t_ms": 59455.615, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Uh-huh.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 117, "t_ms": 59455.64, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 118, "t_ms": 59455.69, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 119, "t_ms": 59455.717, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 120, "t_ms": 59455.738, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 121, "t_ms": 59455.756, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 122, "t_ms": 59455.773, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 123, "t_ms": 59455.796, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 124, "t_ms": 59688.27, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 125, "t_ms": 60665.54, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 126, "t_ms": 62105.847, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": " Full detail for an SUV, "}}
+{"seq": 127, "t_ms": 63183.387, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 128, "t_ms": 63183.476, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 129, "t_ms": 63183.52, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 130, "t_ms": 63185.382, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "one hundred seventy dollars"}}
+{"seq": 131, "t_ms": 63185.618, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote. Full detail for an SUV, one hundred seventy dollars", "durationUntilInterruptMs": 3487}}
+{"seq": 132, "t_ms": 63185.645, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Okay.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 133, "t_ms": 63185.659, "kind": "ws_out", "message": {"type": "text", "token": "Here is your quote. ", "last": false}}
+{"seq": 134, "t_ms": 63185.709, "kind": "ws_out", "message": {"type": "text", "token": "Full detail for an SUV, one hundred seventy dollars. ", "last": false}}
+{"seq": 135, "t_ms": 63185.734, "kind": "ws_out", "message": {"type": "text", "token": "Pet hair removal, forty dollars. ", "last": false}}
+{"seq": 136, "t_ms": 63185.752, "kind": "ws_out", "message": {"type": "text", "token": "Clay bar and wax, seventy five dollars. ", "last": false}}
+{"seq": 137, "t_ms": 63185.772, "kind": "ws_out", "message": {"type": "text", "token": "Odor treatment, fifty five dollars. ", "last": false}}
+{"seq": 138, "t_ms": 63185.795, "kind": "ws_out", "message": {"type": "text", "token": "Your total is three hundred forty dollars. ", "last": false}}
+{"seq": 139, "t_ms": 63185.814, "kind": "ws_out", "message": {"type": "text", "token": "Does that sound right?", "last": true}}
+{"seq": 140, "t_ms": 63415.424, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 141, "t_ms": 64385.564, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Here is your quote."}}
+{"seq": 142, "t_ms": 65029.611, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 143, "t_ms": 65030.397, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 144, "t_ms": 65032.658, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Full detail for"}}
+{"seq": 145, "t_ms": 65032.703, "kind": "ws_in", "message": {"type": "interrupt", "utteranceUntilInterrupt": "Here is your quote.Full detail for", "durationUntilInterruptMs": 1612}}
+{"seq": 146, "t_ms": 65032.718, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "A short", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 147, "t_ms": 65324.477, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "A short 1.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 148, "t_ms": 65885.029, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 149, "t_ms": 65885.131, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "A short 1.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 150, "t_ms": 65885.155, "kind": "ws_out", "message": {"type": "text", "token": "Okay.", "last": true}}
+{"seq": 151, "t_ms": 66110.924, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 152, "t_ms": 66664.536, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Okay."}}
+{"seq": 153, "t_ms": 66664.66, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 154, "t_ms": 71670.179, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 155, "t_ms": 71673.099, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 156, "t_ms": 71966.279, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 157, "t_ms": 72178.019, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 158, "t_ms": 72292.706, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 159, "t_ms": 72552.214, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 160, "t_ms": 72767.717, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 161, "t_ms": 72973.498, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 162, "t_ms": 73183.8, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1. So", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 163, "t_ms": 73396.912, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 164, "t_ms": 73517.061, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1. So we'll", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 165, "t_ms": 73644.97, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need. It's a short 1. So thanks", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 166, "t_ms": 73862.447, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 167, "t_ms": 74120.717, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 168, "t_ms": 74300.7, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 169, "t_ms": 74468.81, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 170, "t_ms": 75041.255, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead of", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 171, "t_ms": 75048.485, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 172, "t_ms": 75157.523, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead of a", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 173, "t_ms": 75389.388, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead of a whole", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 174, "t_ms": 75813.587, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead of a whole detail.", "lang": "en-US", "last": false, "turnState": "interim"}}
+{"seq": 175, "t_ms": 76005.018, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 176, "t_ms": 76005.096, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "That's all I really need is a short 1, so we'll make sure that we pay for that instead of a whole detail.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 177, "t_ms": 76005.12, "kind": "ws_out", "message": {"type": "text", "token": "Okay.", "last": true}}
+{"seq": 178, "t_ms": 76233.782, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "on"}}
+{"seq": 179, "t_ms": 76785.593, "kind": "ws_in", "message": {"type": "info", "name": "tokensPlayed", "value": "Okay."}}
+{"seq": 180, "t_ms": 76785.658, "kind": "ws_in", "message": {"type": "info", "name": "agentSpeaking", "value": "off"}}
+{"seq": 181, "t_ms": 81699.132, "kind": "ws_in", "message": {"type": "dtmf", "digit": "1"}}
+{"seq": 182, "t_ms": 86935.144, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "on"}}
+{"seq": 183, "t_ms": 86935.23, "kind": "ws_in", "message": {"type": "info", "name": "clientSpeaking", "value": "off"}}
+{"seq": 184, "t_ms": 86935.257, "kind": "ws_in", "message": {"type": "prompt", "voicePrompt": "Goodbye.", "lang": "en-US", "last": true, "turnState": "end"}}
+{"seq": 185, "t_ms": 86935.28, "kind": "ws_out", "message": {"type": "end", "handoffData": "{\"reason\":\"trace_end\"}"}}
+{"seq": 186, "t_ms": 87990.992, "kind": "ws_close", "code": 1000}
+{"seq": 187, "t_ms": 88187.082, "kind": "http_request", "route": "/connect-action", "signature_valid": true, "headers": [["host", "<redacted:29>"], ["user-agent", "<redacted:15>"], ["content-length", "<redacted:3>"], ["accept", "<redacted:3>"], ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"], ["i-twilio-idempotency-token", "<redacted:36>"], ["referer", "<redacted:52>"], ["tailscale-funnel-request", "<redacted:2>"], ["x-egress-region", "<redacted:3>"], ["x-forwarded-for", "<redacted:10>"], ["x-forwarded-host", "<redacted:29>"], ["x-forwarded-proto", "<redacted:5>"], ["x-home-region", "<redacted:3>"], ["x-twilio-answertimeout", "<redacted:5>"], ["x-twilio-answertimeout", "<redacted:5>"], ["x-twilio-service-flow-event", "<redacted:275>"], ["x-twilio-signature", "<redacted:28>"], ["accept-encoding", "<redacted:4>"]], "form": {"Called": "<redacted:12>", "ToState": "<redacted:2>", "CallerCountry": "<redacted:2>", "Direction": "inbound", "SessionDuration": "80", "CallerState": "<redacted:2>", "ToZip": "<redacted:0>", "SessionStatus": "ended", "CallSid": "<redacted:34>", "To": "<redacted:12>", "CallerZip": "<redacted:5>", "ToCountry": "<redacted:2>", "SessionId": "<redacted:34>", "CalledZip": "<redacted:0>", "ApiVersion": "2010-04-01", "CalledCity": "<redacted:0>", "CallStatus": "in-progress", "HandoffData": "{\"reason\":\"trace_end\"}", "From": "<redacted:12>", "AccountSid": "<redacted:34>", "CalledCountry": "<redacted:2>", "CallerCity": "<redacted:9>", "ToCity": "<redacted:0>", "FromCountry": "<redacted:2>", "Caller": "<redacted:12>", "FromCity": "<redacted:9>", "CalledState": "<redacted:2>", "FromZip": "<redacted:5>", "FromState": "<redacted:2>"}}
