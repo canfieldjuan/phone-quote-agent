@@ -5,7 +5,8 @@ this text, is PROPOSED and not accepted. It adds section 6.2c (the messages
 on the socket: the `setup` message, which messages reach the call session,
 how speech and the hand-off are sent, and what a failed send does) and its
 evidence, section 12 item 14. The Twilio edge (build sheet slice 6) needs
-these answers and no earlier revision gives them. Nothing else changes.
+these answers and no earlier revision gives them. It also records operator
+decision D3, made on 2026-12-10, in section 13. Nothing else changes.
 Revision 8 recorded operator decisions D6 (the opening line, 6.7) and D1 (the
 model and its fallback, section 7 and section 13).
 Revision 7 changed section 6.3 (the model view, price questions and the
@@ -977,7 +978,9 @@ The contract is met when all of the following exist and pass.
   end in a hand-off.
 - D2. Repository name, owner, and license.
 - D3. Whether the real demo uses an invented price list or a real detailer's
-  menu with permission.
+  menu with permission. **Decided 2026-12-10:** the invented sample price
+  list. The opening line's statement that the prices are samples (6.7) stays
+  true, so 6.7 is not amended.
 - D4. Owner number for hand-off during the judging window, and whether the
   owner is sent the caller's number so a callback can be promised (6.6).
 - D5. Hosting provider for the server.
