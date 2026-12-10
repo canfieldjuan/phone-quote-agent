@@ -14,6 +14,7 @@ them are placeholders, not a price list.
 |---|---|---|
 | `run1-20261210T031639Z-report-input-any.jsonl` | `raw-trace-20261210T031639Z-1634949.jsonl` | `welcomeGreeting`, `language="en-US"`, `partialPrompts="true"`, `includeInPrompt="turn-state"`, `dtmfDetection="true"`, `events="speaker-events tokens-played config-updated"`, `reportInputDuringAgentSpeech="any"` |
 | `run2-20261210T032132Z-twilio-default.jsonl` | `raw-trace-20261210T032132Z-1643171.jsonl` | The same, without `reportInputDuringAgentSpeech` (Twilio's default applies) |
+| `run3-20261210T034432Z-ignore-backchannel.jsonl` | `raw-trace-20261210T034432Z-1745761.jsonl` | As run 2, plus `ignoreBackchannel="true"` |
 
 The exact attribute values are in each file's first record (`run_start`).
 Every attribute not listed there was left at Twilio's default.
@@ -24,7 +25,16 @@ redactor learned to keep the session settings Twilio reports in its
 records across the two files. The recording itself is unchanged and still
 comes from the tool at the commit named above.
 
+Run 3 was recorded with the same tool code, run from `main` at
+`2d660addb4117f78d45d0a658ffc8fea84ca11e9`, and redacted with the redactor at
+that commit. That commit changed the redactor only, not the recording server.
+
 ## Notes for the reader
+
+- Run 3 holds two calls with `ignoreBackchannel="true"`. Neither follows the
+  call script closely. In the first the caller hung up; the second was also
+  ended by the caller hanging up. The second call's transcript includes two
+  short pieces of background speech that were not addressed to the line.
 
 - Run 1 holds two calls. The first is short: the caller hung up after two
   utterances. The second loosely follows the call script in
