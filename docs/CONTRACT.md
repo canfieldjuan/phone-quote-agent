@@ -435,6 +435,14 @@ are the ones in the committed traces.
   there is no call state, so nothing could answer the caller; closing ends
   the `<Connect>` instead of leaving the caller in silence.
 - A later `setup` on the same socket is malformed (below).
+- A valid `setup` on a new socket whose `callSid` already has state (any
+  state not yet removed under section 8, including a call that has ended
+  and still has a decided text message being sent) is logged and that new
+  socket is closed. The existing call and its socket are unchanged: no
+  event reaches its call session, and closing the rejected socket reaches
+  no call session. Without this, two sockets would feed one call session,
+  or the first call's timers and any decided text message would be
+  orphaned, and the close rule below would let either socket end the call.
 - The other `setup` fields are not used here. The caller's number for the
   text message is read from `from` in 6.5.
 
@@ -456,8 +464,10 @@ logged, state unchanged. That covers a frame that is not a JSON object, a
 missing `type`, an unknown `type` or `info` name, a required field that is
 missing or of another type (a `tokensPlayed` whose value is not a string, a
 `last` that is the string `"true"`), and an `on`/`off` value that is neither.
-A malformed message is logged by its `type` and the reason only, never its
-content, because it may hold caller speech (11).
+A malformed message is logged by the reason only, with its `type` when that
+is one of the types in the table, never its content, because it may hold
+caller speech (11). An unknown `type` is logged as "unknown type" without
+its value.
 
 **Messages to Twilio.**
 
@@ -942,7 +952,10 @@ The contract is met when all of the following exist and pass.
     ignored with the state unchanged (a `tokensPlayed` with a number value
     among them); a frame that is not JSON and an unknown `type` are ignored;
     a first message that is not a valid `setup` closes the socket with no
-    call state made; a second `setup` is ignored; speech is sent as one
+    call state made; a second `setup` is ignored; a valid `setup` on a new
+    socket for a `callSid` that already has state closes that new socket,
+    and the existing call gets no event, neither from the `setup` nor from
+    the closing of the new socket, and keeps its socket; speech is sent as one
     `text` message with `last` true; a hand-off sends an `end` whose
     `handoffData` parses to the reason; when a send fails, a timer set by
     the same event is still set; a socket close reaches the call session as
