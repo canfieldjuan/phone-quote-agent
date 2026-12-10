@@ -18,6 +18,12 @@ them are placeholders, not a price list.
 The exact attribute values are in each file's first record (`run_start`).
 Every attribute not listed there was left at Twilio's default.
 
+Both files were redacted again, from the same two raw files, after the
+redactor learned to keep the session settings Twilio reports in its
+`configUpdated` message. Only the `configUpdated` records changed: three
+records across the two files. The recording itself is unchanged and still
+comes from the tool at the commit named above.
+
 ## Notes for the reader
 
 - Run 1 holds two calls. The first is short: the caller hung up after two
