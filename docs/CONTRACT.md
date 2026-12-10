@@ -1,10 +1,15 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 4 was accepted by the operator at `d24f48a`. Revision 5,
-this text, is PROPOSED and not accepted. It changes only 6.2 rules 2 and 3
-and section 12 items 4 and 6: the call session state machine (build sheet
-slice 4) needed two conditions on when the read-back is sent that revision 4
-did not state, and what closes a caller utterance that never ends.
+Status: revision 5 was accepted by the operator at `5242384`. Revision 6,
+this text, is PROPOSED and not accepted. It changes only the model-failure
+row of section 7, the deferred-event rule of section 8 and section 12
+item 6, and adds two cross-references (6.2 rule 5 and the silence row of
+section 7) to 6.2 rule 2. The reply deadline and the retry (build sheet
+slice 4) needed a stamp that names the request, not only the turn, and the
+reply deadline needed a value.
+Revision 5 changed 6.2 rules 2 and 3 and section 12 items 4 and 6: two
+conditions on when the read-back is sent, and what closes a caller utterance
+that never ends. Revision 4 was accepted at `d24f48a`.
 Revision 3 was accepted at `ebde699`. Revision 4 is the amendment that 6.2
 and section 12 item 12 required after the Conversation Relay trace.
 Revision 2 answered oversight review of `0a1d90a` (R1 to R10 and three notes).
@@ -221,7 +226,8 @@ Two further per-call fields: `pending_read_back` (a version or none) and
      equals the current `version`.
    - The utterance it came from is **eligible**. An utterance is the caller
      activity between the previous final `prompt` (or the start of the call)
-     and its own final `prompt`. It is eligible when every caller-activity
+     and its own final `prompt`, or the point at which it is closed by
+     silence with no final `prompt` (rule 2). It is eligible when every caller-activity
      message in it (a `clientSpeaking` `on`, a partial `prompt`, a `dtmf`)
      arrived after the speech end of the read-back of `v`.
 
@@ -548,9 +554,9 @@ are samples, is operator decision D6.
 | Twilio auth token not configured | Process refuses to start |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
-| Model returns no usable output, errors, refuses, or exceeds the reply deadline | Caller hears a fixed "one moment" line once; the turn is retried once; a second failure triggers hand-off with reason `agent_unavailable` |
+| Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
-| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer |
+| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer. A caller utterance that never gets a final `prompt` is closed by the first interval, measured from its last activity, and the call goes on from there (6.2 rule 2) |
 | A read-back is not played in full, with no interrupt, twice in a row for one version (6.2a) | Fixed line, then hand-off with reason `read_back_failed` |
 | Connection closes or caller hangs up before a send was decided | No SMS. Call state is discarded |
 | Connection closes after a send was decided (6.5 trigger) | That send still completes once |
@@ -574,11 +580,18 @@ are samples, is operator decision D6.
   advance it, because detected speech can end with no `prompt` at all (6.2b);
   counting it would let a lost answer hold off the re-prompt. Its arrival
   time is used only to decide whether an utterance is eligible (6.2 rule 5).
-- **Every deferred event is stamped and checked.** A model result carries the
-  turn number it was requested for and is discarded whole (no proposals
-  applied, no text spoken) when that is not the current turn. The model
-  reply deadline is stamped with the turn number too, so a partial prompt
-  during a slow model call does not cancel it. A silence timer carries the
+- **Every deferred event is stamped and checked.** A model request carries
+  the turn number it was sent for and its attempt number within that turn
+  (1, or 2 for the retry: section 7). Its result, its failure report and its
+  reply deadline each carry the same pair. Each is acted on only when the
+  call is waiting on a model result and the pair names the request being
+  waited on; otherwise it is discarded whole (no proposals applied, no text
+  spoken, no failure counted). The turn number alone is not enough: without
+  the attempt number, the reply deadline of attempt 1 would be counted as the
+  failure of attempt 2 after an error had already started the retry, and a
+  late result of the failed attempt 1 would be applied. Because the stamp is
+  the turn and not the activity number, a partial prompt during a slow model
+  call does not cancel the reply deadline. A silence timer carries the
   activity number at which it was set and is discarded when that is not the
   current activity number. The speech watchdog (6.2a) is stamped with the
   stretch of speech it was set for and is discarded when that stretch has
@@ -716,7 +729,11 @@ The contract is met when all of the following exist and pass.
    timer; a speech watchdog for a stretch that has already ended is
    discarded; the call cap ends a call in which the caller was active just
    before it; a partial prompt during a slow
-   model call does not cancel the reply deadline; two
+   model call does not cancel the reply deadline; the reply deadline of a
+   request that has already failed by error is discarded and is not counted
+   as the retry's failure; a late result of a failed first attempt is
+   discarded once the retry is out; a failure in one turn does not count
+   against the next turn; two
    confirmation events for one version produce one SMS (I5); two simultaneous
    webhooks at cap minus one admit exactly one call; an `interrupt` or a
    partial `prompt` with no final `prompt` after it (the utterance is closed
