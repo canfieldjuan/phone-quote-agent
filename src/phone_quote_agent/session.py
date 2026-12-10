@@ -8,12 +8,12 @@ effects the caller must carry out.
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
 from phone_quote_agent.menu import Menu
-from phone_quote_agent.pricing import Quote, QuoteLine, quote
+from phone_quote_agent.pricing import QuoteLine, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
 from phone_quote_agent.speech import (
     WATCHDOG_BASE_SECONDS,
@@ -23,6 +23,7 @@ from phone_quote_agent.speech import (
     StretchEnded,
     watchdog_seconds,
 )
+from phone_quote_agent.spoken_lines import read_back_text
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -142,7 +143,6 @@ class Lines:
     """The fixed wording the session speaks. Templates belong to the money channel."""
 
     opening: str
-    read_back: Callable[[Quote], str]
     off_menu: str
     read_back_failed: str
     one_moment: str
@@ -476,7 +476,11 @@ class CallSession:
                 self._effects.append(EndCall(self.handoff_reason or ""))
         elif self._read_back_due():
             version = self._form.version
-            text = self._lines.read_back(quote(self._form.selection, self._menu))
+            selection = self._form.selection
+            assert selection.vehicle_class is not None  # is_complete, checked by _read_back_due
+            text = read_back_text(
+                quote(selection, self._menu), self._menu.label(selection.vehicle_class)
+            )
             self._say(SpeechKind.READ_BACK, text, version)
             self.pending_read_back = version  # rule 2
 
