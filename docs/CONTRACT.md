@@ -4,7 +4,8 @@ Status: revision 7 was accepted by the operator at `5c31d32`. Revision 8,
 this text, is PROPOSED and not accepted. It records two operator decisions
 made on 2026-12-10 and what follows from them: D6 (the opening line, 6.7) and
 D1 (the model and its fallback, the model-failure row of section 7 and
-section 13). Nothing else changes.
+section 13), with their evidence in section 12 items 6 and 13. Nothing else
+changes.
 Revision 7 changed section 6.3 (the model view, price questions and the
 backstop) and section 12 item 5.
 Revision 6 changed the model-failure row of section 7, the deferred-event
@@ -611,14 +612,14 @@ I give are samples for a demo. What kind of vehicle do you have?"
 
 - It is sent as the Conversation Relay welcome greeting, so the caller hears
   it before anything they say is handled.
-- Both statements are required. The wording may be changed in configuration,
-  but a server whose opening line does not say the agent is automated, or
-  does not say the prices are samples, does not start. The check is on two
-  configured phrases that must appear in the line ("automated" and "sample"
-  by default), not on a guess at meaning.
+- The line is this fixed text. It is not configuration: changing a word of
+  it is a revision of this contract, accepted by the operator, so the
+  decision cannot be dropped by a settings edit.
 - If D3 later replaces the invented price list with a real detailer's menu,
   the statement about samples is no longer true and this section is amended
   with that decision.
+- Evidence: the TwiML test of section 12 item 13 asserts that the welcome
+  greeting in the generated TwiML equals this text exactly.
 
 ## 7. Failure cases
 
@@ -818,7 +819,9 @@ The contract is met when all of the following exist and pass.
    request that has already failed by error is discarded and is not counted
    as the retry's failure; a late result of a failed first attempt is
    discarded once the retry is out; a failure in one turn does not count
-   against the next turn; two
+   against the next turn; with a scripted model adapter, attempt 1 of a turn
+   is sent to the primary model, attempt 2 to the fallback model, and
+   attempt 1 of the next turn to the primary model again; two
    confirmation events for one version produce one SMS (I5); two simultaneous
    webhooks at cap minus one admit exactly one call; an `interrupt` or a
    partial `prompt` with no final `prompt` after it (the utterance is closed
@@ -867,7 +870,8 @@ The contract is met when all of the following exist and pass.
     changes.
 13. **Conversation Relay settings**: a test on the generated TwiML asserts
     exactly the attributes in 6.2b, and fails when one is added, removed or
-    changed.
+    changed. The same test asserts that the welcome greeting equals the
+    opening line of 6.7 exactly.
 
 ## 13. Open decisions (operator)
 
@@ -876,8 +880,10 @@ The contract is met when all of the following exist and pass.
   `claude-sonnet-5-5`. Both are configuration. The first request of a turn
   goes to the primary and the retry to the fallback (section 7). Slice 7
   measures the time from sending a request to the whole result reaching the
-  call, for both models, before the live proof; if the primary does not fit
-  the reply deadline, that comes back to the operator.
+  call, for both models, before the live proof; if either model does not fit
+  the reply deadline, that comes back to the operator. A fallback slower than
+  the deadline would fail every retry, so every failure of the primary would
+  end in a hand-off.
 - D2. Repository name, owner, and license.
 - D3. Whether the real demo uses an invented price list or a real detailer's
   menu with permission.
