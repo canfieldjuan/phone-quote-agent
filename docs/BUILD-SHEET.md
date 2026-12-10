@@ -2,8 +2,9 @@
 
 Status: FIXED. The operator accepted it on 2026-12-09. Changes follow section 2.
 Written by the oversight session on 2026-12-08.
-Pinned contract: `docs/CONTRACT.md` at `ebde699` (oversight PASS 2026-12-08,
-operator accepted 2026-12-09).
+Pinned contract: `docs/CONTRACT.md` revision 4 at `d24f48a` (oversight PASS and
+operator accepted 2026-12-09; on `main` as `a431516`). Revision 3 at `ebde699`
+was the pinned contract through slice 3.
 
 This sheet says what gets built, in what order, and what proves each piece.
 `docs/CONTRACT.md` says how the agent must behave. Where they disagree, the
