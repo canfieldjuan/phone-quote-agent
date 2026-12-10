@@ -157,19 +157,25 @@ Two further per-call fields: `pending_read_back` (a version or none) and
    `COLLECTING` from any of `COLLECTING`, `READ_BACK`, `CONFIRMED`, and clears
    `pending_read_back`. This is the rule that cancels a confirmation.
 2. When the selection is complete, the state is `COLLECTING`,
-   `pending_read_back` is none, and the speech ledger (6.2a) is empty, the
-   call session speaks the read-back for the current version (6.3) as one
+   `pending_read_back` is none, and no stretch of agent speech is in progress
+   (6.2a), the call session speaks the read-back for the current version (6.3) as one
    stretch of speech and sets `pending_read_back` to that version when the
    last read-back token has been sent to Twilio.
 3. An `interrupt` message from Conversation Relay while `pending_read_back` is
    set clears it. The state stays `COLLECTING`, and rule 2 speaks the
-   read-back again after the caller's interruption has been handled.
+   read-back again after the caller's interruption has been handled. A
+   read-back that fails by mismatch or watchdog (6.2a) also clears
+   `pending_read_back`, at the end of that stretch.
 4. The state becomes `READ_BACK(v)`, and `pending_read_back` is cleared, when
-   both of these have arrived for the read-back of `v`, in either order, and
-   `v` is still the current version:
+   both of these have arrived while the read-back of `v` is the stretch in
+   progress (6.2a), in either order, and `v` is still the current version:
 
-   - the text Twilio reports as played covers the whole read-back (6.2a);
-   - the `agentSpeaking` `off` message for that speech.
+   - the text Twilio reports as played covers the whole read-back;
+   - an `agentSpeaking` `off` message.
+
+   Because only one stretch is in progress at a time and the read-back is
+   not sent until the stretch before it has ended, neither message can belong
+   to earlier speech.
 
    This is the only way to reach `READ_BACK`. The moment both have arrived is
    the read-back's **speech end**.
@@ -188,12 +194,11 @@ Two further per-call fields: `pending_read_back` (a version or none) and
      activity between the previous final `prompt` (or the start of the call)
      and its own final `prompt`. It is eligible when every caller-activity
      message in it (a `clientSpeaking` `on`, a partial `prompt`, a `dtmf`)
-     arrived after the speech end of the read-back of `v`, and at least one
-     of them is a `clientSpeaking` `on`.
+     arrived after the speech end of the read-back of `v`.
 
-   A final `prompt` with no `clientSpeaking` `on` after the speech end is
-   therefore never a confirmation, whatever its words. Twilio has then given
-   no sign that the caller began speaking after the quote had been played.
+   This rejects speech that Twilio reported before the quote had been played.
+   It cannot reject a word that Twilio held back during the read-back and
+   delivered, with all its messages, after the speech end. See 6.2b.
 
 6. On `CONFIRMED(v)` the call session takes an immutable **snapshot**:
    `{call_sid, version, selection, lines, total_cents, menu_version}`.
@@ -253,38 +258,46 @@ and when the agent stopped speaking. One mechanism serves both. It replaces
 the timing estimate of revision 3, which is removed: there is no
 `playback_start_allowance` and no `per_character_duration`.
 
-- **Ledger.** The call session keeps, per call, the text it has given Twilio
-  to speak and that has not yet been reported played, in order. The opening
-  line (6.7) is entered when the call connects, from the same value the
-  server put in the TwiML, because Twilio reports it as played like any other
-  speech (run 2, 7 to 10).
+- **Stretch in progress.** A stretch of speech is the text of one utterance
+  sent to Twilio. It is in progress from its first token being sent until
+  its end, defined below. The opening line (6.7) is a stretch in progress
+  from the moment the call connects. At most one stretch is in progress:
+  the call session sends speech only when none is. Text that becomes ready
+  meanwhile waits. Twilio's behavior when text is sent over playing speech
+  was not observed, so the call session does not rely on it.
+- **Ledger.** For the stretch in progress the call session keeps the text
+  that has not yet been reported played. The opening line is entered from
+  the same value the server put in the TwiML, because Twilio reports it as
+  played like any other speech (run 2, 7 to 10).
 - **Played text.** Each `tokensPlayed` value removes that text from the front
-  of the ledger. The comparison ignores whitespace. A stretch of speech is
-  **played in full** when all of its text has been removed this way.
-- **Interrupt.** An `interrupt` message empties the ledger: Twilio stopped
-  the speech, and the rest was not heard.
+  of the ledger. The comparison ignores whitespace. A stretch is **played in
+  full** when all of its text has been removed this way. An empty ledger is
+  not the end of the stretch: the last `tokensPlayed` arrives before
+  `agentSpeaking` `off` (run 2, 30 and 31).
 - **Mismatch.** If a `tokensPlayed` value is not the start of the ledger's
-  text, the ledger can no longer say what was heard. The stretch of speech
-  being played is treated as not played in full, the event is logged, and the
-  ledger is emptied.
-- **One stretch at a time.** The call session sends speech only when the
-  ledger is empty. Text that becomes ready while speech is playing waits.
-  Twilio's behavior when text is sent over playing speech was not observed,
-  so the call session does not rely on it.
-- **Speech end.** A stretch of speech ends when it has been played in full
-  and its `agentSpeaking` `off` has arrived. An interrupted stretch ends at
-  its `interrupt`.
-- **Watchdog.** If neither a speech end nor an `interrupt` has arrived within
-  `speech_watchdog` of the last token of a stretch being sent, the stretch is
-  treated as not played in full, the ledger is emptied, and that moment
-  counts as its end for the silence clock. `speech_watchdog` is
+  text, the ledger can no longer say what was heard. The stretch is marked
+  not played in full for good, the event is logged, and later `tokensPlayed`
+  values for it are ignored. The stretch stays in progress; speech may still
+  be playing.
+- **End of a stretch.** A stretch ends at the first of:
+  - its `agentSpeaking` `off`, once it has been played in full or marked
+    mismatched. For a stretch played in full this is the **speech end** of
+    6.2 rule 4; an `off` that arrives before the last `tokensPlayed` does not
+    end it, and the stretch then ends when that last value arrives;
+  - an `interrupt`: Twilio stopped the speech and the rest was not heard;
+  - its watchdog.
+- **Watchdog.** If a stretch has not ended within `speech_watchdog` of its
+  last token being sent, it is marked not played in full and ends at that
+  moment, which also counts as its end for the silence clock. `speech_watchdog` is
   configuration: 5 seconds plus 100 milliseconds for each character sent. The
   247-character reply in the traces took 12.4 to 12.6 seconds from
   `agentSpeaking` `on` to `off` in all 11 uninterrupted plays, about 50
   milliseconds a character, so the default is about twice the observed
   length. It only bounds a wait; it never promotes a read-back.
 - **A read-back that is not played in full without an interrupt** (a
-  mismatch or the watchdog) is spoken again by rule 2. If that happens twice
+  mismatch or the watchdog) has failed. When that stretch ends,
+  `pending_read_back` is cleared, the state stays `COLLECTING`, and rule 2
+  speaks the read-back again. If that happens twice
   in a row for the same version, the caller hears a fixed line saying the
   line is having trouble and a person will help, and the call is handed off
   with reason `read_back_failed` (6.6). The reason is set only by the call
@@ -340,19 +353,30 @@ speaks. What run 3 shows with `true`:
   after a speech end (run 3, 32 to 34). So caller speech can be detected and
   never arrive as words, right where a quick "yes" would land.
 
-**No safety rule depends on the filter.** Rules 3, 4 and 5 give the right
-result whether an acknowledgement during the read-back is dropped, interrupts
-it, or is delivered late: dropped, nothing happens; interrupting, rule 3
-clears the read-back; delivered late with no `clientSpeaking` `on` after the
-speech end, rule 5 rejects it as a confirmation. The same holds if any
-setting in this section changes on Twilio's side. The setting only changes
-how often a read-back restarts. If the `events` messages stopped arriving,
-no read-back would be promoted and the call would hand off (6.2a).
+**What depends on the filter, and what does not.** Rules 3 and 4 do not: an
+acknowledgement during the read-back that interrupts it clears the read-back
+under rule 3, and one that is dropped changes nothing. Rule 5 does. Twilio's
+documentation says the phrases are filtered out; it does not say whether a
+filtered word is dropped or delivered later. If Twilio delivered one as an
+ordinary utterance after the speech end, rule 5 would find it eligible, and
+a "yeah" spoken halfway through the quote could confirm it. So with
+`ignoreBackchannel` `true`, I3 depends on Twilio not delivering a filtered
+word as a later `prompt`. That was not observed either way: run 3 has no
+such word in it. Arrival order cannot settle it, because in the traces a
+one-word answer's `clientSpeaking` `on` arrives with its final `prompt` (run
+3, 176 to 178) and not when the caller began speaking.
+
+It is settled by the live proof (section 12 item 11): a clear acknowledgement
+in the middle of the read-back, judged on the recorded messages. If any
+`prompt` carrying that word is delivered, the setting returns to `false` by
+amendment before the agent is used, and acknowledgements then interrupt the
+read-back as in runs 1 and 2. If the `events` messages stopped arriving, no
+read-back would be promoted and the call would hand off (6.2a).
 
 **An answer that never arrives.** Because detected speech can produce no
 `prompt`, `clientSpeaking` messages do not count as caller activity for the
 silence clock (8). A caller whose "yes" was lost hears the re-prompt of
-section 7 and is asked again.
+section 7, which in `READ_BACK` asks the confirmation question again.
 
 ### 6.3 Who speaks about money
 
@@ -497,7 +521,7 @@ are samples, is operator decision D6.
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Caller hears a fixed "one moment" line once; the turn is retried once; a second failure triggers hand-off with reason `agent_unavailable` |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
-| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer |
+| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer |
 | A read-back is not played in full, with no interrupt, twice in a row for one version (6.2a) | Fixed line, then hand-off with reason `read_back_failed` |
 | Connection closes or caller hangs up before a send was decided | No SMS. Call state is discarded |
 | Connection closes after a send was decided (6.5 trigger) | That send still completes once |
@@ -519,8 +543,8 @@ are samples, is operator decision D6.
   `partialPrompts="true"` so that partial prompts arrive while the caller is
   still speaking (run 2, 154 to 176). A `clientSpeaking` message does not
   advance it, because detected speech can end with no `prompt` at all (6.2b);
-  counting it would let a lost answer hold off the re-prompt. `clientSpeaking`
-  `on` is used only to decide whether an utterance is eligible (6.2 rule 5).
+  counting it would let a lost answer hold off the re-prompt. Its arrival
+  time is used only to decide whether an utterance is eligible (6.2 rule 5).
 - **Every deferred event is stamped and checked.** A model result carries the
   turn number it was requested for and is discarded whole (no proposals
   applied, no text spoken) when that is not the current turn. The model
@@ -581,8 +605,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Model never sees prices | Price answers are templated, less conversational | I1, I9 |
 | Money-shaped model sentences are replaced | A harmless sentence using a money word is not spoken | Backstop behind I9; narrowed to money words so vehicle years pass |
 | English only | Other languages go to a person | V1 scope |
-| Speech is sent only when the ledger is empty | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
-| A confirmation needs a `clientSpeaking` `on` after the read-back's speech end | A real "yes" that Twilio reports with no speaking signal is not accepted; the caller is asked again | I3: without it, a word filtered during the read-back and delivered late would confirm a total the caller had not finished hearing |
+| Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
 | `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
 
@@ -628,15 +651,18 @@ The contract is met when all of the following exist and pass.
    that differs from sent text only in whitespace (promotes); a final "yes"
    whose `clientSpeaking` `on` came before the speech end (not eligible,
    `confirm` rejected, a later eligible "yes" confirms); a final "yes" with
-   no `clientSpeaking` `on` at all after the speech end (not eligible); an
+   a partial `prompt` before the speech end (not eligible); an
    `interrupt` after the speech end with no further speech sent (back to
    `COLLECTING`, read-back repeated); a `tokensPlayed` value that does not
-   match the ledger (not promoted, read-back repeated); the speech watchdog
-   firing (not promoted, read-back repeated); two such failures in a row for
+   match the ledger (not promoted, nothing sent until that stretch's
+   `agentSpeaking` `off`, then `pending_read_back` cleared and the read-back
+   repeated); the speech watchdog firing (not promoted, `pending_read_back`
+   cleared, read-back repeated); two such failures in a row for
    one version (fixed line, hand-off `read_back_failed`), and the same two
    failures with an accepted change between them (no hand-off); a read-back
    that becomes due while other speech is playing (sent only after that
-   speech ends); the opening line reported played (ledger emptied, nothing
+   speech's `agentSpeaking` `off`, not at its last `tokensPlayed`, and that
+   `off` does not promote the read-back); the opening line reported played (played in full, nothing
    promoted); confirm with stale version (rejected); confirm before any
    read-back (rejected); off-menu request (fixed line, quote and state
    unchanged).
@@ -681,7 +707,9 @@ The contract is met when all of the following exist and pass.
     template. Time from end of caller speech to start of agent speech is
     measured and reported. The recorded calls also show, with the real agent:
     a clear acknowledgement ("okay" or "uh-huh") in the middle of the
-    read-back, which neither interrupts it nor confirms the quote; and a
+    read-back, which does not interrupt it and for which no `prompt` carrying
+    that word is delivered at any point in the call, judged on the recorded
+    messages (6.2b); and a
     "yes" spoken right as the read-back ends, which is either accepted as an
     eligible confirmation or recovered by the re-prompt of section 7. The
     `configUpdated` message of a recorded call is kept and reports the
