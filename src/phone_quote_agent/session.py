@@ -15,9 +15,17 @@ from enum import Enum
 from phone_quote_agent.menu import Menu
 from phone_quote_agent.pricing import Quote, QuoteLine, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
-from phone_quote_agent.speech import EndCause, SpeechTracker, StretchEnded, watchdog_seconds
+from phone_quote_agent.speech import (
+    WATCHDOG_BASE_SECONDS,
+    WATCHDOG_SECONDS_PER_CHARACTER,
+    EndCause,
+    SpeechTracker,
+    StretchEnded,
+    watchdog_seconds,
+)
 
 READ_BACK_FAILURE_LIMIT = 2
+MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
 MODEL_HANDOFF_REASONS = frozenset({"caller_asked", "cannot_understand"})
 
 
@@ -34,6 +42,7 @@ class SpeechKind(Enum):
     READ_BACK = "read_back"
     MODEL_REPLY = "model_reply"
     OFF_MENU = "off_menu"
+    ONE_MOMENT = "one_moment"
     READ_BACK_FAILED = "read_back_failed"
 
 
@@ -91,7 +100,15 @@ class SetWatchdog:
 @dataclass(frozen=True, slots=True)
 class RequestModel:
     turn: int
+    attempt: int
     caller_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class SetReplyDeadline:
+    turn: int
+    attempt: int
+    seconds: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +124,7 @@ class EndCall:
     handoff_reason: str
 
 
-Effect = Say | SetWatchdog | RequestModel | ProposalResult | EndCall
+Effect = Say | SetWatchdog | RequestModel | SetReplyDeadline | ProposalResult | EndCall
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,13 +145,25 @@ class Lines:
     read_back: Callable[[Quote], str]
     off_menu: str
     read_back_failed: str
+    one_moment: str
+
+
+@dataclass(frozen=True, slots=True)
+class Timing:
+    """Configuration for the session's deferred events. The reply deadline has
+    no default: the contract does not set one, so the deployment must."""
+
+    reply_deadline_seconds: float
+    watchdog_base_seconds: float = WATCHDOG_BASE_SECONDS
+    watchdog_seconds_per_character: float = WATCHDOG_SECONDS_PER_CHARACTER
 
 
 class CallSession:
-    def __init__(self, call_sid: str, menu: Menu, lines: Lines) -> None:
+    def __init__(self, call_sid: str, menu: Menu, lines: Lines, timing: Timing) -> None:
         self._call_sid = call_sid
         self._menu = menu
         self._lines = lines
+        self._timing = timing
         self._form = QuoteForm(menu)
         self._speech = SpeechTracker(lines.opening)
         self._kinds: dict[int, tuple[SpeechKind, int | None]] = {
@@ -142,7 +171,7 @@ class CallSession:
         }
         self._queue: deque[tuple[SpeechKind, str]] = deque()
         self._effects: list[Effect] = [
-            SetWatchdog(self._speech.opening_stretch_id, watchdog_seconds(lines.opening))
+            SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(lines.opening))
         ]
         self.state = State.COLLECTING
         self.state_version: int | None = None
@@ -157,6 +186,8 @@ class CallSession:
         self._turn_mark = -1
         self._utterance_open = False
         self._awaiting_model = False
+        self._attempt = 0
+        self._turn_text = ""
         self._spoke_since_promotion = False
         self._failed_version: int | None = None
         self._failed_count = 0
@@ -198,8 +229,9 @@ class CallSession:
         self._turn_mark = self._utterance_mark
         self._utterance_mark = None
         self._utterance_open = False
-        self._awaiting_model = True
-        self._effects.append(RequestModel(self.turn, text))
+        self._turn_text = text
+        self._attempt = 0
+        self._request_model()
         return self._drain()
 
     def on_interrupt(self) -> list[Effect]:
@@ -247,10 +279,15 @@ class CallSession:
     # The model.
 
     def on_model_result(
-        self, turn: int, proposals: Sequence[object], reply_text: str | None = None
+        self,
+        turn: int,
+        attempt: int,
+        proposals: Sequence[object],
+        reply_text: str | None = None,
     ) -> list[Effect]:
-        """Apply one model response. A result for an older turn is discarded whole."""
-        if not self._live() or turn != self.turn or not self._awaiting_model:
+        """Apply one model response. A result for an older turn, or for a request
+        that has already failed or been answered, is discarded whole."""
+        if not self._is_awaited(turn, attempt):
             return self._drain()
         self._awaiting_model = False
         fixed_lines: list[tuple[SpeechKind, str]] = []
@@ -263,6 +300,51 @@ class CallSession:
             self._queue.extend(fixed_lines)
         self._pump()
         return self._drain()
+
+    def on_model_failure(self, turn: int, attempt: int) -> list[Effect]:
+        """The model returned nothing usable, errored or refused."""
+        return self._model_failed(turn, attempt)
+
+    def on_reply_deadline(self, turn: int, attempt: int) -> list[Effect]:
+        """The reply deadline set for this request has passed."""
+        return self._model_failed(turn, attempt)
+
+    def _model_failed(self, turn: int, attempt: int) -> list[Effect]:
+        if not self._is_awaited(turn, attempt):
+            return self._drain()
+        if attempt < MODEL_ATTEMPTS:
+            self._queue.append((SpeechKind.ONE_MOMENT, self._lines.one_moment))
+            self._request_model()
+        else:
+            # The line owed for attempt 1 may still be waiting behind earlier
+            # speech. The caller hears it before the hand-off (section 7).
+            owed = SpeechKind.ONE_MOMENT in (kind for kind, _ in self._queue)
+            self._hand_off(
+                "agent_unavailable",
+                line=self._lines.one_moment if owed else None,
+                kind=SpeechKind.ONE_MOMENT,
+            )
+        self._pump()
+        return self._drain()
+
+    def _is_awaited(self, turn: int, attempt: int) -> bool:
+        """Every deferred model event is checked against the request it was for."""
+        return (
+            self._live() and self._awaiting_model and turn == self.turn and attempt == self._attempt
+        )
+
+    def _request_model(self) -> None:
+        self._awaiting_model = True
+        self._attempt += 1
+        self._effects.append(RequestModel(self.turn, self._attempt, self._turn_text))
+        self._effects.append(
+            SetReplyDeadline(self.turn, self._attempt, self._timing.reply_deadline_seconds)
+        )
+
+    def _watchdog_seconds(self, text: str) -> float:
+        return watchdog_seconds(
+            text, self._timing.watchdog_base_seconds, self._timing.watchdog_seconds_per_character
+        )
 
     def _apply(
         self, proposal: object, fixed_lines: list[tuple[SpeechKind, str]]
@@ -368,14 +450,18 @@ class CallSession:
         if self._failed_count >= READ_BACK_FAILURE_LIMIT and self._live():
             self._hand_off("read_back_failed", line=self._lines.read_back_failed)
 
-    def _hand_off(self, reason: str, *, line: str | None) -> None:
+    def _hand_off(
+        self, reason: str, *, line: str | None, kind: SpeechKind = SpeechKind.READ_BACK_FAILED
+    ) -> None:
+        """Enter HANDOFF. Queued speech is dropped; `line`, if given, is the one
+        thing still said before the call is handed over."""
         self.state = State.HANDOFF
         self.state_version = None
         self.pending_read_back = None
         self.handoff_reason = reason
         self._queue.clear()
         if line is not None:
-            self._queue.append((SpeechKind.READ_BACK_FAILED, line))
+            self._queue.append((kind, line))
 
     def _pump(self) -> None:
         """Send the next speech, if any is due and no stretch is in progress."""
@@ -408,7 +494,7 @@ class CallSession:
         self._kinds[stretch_id] = (kind, version)
         self._spoke_since_promotion = True
         self._effects.append(Say(stretch_id, kind, text))
-        self._effects.append(SetWatchdog(stretch_id, watchdog_seconds(text)))
+        self._effects.append(SetWatchdog(stretch_id, self._watchdog_seconds(text)))
 
     def _drain(self) -> list[Effect]:
         effects, self._effects = self._effects, []

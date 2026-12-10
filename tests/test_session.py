@@ -16,15 +16,19 @@ from phone_quote_agent.session import (
     RequestModel,
     Say,
     SetPackage,
+    SetReplyDeadline,
     SetVehicleClass,
     SetWatchdog,
     SpeechKind,
     State,
+    Timing,
 )
 
 OPENING = "Thanks for calling. What vehicle do you have?"
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
 FAILED = "This line is having trouble. A person will help you."
+ONE_MOMENT = "One moment."
+DEADLINE = 8.0
 
 
 def _read_back_text(priced) -> str:
@@ -37,9 +41,13 @@ class Call:
 
     def __init__(self, menu):
         lines = Lines(
-            opening=OPENING, read_back=_read_back_text, off_menu=OFF_MENU, read_back_failed=FAILED
+            opening=OPENING,
+            read_back=_read_back_text,
+            off_menu=OFF_MENU,
+            read_back_failed=FAILED,
+            one_moment=ONE_MOMENT,
         )
-        self.session = CallSession("CA-test", menu, lines)
+        self.session = CallSession("CA-test", menu, lines, Timing(reply_deadline_seconds=DEADLINE))
         self.effects = list(self.session.start())
 
     def feed(self, message: dict) -> list:
@@ -62,9 +70,12 @@ class Call:
         self.effects += out
         return out
 
-    def model(self, proposals, reply=None, turn=None) -> list:
+    def model(self, proposals, reply=None, turn=None, attempt=None) -> list:
         out = self.session.on_model_result(
-            self.session.turn if turn is None else turn, proposals, reply
+            self.session.turn if turn is None else turn,
+            self.requests()[-1].attempt if attempt is None else attempt,
+            proposals,
+            reply,
         )
         self.effects += out
         return out
@@ -114,6 +125,9 @@ class Call:
         self.partial(text)
         self.client("off")
         return self.final(text)
+
+    def requests(self) -> list[RequestModel]:
+        return [e for e in self.effects if isinstance(e, RequestModel)]
 
     def last_say(self) -> Say:
         return [e for e in self.effects if isinstance(e, Say)][-1]
@@ -181,7 +195,7 @@ def test_happy_path(call, menu):
 def test_final_prompt_requests_the_model_for_the_new_turn(call):
     call.hear(OPENING)
     out = call.say("A sedan.")
-    assert out == [RequestModel(1, "A sedan.")]
+    assert out == [RequestModel(1, 1, "A sedan."), SetReplyDeadline(1, 1, DEADLINE)]
 
 
 def test_change_after_read_back_needs_a_new_read_back(call):

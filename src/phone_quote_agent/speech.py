@@ -41,9 +41,13 @@ def _squeeze(text: str) -> str:
     return "".join(text.split())
 
 
-def watchdog_seconds(text: str) -> float:
+def watchdog_seconds(
+    text: str,
+    base_seconds: float = WATCHDOG_BASE_SECONDS,
+    seconds_per_character: float = WATCHDOG_SECONDS_PER_CHARACTER,
+) -> float:
     """How long to wait for a stretch to end after its last token was sent."""
-    return WATCHDOG_BASE_SECONDS + WATCHDOG_SECONDS_PER_CHARACTER * len(text)
+    return base_seconds + seconds_per_character * len(text)
 
 
 class SpeechTracker:
