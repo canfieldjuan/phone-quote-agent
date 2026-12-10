@@ -1,11 +1,12 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 6 was accepted by the operator at `bcedd3f`. Revision 7,
-this text, is PROPOSED and not accepted. It changes only section 6.3 (the
-model view, price questions and the backstop) and section 12 item 5. The
-money channel (build sheet slice 5) needed answers that revision 6 did not
-give: what the model view records, what `say_price` does in each state, what
-counts as a sentence, and how often the neutral line is spoken.
+Status: revision 7 was accepted by the operator at `5c31d32`. Revision 8,
+this text, is PROPOSED and not accepted. It records two operator decisions
+made on 2026-12-10 and what follows from them: D6 (the opening line, 6.7) and
+D1 (the model and its fallback, the model-failure row of section 7 and
+section 13). Nothing else changes.
+Revision 7 changed section 6.3 (the model view, price questions and the
+backstop) and section 12 item 5.
 Revision 6 changed the model-failure row of section 7, the deferred-event
 rule of section 8 and section 12 item 6: a stamp that names the model
 request, and a value for the reply deadline.
@@ -602,8 +603,22 @@ progress.
 ### 6.7 Opening line
 
 The first thing the caller hears is one fixed line spoken by the call session.
-Its wording, including whether it says the agent is automated and that prices
-are samples, is operator decision D6.
+The operator decided D6 on 2026-12-10: the line says both that the agent is
+automated and that the prices are samples.
+
+The line is: "Thanks for calling. I'm an automated assistant, and the prices
+I give are samples for a demo. What kind of vehicle do you have?"
+
+- It is sent as the Conversation Relay welcome greeting, so the caller hears
+  it before anything they say is handled.
+- Both statements are required. The wording may be changed in configuration,
+  but a server whose opening line does not say the agent is automated, or
+  does not say the prices are samples, does not start. The check is on two
+  configured phrases that must appear in the line ("automated" and "sample"
+  by default), not on a guess at meaning.
+- If D3 later replaces the invented price list with a real detailer's menu,
+  the statement about samples is no longer true and this section is amended
+  with that decision.
 
 ## 7. Failure cases
 
@@ -614,7 +629,7 @@ are samples, is operator decision D6.
 | Twilio auth token not configured | Process refuses to start |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
-| Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
+| Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. Attempt 1 goes to the primary model and attempt 2 to the fallback model (D1, section 13), so one model being unavailable or slow does not fail the turn by itself. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
 | Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer. A caller utterance that never gets a final `prompt` is closed by the first interval, measured from its last activity, and the call goes on from there (6.2 rule 2) |
 | A read-back is not played in full, with no interrupt, twice in a row for one version (6.2a) | Fixed line, then hand-off with reason `read_back_failed` |
@@ -856,7 +871,13 @@ The contract is met when all of the following exist and pass.
 
 ## 13. Open decisions (operator)
 
-- D1. Model for the model adapter and its fallback.
+- D1. Model for the model adapter and its fallback. **Decided 2026-12-10:**
+  the primary model is `claude-haiku-5-5` and the fallback is
+  `claude-sonnet-5-5`. Both are configuration. The first request of a turn
+  goes to the primary and the retry to the fallback (section 7). Slice 7
+  measures the time from sending a request to the whole result reaching the
+  call, for both models, before the live proof; if the primary does not fit
+  the reply deadline, that comes back to the operator.
 - D2. Repository name, owner, and license.
 - D3. Whether the real demo uses an invented price list or a real detailer's
   menu with permission.
@@ -864,4 +885,4 @@ The contract is met when all of the following exist and pass.
   owner is sent the caller's number so a callback can be promised (6.6).
 - D5. Hosting provider for the server.
 - D6. The opening line: whether the agent says it is automated and that prices
-  are samples (6.7).
+  are samples (6.7). **Decided 2026-12-10:** it says both.
