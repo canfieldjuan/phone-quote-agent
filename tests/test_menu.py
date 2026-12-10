@@ -186,6 +186,63 @@ def test_text_must_be_one_printable_line(raw_menu, field, bad):
         parse(raw_menu)
 
 
+@pytest.mark.parametrize("group", ["vehicle_classes", "packages", "add_ons"])
+@pytest.mark.parametrize("field", ["label", "description"])
+@pytest.mark.parametrize("bad", [" Pet hair", "Pet hair ", " ", "  Pet hair  "])
+def test_text_must_not_start_or_end_with_a_space(raw_menu, group, field, bad):
+    raw_menu[group][0][field] = bad
+    with pytest.raises(MenuError, match="start or end with a space"):
+        parse(raw_menu)
+
+
+@pytest.mark.parametrize("field", ["label", "description"])
+@pytest.mark.parametrize("good", ["Pet hair", "a b", "Pet  hair removal", "x"])
+def test_text_with_inner_spaces_passes(raw_menu, field, good):
+    raw_menu["add_ons"][0][field] = good
+    assert parse(raw_menu)
+
+
+def _without_items(raw_menu, group):
+    """Empty one item list, with the price maps kept total over what is left."""
+    raw_menu[group] = []
+    if group == "vehicle_classes":
+        raw_menu["base_price_cents"] = {}
+        raw_menu["add_on_price_cents"] = {k: {} for k in raw_menu["add_on_price_cents"]}
+    elif group == "packages":
+        raw_menu["base_price_cents"] = {k: {} for k in raw_menu["base_price_cents"]}
+    else:
+        raw_menu["add_on_price_cents"] = {}
+    return raw_menu
+
+
+@pytest.mark.parametrize("group", ["vehicle_classes", "packages"])
+def test_vehicle_classes_and_packages_must_not_be_empty(raw_menu, group):
+    with pytest.raises(MenuError, match=f"{group} must hold at least one item"):
+        parse(_without_items(raw_menu, group))
+
+
+def test_add_ons_may_be_empty(raw_menu):
+    menu = parse(_without_items(raw_menu, "add_ons"))
+    assert menu.add_ons == ()
+    assert menu.add_on_ids() == frozenset()
+
+
+@pytest.mark.parametrize("group", ["vehicle_classes", "packages"])
+def test_one_vehicle_class_or_package_is_enough(raw_menu, group):
+    keep = raw_menu[group][0]["id"]
+    raw_menu[group] = raw_menu[group][:1]
+    if group == "vehicle_classes":
+        raw_menu["base_price_cents"] = {keep: raw_menu["base_price_cents"][keep]}
+        raw_menu["add_on_price_cents"] = {
+            k: {keep: v[keep]} for k, v in raw_menu["add_on_price_cents"].items()
+        }
+    else:
+        raw_menu["base_price_cents"] = {
+            k: {keep: v[keep]} for k, v in raw_menu["base_price_cents"].items()
+        }
+    assert parse(raw_menu)
+
+
 @pytest.mark.parametrize("field", ["label", "description"])
 @pytest.mark.parametrize("bad", ["our $199 special", "only 20 bucks", "Ninety dollars off"])
 def test_text_must_not_state_money(raw_menu, field, bad):
