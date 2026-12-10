@@ -4,6 +4,7 @@ model output. No network."""
 
 import pytest
 
+from phone_quote_agent.model_view import Reason
 from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
     AddAddOn,
@@ -159,7 +160,9 @@ def _to_heard(call) -> Say:
 
 
 def _results(effects) -> list[tuple[bool, str]]:
-    return [(e.accepted, e.reason) for e in effects if isinstance(e, ProposalResult)]
+    results = [e for e in effects if isinstance(e, ProposalResult)]
+    assert all(type(e.reason) is Reason for e in results), results
+    return [(e.accepted, e.reason) for e in results]
 
 
 def test_start_sets_the_opening_watchdog(call):

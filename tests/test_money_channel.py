@@ -66,9 +66,11 @@ class Call:
         )
         self.session.start()
         self.sent: list[Say] = []
+        self.effects: list = []
         self.hear(OPENING)
 
     def _take(self, effects):
+        self.effects += effects
         self.sent += [e for e in effects if isinstance(e, Say)]
         return effects
 
@@ -126,6 +128,26 @@ def test_a_proposal_reason_is_a_closed_type_not_free_text():
         assert not any(ch.isdigit() for ch in reason.value)
     with pytest.raises(ValueError):
         Reason("Full detail is one hundred seventy dollars")
+
+
+def test_every_reason_of_a_full_call_is_a_reason_member_not_a_plain_string(call):
+    _full_call(call)
+    call.turn("Add clay bar.", [AddAddOn("clay_wax"), AddAddOn("clay_wax"), AddAddOn("boat")])
+    outcomes = [e for e in call.session.view if isinstance(e, ProposalOutcome)]
+    results = [e for e in call.effects if isinstance(e, ProposalResult)]
+    assert len(outcomes) == len(results) == 10
+    assert [e.reason for e in outcomes] == [e.reason for e in results]
+    for event in (*outcomes, *results):
+        assert type(event.reason) is Reason, event
+    assert {e.reason for e in outcomes} >= {
+        Reason.CHANGED,
+        Reason.NO_OP,
+        Reason.NOT_IN_MENU,
+        Reason.CONFIRMED,
+        Reason.OFF_MENU_LINE,
+        Reason.ASKED_FOR_VEHICLE,
+        Reason.PRICE_ANSWER,
+    }
 
 
 def test_menu_view_holds_ids_labels_and_descriptions_and_no_prices(menu):
