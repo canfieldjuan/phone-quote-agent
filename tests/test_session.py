@@ -1,0 +1,656 @@
+"""Contract section 12 item 4: the call session replayed against scripted
+Conversation Relay messages (shapes and orders from docs/traces) and scripted
+model output. No network."""
+
+import pytest
+
+from phone_quote_agent.session import (
+    AddAddOn,
+    CallSession,
+    Confirm,
+    DeclineOffMenu,
+    EndCall,
+    Lines,
+    ProposalResult,
+    RequestHandoff,
+    RequestModel,
+    Say,
+    SetPackage,
+    SetVehicleClass,
+    SetWatchdog,
+    SpeechKind,
+    State,
+)
+
+OPENING = "Thanks for calling. What vehicle do you have?"
+OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
+FAILED = "This line is having trouble. A person will help you."
+
+
+def _read_back_text(priced) -> str:
+    items = ", ".join(line.label for line in priced.lines)
+    return f"Your quote is {items}. Total {priced.total_cents} cents in words. Is that right?"
+
+
+class Call:
+    """Replay harness: feeds messages in Conversation Relay's shape."""
+
+    def __init__(self, menu):
+        lines = Lines(
+            opening=OPENING, read_back=_read_back_text, off_menu=OFF_MENU, read_back_failed=FAILED
+        )
+        self.session = CallSession("CA-test", menu, lines)
+        self.effects = list(self.session.start())
+
+    def feed(self, message: dict) -> list:
+        s = self.session
+        kind = message["type"]
+        if kind == "prompt":
+            out = s.on_prompt(message["voicePrompt"], last=message["last"])
+        elif kind == "interrupt":
+            out = s.on_interrupt()
+        elif kind == "dtmf":
+            out = s.on_dtmf()
+        elif kind == "info" and message["name"] == "tokensPlayed":
+            out = s.on_tokens_played(message["value"])
+        elif kind == "info" and message["name"] == "agentSpeaking":
+            out = s.on_agent_speaking_off() if message["value"] == "off" else []
+        elif kind == "info" and message["name"] == "clientSpeaking":
+            out = s.on_client_speaking_on() if message["value"] == "on" else []
+        else:
+            raise AssertionError(message)
+        self.effects += out
+        return out
+
+    def model(self, proposals, reply=None, turn=None) -> list:
+        out = self.session.on_model_result(
+            self.session.turn if turn is None else turn, proposals, reply
+        )
+        self.effects += out
+        return out
+
+    # Message shapes.
+    def played(self, text):
+        return self.feed({"type": "info", "name": "tokensPlayed", "value": text})
+
+    def agent_off(self):
+        return self.feed({"type": "info", "name": "agentSpeaking", "value": "off"})
+
+    def client(self, value):
+        return self.feed({"type": "info", "name": "clientSpeaking", "value": value})
+
+    def partial(self, text):
+        return self.feed({"type": "prompt", "voicePrompt": text, "last": False})
+
+    def final(self, text):
+        return self.feed({"type": "prompt", "voicePrompt": text, "last": True})
+
+    def interrupt(self):
+        return self.feed(
+            {"type": "interrupt", "utteranceUntilInterrupt": "", "durationUntilInterruptMs": 1}
+        )
+
+    # Orders seen in the traces.
+    def hear(self, text):
+        """An uninterrupted stretch: played text in two parts, then agentSpeaking off."""
+        half = len(text) // 2
+        self.played(text[:half])
+        self.played(text[half:])
+        return self.agent_off()
+
+    def say(self, text):
+        """A caller utterance after agent speech has ended (run 2, 32 to 35)."""
+        self.client("on")
+        self.partial(text)
+        self.client("off")
+        return self.final(text)
+
+    def talk_over(self, text, heard=""):
+        """The caller talks over agent speech (run 2, 63 to 69)."""
+        self.client("on")
+        self.agent_off()
+        self.played(heard)
+        self.interrupt()
+        self.partial(text)
+        self.client("off")
+        return self.final(text)
+
+    def last_say(self) -> Say:
+        return [e for e in self.effects if isinstance(e, Say)][-1]
+
+    def says(self, kind) -> list[Say]:
+        return [e for e in self.effects if isinstance(e, Say) and e.kind is kind]
+
+
+@pytest.fixture
+def call(menu):
+    return Call(menu)
+
+
+def _to_read_back(call) -> Say:
+    """Opening heard, caller picks a vehicle and a package, read-back is sent."""
+    call.hear(OPENING)
+    call.say("A sedan, full detail.")
+    out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
+    say = call.last_say()
+    assert say.kind is SpeechKind.READ_BACK and say in out
+    return say
+
+
+def _to_heard(call) -> Say:
+    say = _to_read_back(call)
+    call.hear(say.text)
+    assert call.session.state is State.READ_BACK
+    return say
+
+
+def _results(effects) -> list[tuple[bool, str]]:
+    return [(e.accepted, e.reason) for e in effects if isinstance(e, ProposalResult)]
+
+
+def test_start_sets_the_opening_watchdog(call):
+    assert call.effects == [SetWatchdog(0, pytest.approx(5 + 0.1 * len(OPENING)))]
+    assert call.session.state is State.COLLECTING
+
+
+def test_opening_line_reported_played_promotes_nothing(call):
+    assert call.hear(OPENING) == []
+    assert call.session.state is State.COLLECTING
+    assert call.session.pending_read_back is None
+
+
+def test_happy_path(call, menu):
+    say = _to_read_back(call)
+    assert call.session.pending_read_back == 2
+    assert call.session.state is State.COLLECTING
+    assert SetWatchdog(say.stretch_id, pytest.approx(5 + 0.1 * len(say.text))) in call.effects
+    call.hear(say.text)
+    assert call.session.state is State.READ_BACK
+    assert call.session.state_version == 2
+    assert call.session.pending_read_back is None
+    call.say("Yes.")
+    out = call.model([Confirm(2)])
+    assert _results(out) == [(True, "confirmed")]
+    assert call.session.state is State.CONFIRMED
+    snap = call.session.snapshots[2]
+    assert (snap.call_sid, snap.version, snap.menu_version) == ("CA-test", 2, menu.menu_version)
+    assert snap.selection == call.session.selection
+    assert snap.total_cents == sum(line.cents for line in snap.lines)
+
+
+def test_final_prompt_requests_the_model_for_the_new_turn(call):
+    call.hear(OPENING)
+    out = call.say("A sedan.")
+    assert out == [RequestModel(1, "A sedan.")]
+
+
+def test_change_after_read_back_needs_a_new_read_back(call):
+    _to_heard(call)
+    call.say("Add pet hair.")
+    out = call.model([AddAddOn("pet_hair")])
+    assert call.session.version == 3
+    assert call.session.state is State.COLLECTING
+    assert call.session.pending_read_back == 3
+    new = call.last_say()
+    assert new in out and new.kind is SpeechKind.READ_BACK and "pet hair" in new.text
+
+
+def test_confirm_in_the_same_response_as_a_change_is_rejected(call):
+    _to_heard(call)
+    call.say("Add pet hair, yes.")
+    out = call.model([AddAddOn("pet_hair"), Confirm(3)])
+    assert _results(out) == [(True, "changed"), (False, "no quote has been heard in full")]
+    assert call.session.snapshots == {}
+
+
+def test_change_after_confirmation_cancels_it(call):
+    _to_heard(call)
+    call.say("Yes.")
+    call.model([Confirm(2)])
+    call.say("Actually add pet hair.")
+    call.model([AddAddOn("pet_hair")])
+    assert call.session.state is State.COLLECTING
+    assert call.session.state_version is None
+    call.say("Yes.")  # said over nothing: the new read-back is still playing
+    assert _results(call.model([Confirm(3)])) == [(False, "no quote has been heard in full")]
+    assert 3 not in call.session.snapshots
+
+
+def test_no_op_change_keeps_the_state(call):
+    _to_heard(call)
+    call.say("Full detail.")
+    out = call.model([SetPackage("full")])
+    assert _results(out) == [(True, "no_op")]
+    assert call.session.state is State.READ_BACK
+    assert len(call.says(SpeechKind.READ_BACK)) == 1
+
+
+def test_interrupted_read_back_then_yes_is_rejected_and_repeated(call):
+    say = _to_read_back(call)
+    call.talk_over("Yes.", heard=say.text[:10])
+    assert call.session.pending_read_back is None
+    assert call.session.state is State.COLLECTING
+    assert len(call.says(SpeechKind.READ_BACK)) == 1  # not repeated before the caller is handled
+    out = call.model([Confirm(2)])
+    assert _results(out) == [(False, "no quote has been heard in full")]
+    assert len(call.says(SpeechKind.READ_BACK)) == 2
+    assert call.session.pending_read_back == 2
+
+
+@pytest.mark.parametrize("off_first", [True, False])
+def test_off_before_or_after_the_last_played_text_both_promote(call, off_first):
+    say = _to_read_back(call)
+    call.played(say.text[:15])
+    if off_first:
+        call.agent_off()
+        assert call.session.state is State.COLLECTING
+        call.played(say.text[15:])
+    else:
+        call.played(say.text[15:])
+        assert call.session.state is State.COLLECTING
+        call.agent_off()
+    assert call.session.state is State.READ_BACK
+
+
+def test_played_text_that_differs_only_in_whitespace_promotes(call):
+    say = _to_read_back(call)
+    call.played(say.text.replace(" ", "  ", 3).replace(". ", ".", 1))
+    call.agent_off()
+    assert call.session.state is State.READ_BACK
+
+
+def test_yes_begun_before_the_speech_end_is_not_eligible(call):
+    say = _to_read_back(call)
+    call.played(say.text)
+    call.client("on")  # before agentSpeaking off: before the speech end
+    call.agent_off()
+    assert call.session.state is State.READ_BACK
+    call.client("off")
+    call.final("Yes.")
+    out = call.model([Confirm(2)])
+    assert _results(out) == [(False, "the caller began before the quote had been heard")]
+    assert call.session.state is State.READ_BACK
+    call.say("Yes.")
+    assert _results(call.model([Confirm(2)])) == [(True, "confirmed")]
+
+
+def test_yes_with_a_partial_prompt_before_the_speech_end_is_not_eligible(call):
+    say = _to_read_back(call)
+    call.played(say.text)
+    call.partial("Ye")
+    call.agent_off()
+    call.client("on")
+    call.client("off")
+    call.final("Yes.")
+    assert _results(call.model([Confirm(2)])) == [
+        (False, "the caller began before the quote had been heard")
+    ]
+    assert call.session.snapshots == {}
+
+
+def test_dtmf_before_the_speech_end_makes_the_utterance_not_eligible(call):
+    say = _to_read_back(call)
+    call.played(say.text)
+    call.feed({"type": "dtmf", "digit": "1"})
+    call.agent_off()
+    call.final("Yes.")
+    assert _results(call.model([Confirm(2)]))[0][0] is False
+
+
+def test_final_prompt_alone_after_the_speech_end_is_eligible(call):
+    _to_heard(call)
+    call.final("Yes.")
+    assert _results(call.model([Confirm(2)])) == [(True, "confirmed")]
+
+
+def test_activity_from_an_earlier_read_back_of_the_same_version_is_not_eligible(call):
+    say = _to_heard(call)
+    call.client("on")  # after the first speech end, no prompt follows
+    call.client("off")
+    call.interrupt()  # late interrupt: back to COLLECTING
+    call.final("What?")
+    call.model([])
+    again = call.last_say()
+    assert again.text == say.text and again.stretch_id != say.stretch_id
+    call.hear(again.text)
+    assert call.session.state is State.READ_BACK
+    call.say("Yes.")
+    assert _results(call.model([Confirm(2)])) == [(True, "confirmed")]
+
+
+def test_interrupt_after_the_speech_end_goes_back_and_repeats(call):
+    _to_heard(call)
+    call.interrupt()
+    assert call.session.state is State.COLLECTING
+    assert call.session.state_version is None
+    assert len(call.says(SpeechKind.READ_BACK)) == 1
+    call.final("Sorry?")
+    assert _results(call.model([Confirm(2)])) == [(False, "no quote has been heard in full")]
+    assert len(call.says(SpeechKind.READ_BACK)) == 2
+
+
+def test_interrupt_after_further_speech_does_not_demote(call):
+    _to_heard(call)
+    call.say("How long does it take?")
+    call.model([], reply="About three hours.")
+    call.hear("About three hours.")
+    call.interrupt()
+    assert call.session.state is State.READ_BACK
+
+
+def test_mismatch_sends_nothing_until_off_then_repeats(call):
+    say = _to_read_back(call)
+    assert call.played("something that was never sent") == []
+    assert call.played(say.text) == []
+    assert call.session.pending_read_back == 2
+    assert len(call.says(SpeechKind.READ_BACK)) == 1
+    out = call.agent_off()
+    assert call.session.state is State.COLLECTING
+    again = [e for e in out if isinstance(e, Say)]
+    assert [e.kind for e in again] == [SpeechKind.READ_BACK]
+    assert call.session.pending_read_back == 2
+    call.hear(again[0].text)
+    assert call.session.state is State.READ_BACK
+
+
+def test_watchdog_clears_and_repeats(call):
+    say = _to_read_back(call)
+    call.played(say.text)  # played in full, but no agentSpeaking off ever arrives
+    out = call.session.on_watchdog(say.stretch_id)
+    assert call.session.state is State.COLLECTING
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+    assert call.session.pending_read_back == 2
+
+
+def test_watchdog_for_an_ended_stretch_does_nothing(call):
+    say = _to_heard(call)
+    assert call.session.on_watchdog(say.stretch_id) == []
+    assert call.session.state is State.READ_BACK
+
+
+def test_two_failures_in_a_row_hand_off(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    out = call.session.on_watchdog(again.stretch_id)
+    assert call.session.state is State.HANDOFF
+    assert call.session.handoff_reason == "read_back_failed"
+    line = next(e for e in out if isinstance(e, Say))
+    assert (line.kind, line.text) == (SpeechKind.READ_BACK_FAILED, FAILED)
+    assert not any(isinstance(e, EndCall) for e in out)
+    call.effects += out
+    assert call.hear(FAILED) == [EndCall("read_back_failed")]
+    assert call.session.on_watchdog(line.stretch_id) == []  # the end is sent once
+
+
+def test_two_failures_with_a_change_between_do_not_hand_off(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    call.talk_over("Add pet hair.", heard=again.text[:5])
+    out = call.model([AddAddOn("pet_hair")])
+    third = next(e for e in out if isinstance(e, Say))
+    out = call.session.on_watchdog(third.stretch_id)
+    assert call.session.state is State.COLLECTING
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+
+
+def test_interrupted_read_backs_do_not_count_as_failures(call):
+    say = _to_read_back(call)
+    for _ in range(3):
+        call.talk_over("Hello?", heard=say.text[:5])
+        call.model([])
+        say = call.last_say()
+    assert call.session.state is State.COLLECTING
+    assert call.session.pending_read_back == 2
+
+
+def test_a_promotion_resets_the_failure_count(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    call.effects += out
+    call.hear(again.text)
+    call.interrupt()  # late interrupt: read back again
+    call.final("Sorry?")
+    out = call.model([])
+    third = next(e for e in out if isinstance(e, Say))
+    call.session.on_watchdog(third.stretch_id)
+    assert call.session.state is State.COLLECTING
+
+
+def test_read_back_due_while_other_speech_plays_waits_for_its_off(call):
+    call.hear(OPENING)
+    call.say("A sedan, full detail.")
+    out = call.model([SetVehicleClass("sedan"), SetPackage("full")], reply="Got it.")
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.MODEL_REPLY]
+    assert call.session.pending_read_back is None
+    assert call.played("Got it.") == []  # last played text: the stretch has not ended
+    assert call.says(SpeechKind.READ_BACK) == []
+    out = call.agent_off()
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+    assert call.session.state is State.COLLECTING  # that off did not promote it
+    assert call.session.pending_read_back == 2
+
+
+def test_a_read_back_overtaken_by_a_change_does_not_promote(call):
+    say = _to_read_back(call)
+    call.session.on_client_speaking_on()
+    call.partial("Add pet hair")  # reported with no interrupt
+    call.final("Add pet hair.")
+    call.model([AddAddOn("pet_hair")])
+    assert call.session.pending_read_back is None
+    out = call.hear(say.text)  # the old read-back ends, played in full
+    assert call.session.state is State.COLLECTING
+    new = [e for e in out if isinstance(e, Say)]
+    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "pet hair" in new[0].text
+    assert call.session.pending_read_back == 3
+
+
+def test_confirm_with_a_stale_version_is_rejected(call):
+    _to_heard(call)
+    call.say("Yes.")
+    assert _results(call.model([Confirm(1)])) == [
+        (False, "that is not the version that was read back")
+    ]
+    assert call.session.state is State.READ_BACK
+
+
+@pytest.mark.parametrize("version", [True, 2.0, "2", None])
+def test_confirm_with_a_version_that_is_not_an_integer_is_rejected(call, version):
+    _to_heard(call)
+    call.say("Yes.")
+    assert _results(call.model([Confirm(version)]))[0][0] is False
+    assert call.session.snapshots == {}
+
+
+def test_confirm_before_any_read_back_is_rejected(call):
+    call.hear(OPENING)
+    call.say("Yes.")
+    assert _results(call.model([Confirm(0)])) == [(False, "no quote has been heard in full")]
+    assert call.session.state is State.COLLECTING
+
+
+def test_off_menu_request_speaks_the_fixed_line_and_changes_nothing(call):
+    _to_heard(call)
+    call.say("Can you do my boat?")
+    before = (call.session.version, call.session.selection, call.session.state_version)
+    out = call.model([DeclineOffMenu()])
+    assert [(e.kind, e.text) for e in out if isinstance(e, Say)] == [
+        (SpeechKind.OFF_MENU, OFF_MENU)
+    ]
+    assert (call.session.version, call.session.selection, call.session.state_version) == before
+    assert call.session.state is State.READ_BACK
+
+
+def test_proposal_outside_the_menu_is_rejected_and_later_ones_still_apply(call):
+    call.hear(OPENING)
+    call.say("A boat, full detail.")
+    out = call.model([SetVehicleClass("boat"), SetPackage("full"), object()])
+    assert _results(out) == [
+        (False, "id is not in the menu"),
+        (True, "changed"),
+        (False, "unknown proposal"),
+    ]
+    assert call.session.version == 1
+
+
+def test_model_result_for_an_older_turn_is_discarded_whole(call):
+    call.hear(OPENING)
+    call.say("A sedan.")
+    call.say("No, an SUV.")
+    out = call.model([SetVehicleClass("sedan")], reply="A sedan, got it.", turn=1)
+    assert out == []
+    assert call.session.version == 0
+
+
+def test_a_second_result_for_the_same_turn_is_discarded(call):
+    call.hear(OPENING)
+    call.say("A sedan.")
+    call.model([SetVehicleClass("sedan")])
+    assert call.model([SetPackage("full")]) == []
+    assert call.session.version == 1
+
+
+def test_interrupt_abandons_the_model_request_and_queued_speech(call):
+    call.hear(OPENING)
+    call.say("A sedan.")
+    call.model([DeclineOffMenu()], reply="One moment.")
+    assert call.last_say().kind is SpeechKind.MODEL_REPLY
+    turn = call.session.turn
+    call.talk_over("Full detail.")
+    assert call.session.turn == turn + 2  # the interrupt and the final prompt
+    out = call.model([SetVehicleClass("sedan")], turn=turn + 1)
+    assert out == []
+    assert call.says(SpeechKind.OFF_MENU) == []  # the queued line was dropped
+
+
+@pytest.mark.parametrize("reason", ["caller_asked", "cannot_understand"])
+def test_model_hand_off(call, reason):
+    call.hear(OPENING)
+    call.say("Let me talk to someone.")
+    out = call.model([RequestHandoff(reason), SetVehicleClass("sedan")], reply="Sure.")
+    assert _results(out) == [(True, "hand-off started"), (False, "the call is being handed off")]
+    assert out[-1] == EndCall(reason)
+    assert call.session.state is State.HANDOFF
+    assert call.session.version == 0
+    assert call.says(SpeechKind.MODEL_REPLY) == []
+
+
+@pytest.mark.parametrize("reason", ["agent_unavailable", "read_back_failed", "", None, 3])
+def test_model_cannot_use_a_reason_reserved_for_the_session(call, reason):
+    call.hear(OPENING)
+    call.say("Help.")
+    out = call.model([RequestHandoff(reason)])
+    assert _results(out) == [(False, "unknown hand-off reason")]
+    assert call.session.state is State.COLLECTING
+
+
+def test_nothing_happens_after_hand_off(call):
+    call.hear(OPENING)
+    call.say("A person please.")
+    call.model([RequestHandoff("caller_asked")])
+    assert call.say("Hello?") == []
+    assert call.interrupt() == []
+    assert call.model([SetVehicleClass("sedan")]) == []
+    assert call.session.state is State.HANDOFF
+
+
+def test_closed_connection_ends_the_call(call):
+    say = _to_read_back(call)
+    assert call.session.on_closed() == []
+    assert call.session.state is State.ENDED
+    assert call.hear(say.text) == []
+    assert call.say("Yes.") == []
+    assert call.model([Confirm(2)]) == []
+    assert call.session.state is State.ENDED
+    assert call.session.snapshots == {}
+
+
+def test_a_second_confirm_after_confirmation_is_rejected(call):
+    _to_heard(call)
+    call.say("Yes.")
+    call.model([Confirm(2)])
+    call.say("Yes, I said yes.")
+    assert _results(call.model([Confirm(2)])) == [(False, "no quote has been heard in full")]
+    assert list(call.session.snapshots) == [2]
+
+
+def test_read_back_waits_for_the_model_result_of_a_prompt_heard_during_speech(call):
+    say = _to_read_back(call)
+    call.talk_over("What does full include?", heard=say.text[:5])
+    call.model([], reply="Inside and out.")
+    assert call.last_say().kind is SpeechKind.MODEL_REPLY
+    call.client("on")  # the caller speaks over the reply and Twilio does not interrupt
+    call.final("Add wax.")
+    assert call.hear("Inside and out.") == []  # a model result is due: nothing is sent yet
+    out = call.model([AddAddOn("clay_wax")])
+    new = [e for e in out if isinstance(e, Say)]
+    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "wax" in new[0].text.lower()
+
+
+def test_hand_off_drops_speech_still_waiting_to_be_sent(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    call.final("How long does it take?")  # heard during the repeat, no interrupt
+    call.model([], reply="About three hours.")
+    out = call.session.on_watchdog(again.stretch_id)
+    assert [(e.kind, e.text) for e in out if isinstance(e, Say)] == [
+        (SpeechKind.READ_BACK_FAILED, FAILED)
+    ]
+    call.effects += out
+    call.hear(FAILED)
+    assert call.says(SpeechKind.MODEL_REPLY) == []
+
+
+def test_caller_talking_over_the_hand_off_line_ends_the_call(call):
+    say = _to_read_back(call)
+    out = call.session.on_watchdog(say.stretch_id)
+    again = next(e for e in out if isinstance(e, Say))
+    out = call.session.on_watchdog(again.stretch_id)
+    line = next(e for e in out if isinstance(e, Say))
+    assert line.kind is SpeechKind.READ_BACK_FAILED
+    turn = call.session.turn
+    call.client("on")
+    call.agent_off()
+    call.played(FAILED[:6])
+    assert call.interrupt() == [EndCall("read_back_failed")]
+    assert call.session.turn == turn
+    assert call.session.state is State.HANDOFF
+    assert call.session.on_watchdog(line.stretch_id) == []
+
+
+def test_a_partial_prompt_keeps_the_read_back_waiting_for_the_final(call):
+    say = _to_read_back(call)
+    call.talk_over("Wait.", heard=say.text[:5])
+    call.model([], reply="Sure.")
+    call.client("on")
+    call.partial("Add")  # the caller is still speaking; Twilio does not interrupt
+    assert call.hear("Sure.") == []
+    call.client("off")
+    call.final("Add wax.")
+    out = call.model([AddAddOn("clay_wax")])
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+
+
+def test_model_result_after_the_connection_closed_is_ignored(call):
+    call.hear(OPENING)
+    call.say("A sedan, full detail.")
+    call.session.on_closed()
+    assert call.model([SetVehicleClass("sedan"), SetPackage("full")], reply="Got it.") == []
+    assert call.session.version == 0
+
+
+@pytest.mark.parametrize("reply", ["", "   ", "\n"])
+def test_a_blank_model_reply_is_not_spoken(call, reply):
+    call.hear(OPENING)
+    call.say("Hmm.")
+    assert call.model([], reply=reply) == []
+
+
+@pytest.mark.parametrize("reason", [["caller_asked"], {"caller_asked": 1}])
+def test_an_unhashable_hand_off_reason_is_rejected(call, reason):
+    call.hear(OPENING)
+    call.say("Help.")
+    assert _results(call.model([RequestHandoff(reason)])) == [(False, "unknown hand-off reason")]

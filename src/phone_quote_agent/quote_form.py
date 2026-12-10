@@ -3,6 +3,7 @@
 from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import TypeGuard
 
 from phone_quote_agent.menu import Menu
 
@@ -40,25 +41,29 @@ class QuoteForm:
     def version(self) -> int:
         return self._version
 
-    def set_vehicle_class(self, item_id: str) -> Outcome:
-        if not _is_one_of(item_id, self._menu.vehicle_class_ids()):
-            return Outcome.REJECTED
-        return self._apply(replace(self._selection, vehicle_class=item_id))
+    def set_vehicle_class(self, item_id: object) -> Outcome:
+        if _is_one_of(item_id, self._menu.vehicle_class_ids()):
+            return self._apply(replace(self._selection, vehicle_class=item_id))
+        return Outcome.REJECTED
 
-    def set_package(self, item_id: str) -> Outcome:
-        if not _is_one_of(item_id, self._menu.package_ids()):
-            return Outcome.REJECTED
-        return self._apply(replace(self._selection, package=item_id))
+    def set_package(self, item_id: object) -> Outcome:
+        if _is_one_of(item_id, self._menu.package_ids()):
+            return self._apply(replace(self._selection, package=item_id))
+        return Outcome.REJECTED
 
-    def add_add_on(self, item_id: str) -> Outcome:
-        if not _is_one_of(item_id, self._menu.add_on_ids()):
-            return Outcome.REJECTED
-        return self._apply(replace(self._selection, add_ons=self._selection.add_ons | {item_id}))
+    def add_add_on(self, item_id: object) -> Outcome:
+        if _is_one_of(item_id, self._menu.add_on_ids()):
+            return self._apply(
+                replace(self._selection, add_ons=self._selection.add_ons | {item_id})
+            )
+        return Outcome.REJECTED
 
-    def remove_add_on(self, item_id: str) -> Outcome:
-        if not _is_one_of(item_id, self._menu.add_on_ids()):
-            return Outcome.REJECTED
-        return self._apply(replace(self._selection, add_ons=self._selection.add_ons - {item_id}))
+    def remove_add_on(self, item_id: object) -> Outcome:
+        if _is_one_of(item_id, self._menu.add_on_ids()):
+            return self._apply(
+                replace(self._selection, add_ons=self._selection.add_ons - {item_id})
+            )
+        return Outcome.REJECTED
 
     def _apply(self, new: Selection) -> Outcome:
         if new == self._selection:
@@ -68,7 +73,7 @@ class QuoteForm:
         return Outcome.CHANGED
 
 
-def _is_one_of(item_id: object, ids: Set[str]) -> bool:
+def _is_one_of(item_id: object, ids: Set[str]) -> TypeGuard[str]:
     """True only for a string that is in `ids`. Callers pass values that came
     from outside, so anything that is not a string (including unhashable values,
     which would make a set lookup raise) is simply not a menu id."""
