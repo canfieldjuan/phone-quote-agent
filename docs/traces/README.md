@@ -21,8 +21,9 @@ Every attribute not listed there was left at Twilio's default.
 ## Notes for the reader
 
 - Run 1 holds two calls. The first is short: the caller hung up after two
-  utterances. The second follows the call script in `tools/cr_trace/README.md`.
-  Run 2 holds one call that follows the script.
+  utterances. The second loosely follows the call script in
+  `tools/cr_trace/README.md`; step order and wording vary. Run 2 holds one
+  call that loosely follows the same script.
 - All HTTP requests in both files carried a valid Twilio signature.
 - An earlier run, `raw-trace-20261210T030217Z-1608937.jsonl`, is not published.
   The tool had been started with a placeholder public address, so every
