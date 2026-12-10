@@ -4,6 +4,7 @@ model output. No network."""
 
 import pytest
 
+from phone_quote_agent.model_view import Reason
 from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
     AddAddOn,
@@ -30,6 +31,8 @@ OPENING = "Thanks for calling. What vehicle do you have?"
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
 FAILED = "This line is having trouble. A person will help you."
 ONE_MOMENT = "One moment."
+ASK_VEHICLE = "What kind of vehicle do you have?"
+NEUTRAL = "I can't speak to that here."
 DEADLINE = 8.0
 
 
@@ -42,6 +45,8 @@ class Call:
             off_menu=OFF_MENU,
             read_back_failed=FAILED,
             one_moment=ONE_MOMENT,
+            ask_vehicle=ASK_VEHICLE,
+            neutral=NEUTRAL,
         )
         self.session = CallSession("CA-test", menu, lines, Timing(reply_deadline_seconds=DEADLINE))
         self.effects = list(self.session.start())
@@ -155,7 +160,9 @@ def _to_heard(call) -> Say:
 
 
 def _results(effects) -> list[tuple[bool, str]]:
-    return [(e.accepted, e.reason) for e in effects if isinstance(e, ProposalResult)]
+    results = [e for e in effects if isinstance(e, ProposalResult)]
+    assert all(type(e.reason) is Reason for e in results), results
+    return [(e.accepted, e.reason) for e in results]
 
 
 def test_start_sets_the_opening_watchdog(call):
