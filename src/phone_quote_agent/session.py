@@ -1,0 +1,408 @@
+"""The call session: states and transitions of contract sections 6.1, 6.2 and 6.4.
+
+One object per call, changed only by its methods, one event at a time (section
+8). It holds no clock and does no input or output: each method returns the
+effects the caller must carry out.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import Enum
+
+from phone_quote_agent.menu import Menu
+from phone_quote_agent.pricing import Quote, QuoteLine, quote
+from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
+from phone_quote_agent.speech import EndCause, SpeechTracker, StretchEnded, watchdog_seconds
+
+READ_BACK_FAILURE_LIMIT = 2
+MODEL_HANDOFF_REASONS = frozenset({"caller_asked", "cannot_understand"})
+_NOT_ELIGIBLE = -1
+
+
+class State(Enum):
+    COLLECTING = "collecting"
+    READ_BACK = "read_back"
+    CONFIRMED = "confirmed"
+    HANDOFF = "handoff"
+    ENDED = "ended"
+
+
+class SpeechKind(Enum):
+    OPENING = "opening"
+    READ_BACK = "read_back"
+    MODEL_REPLY = "model_reply"
+    OFF_MENU = "off_menu"
+    READ_BACK_FAILED = "read_back_failed"
+
+
+# What the model can propose (6.4). `say_price` and `set_sms_consent` arrive
+# with the slices that own them and are rejected as unknown until then.
+@dataclass(frozen=True, slots=True)
+class SetVehicleClass:
+    id: object
+
+
+@dataclass(frozen=True, slots=True)
+class SetPackage:
+    id: object
+
+
+@dataclass(frozen=True, slots=True)
+class AddAddOn:
+    id: object
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveAddOn:
+    id: object
+
+
+@dataclass(frozen=True, slots=True)
+class Confirm:
+    version: object
+
+
+@dataclass(frozen=True, slots=True)
+class DeclineOffMenu:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class RequestHandoff:
+    reason: object
+
+
+# Effects.
+@dataclass(frozen=True, slots=True)
+class Say:
+    stretch_id: int
+    kind: SpeechKind
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class SetWatchdog:
+    stretch_id: int
+    seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class RequestModel:
+    turn: int
+    caller_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProposalResult:
+    turn: int
+    index: int
+    accepted: bool
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class EndCall:
+    handoff_reason: str
+
+
+Effect = Say | SetWatchdog | RequestModel | ProposalResult | EndCall
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    call_sid: str
+    version: int
+    selection: Selection
+    lines: tuple[QuoteLine, ...]
+    total_cents: int
+    menu_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """The fixed wording the session speaks. Templates belong to the money channel."""
+
+    opening: str
+    read_back: Callable[[Quote], str]
+    off_menu: str
+    read_back_failed: str
+
+
+class CallSession:
+    def __init__(self, call_sid: str, menu: Menu, lines: Lines) -> None:
+        self._call_sid = call_sid
+        self._menu = menu
+        self._lines = lines
+        self._form = QuoteForm(menu)
+        self._speech = SpeechTracker(lines.opening)
+        self._kinds: dict[int, tuple[SpeechKind, int | None]] = {
+            self._speech.opening_stretch_id: (SpeechKind.OPENING, None)
+        }
+        self._queue: deque[tuple[SpeechKind, str]] = deque()
+        self._effects: list[Effect] = [
+            SetWatchdog(self._speech.opening_stretch_id, watchdog_seconds(lines.opening))
+        ]
+        self.state = State.COLLECTING
+        self.state_version: int | None = None
+        self.pending_read_back: int | None = None
+        self.turn = 0
+        self.snapshots: dict[int, Snapshot] = {}
+        self.handoff_reason: str | None = None
+        # Counts promotions, so "after the speech end of the read-back of v"
+        # can be told apart from an earlier read-back of the same version.
+        self._promotion = 0
+        self._utterance_mark: int | None = None
+        self._turn_mark = _NOT_ELIGIBLE
+        self._utterance_open = False
+        self._awaiting_model = False
+        self._spoke_since_promotion = False
+        self._failed_version: int | None = None
+        self._failed_count = 0
+        self._end_sent = False
+
+    @property
+    def version(self) -> int:
+        return self._form.version
+
+    @property
+    def selection(self) -> Selection:
+        return self._form.selection
+
+    def start(self) -> list[Effect]:
+        """Effects owed at connection: the opening line's watchdog."""
+        return self._drain()
+
+    # Messages from Conversation Relay.
+
+    def on_client_speaking_on(self) -> list[Effect]:
+        if self._live():
+            self._mark_caller_activity()
+        return self._drain()
+
+    def on_dtmf(self) -> list[Effect]:
+        if self._live():
+            self._mark_caller_activity()
+        return self._drain()
+
+    def on_prompt(self, text: str, *, last: bool) -> list[Effect]:
+        if not self._live():
+            return self._drain()
+        self._mark_caller_activity()
+        if not last:
+            self._utterance_open = True
+            return self._drain()
+        self.turn += 1
+        self._turn_mark = self._utterance_mark if self._utterance_mark is not None else -1
+        self._utterance_mark = None
+        self._utterance_open = False
+        self._awaiting_model = True
+        self._effects.append(RequestModel(self.turn, text))
+        return self._drain()
+
+    def on_interrupt(self) -> list[Effect]:
+        if not self._live():
+            return self._drain()
+        self._mark_caller_activity()
+        self.turn += 1
+        self._awaiting_model = False
+        self._utterance_open = True
+        self._queue.clear()
+        ended = self._speech.interrupt()
+        if ended is not None:
+            self._stretch_ended(ended)
+        elif self.state is State.READ_BACK and not self._spoke_since_promotion:
+            # Rule 4, second paragraph: it refers to the read-back just heard.
+            self._to_collecting()
+        self._pump()
+        return self._drain()
+
+    def on_tokens_played(self, value: str) -> list[Effect]:
+        return self._after_speech_event(self._speech.tokens_played(value))
+
+    def on_agent_speaking_off(self) -> list[Effect]:
+        return self._after_speech_event(self._speech.agent_speaking_off())
+
+    def on_watchdog(self, stretch_id: int) -> list[Effect]:
+        return self._after_speech_event(self._speech.watchdog(stretch_id))
+
+    def on_closed(self) -> list[Effect]:
+        self.state = State.ENDED
+        self.state_version = None
+        self.pending_read_back = None
+        self._queue.clear()
+        self._effects.clear()
+        return []
+
+    # The model.
+
+    def on_model_result(
+        self, turn: int, proposals: Sequence[object], reply_text: str | None = None
+    ) -> list[Effect]:
+        """Apply one model response. A result for an older turn is discarded whole."""
+        if not self._live() or turn != self.turn or not self._awaiting_model:
+            return self._drain()
+        self._awaiting_model = False
+        fixed_lines: list[tuple[SpeechKind, str]] = []
+        for index, proposal in enumerate(proposals):
+            accepted, reason = self._apply(proposal, fixed_lines)
+            self._effects.append(ProposalResult(turn, index, accepted, reason))
+        if self.state is not State.HANDOFF:
+            if reply_text is not None and reply_text.strip():
+                self._queue.append((SpeechKind.MODEL_REPLY, reply_text))
+            self._queue.extend(fixed_lines)
+        self._pump()
+        return self._drain()
+
+    def _apply(
+        self, proposal: object, fixed_lines: list[tuple[SpeechKind, str]]
+    ) -> tuple[bool, str]:
+        if self.state is State.HANDOFF:
+            return False, "the call is being handed off"
+        match proposal:
+            case SetVehicleClass(id=item_id):
+                return self._changed(self._form.set_vehicle_class(item_id))
+            case SetPackage(id=item_id):
+                return self._changed(self._form.set_package(item_id))
+            case AddAddOn(id=item_id):
+                return self._changed(self._form.add_add_on(item_id))
+            case RemoveAddOn(id=item_id):
+                return self._changed(self._form.remove_add_on(item_id))
+            case Confirm(version=version):
+                return self._confirm(version)
+            case DeclineOffMenu():
+                fixed_lines.append((SpeechKind.OFF_MENU, self._lines.off_menu))
+                return True, "off-menu line queued"
+            case RequestHandoff(reason=reason):
+                if type(reason) is not str or reason not in MODEL_HANDOFF_REASONS:
+                    return False, "unknown hand-off reason"
+                self._hand_off(reason, line=None)
+                return True, "hand-off started"
+            case _:
+                return False, "unknown proposal"
+
+    def _changed(self, outcome: Outcome) -> tuple[bool, str]:
+        if outcome is Outcome.REJECTED:
+            return False, "id is not in the menu"
+        if outcome is Outcome.CHANGED:
+            self._to_collecting()  # rule 1
+        return True, outcome.value
+
+    def _confirm(self, version: object) -> tuple[bool, str]:
+        if self.state is not State.READ_BACK:
+            return False, "no quote has been heard in full"
+        if type(version) is not int or version != self.state_version:
+            return False, "that is not the version that was read back"
+        if version != self._form.version:
+            return False, "that version is not current"
+        if self._turn_mark != self._promotion:
+            return False, "the caller began before the quote had been heard"
+        priced = quote(self._form.selection, self._menu)
+        self.snapshots[version] = Snapshot(
+            call_sid=self._call_sid,
+            version=version,
+            selection=self._form.selection,
+            lines=priced.lines,
+            total_cents=priced.total_cents,
+            menu_version=self._menu.menu_version,
+        )
+        self.state = State.CONFIRMED
+        return True, "confirmed"
+
+    # Internals.
+
+    def _live(self) -> bool:
+        return self.state not in (State.HANDOFF, State.ENDED)
+
+    def _mark_caller_activity(self) -> None:
+        now = self._promotion if self.state is State.READ_BACK else _NOT_ELIGIBLE
+        if self._utterance_mark is None:
+            self._utterance_mark = now
+        elif self._utterance_mark != now:
+            self._utterance_mark = _NOT_ELIGIBLE
+
+    def _to_collecting(self) -> None:
+        self.state = State.COLLECTING
+        self.state_version = None
+        self.pending_read_back = None
+
+    def _after_speech_event(self, ended: StretchEnded | None) -> list[Effect]:
+        if self.state is State.ENDED:
+            return self._drain()
+        if ended is not None:
+            self._stretch_ended(ended)
+            self._pump()
+        return self._drain()
+
+    def _stretch_ended(self, ended: StretchEnded) -> None:
+        kind, version = self._kinds.pop(ended.stretch_id)
+        if kind is not SpeechKind.READ_BACK or self.pending_read_back != version:
+            return
+        if ended.cause is EndCause.INTERRUPT:
+            self.pending_read_back = None  # rule 3
+        elif ended.played_in_full:
+            if self.state is State.COLLECTING and version == self._form.version:
+                self.state = State.READ_BACK  # rule 4
+                self.state_version = version
+                self._promotion += 1
+                self._spoke_since_promotion = False
+                self._failed_version, self._failed_count = None, 0
+            self.pending_read_back = None
+        else:
+            self.pending_read_back = None
+            self._read_back_failed(version)
+
+    def _read_back_failed(self, version: int) -> None:
+        if self._failed_version != version:
+            self._failed_version, self._failed_count = version, 0
+        self._failed_count += 1
+        if self._failed_count >= READ_BACK_FAILURE_LIMIT and self._live():
+            self._hand_off("read_back_failed", line=self._lines.read_back_failed)
+
+    def _hand_off(self, reason: str, *, line: str | None) -> None:
+        self.state = State.HANDOFF
+        self.state_version = None
+        self.pending_read_back = None
+        self.handoff_reason = reason
+        self._queue.clear()
+        if line is not None:
+            self._queue.append((SpeechKind.READ_BACK_FAILED, line))
+
+    def _pump(self) -> None:
+        """Send the next speech, if any is due and no stretch is in progress."""
+        if self.state is State.ENDED or self._speech.in_progress:
+            return
+        if self._queue:
+            kind, text = self._queue.popleft()
+            self._say(kind, text, None)
+        elif self.state is State.HANDOFF:
+            if not self._end_sent:
+                self._end_sent = True
+                self._effects.append(EndCall(self.handoff_reason or ""))
+        elif self._read_back_due():
+            version = self._form.version
+            text = self._lines.read_back(quote(self._form.selection, self._menu))
+            self._say(SpeechKind.READ_BACK, text, version)
+            self.pending_read_back = version  # rule 2
+
+    def _read_back_due(self) -> bool:
+        return (
+            self.state is State.COLLECTING
+            and self._form.selection.is_complete
+            and self.pending_read_back is None
+            and not self._awaiting_model
+            and not self._utterance_open
+        )
+
+    def _say(self, kind: SpeechKind, text: str, version: int | None) -> None:
+        stretch_id = self._speech.begin(text)
+        self._kinds[stretch_id] = (kind, version)
+        self._spoke_since_promotion = True
+        self._effects.append(Say(stretch_id, kind, text))
+        self._effects.append(SetWatchdog(stretch_id, watchdog_seconds(text)))
+
+    def _drain(self) -> list[Effect]:
+        effects, self._effects = self._effects, []
+        return effects
