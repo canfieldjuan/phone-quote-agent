@@ -19,7 +19,6 @@ from phone_quote_agent.speech import EndCause, SpeechTracker, StretchEnded, watc
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_HANDOFF_REASONS = frozenset({"caller_asked", "cannot_understand"})
-_NOT_ELIGIBLE = -1
 
 
 class State(Enum):
@@ -155,7 +154,7 @@ class CallSession:
         # can be told apart from an earlier read-back of the same version.
         self._promotion = 0
         self._utterance_mark: int | None = None
-        self._turn_mark = _NOT_ELIGIBLE
+        self._turn_mark = -1
         self._utterance_open = False
         self._awaiting_model = False
         self._spoke_since_promotion = False
@@ -195,7 +194,8 @@ class CallSession:
             self._utterance_open = True
             return self._drain()
         self.turn += 1
-        self._turn_mark = self._utterance_mark if self._utterance_mark is not None else -1
+        assert self._utterance_mark is not None  # marked just above
+        self._turn_mark = self._utterance_mark
         self._utterance_mark = None
         self._utterance_open = False
         self._awaiting_model = True
@@ -317,11 +317,11 @@ class CallSession:
         return self.state not in (State.HANDOFF, State.ENDED)
 
     def _mark_caller_activity(self) -> None:
-        now = self._promotion if self.state is State.READ_BACK else _NOT_ELIGIBLE
+        """Remember when the utterance began, as the number of promotions so far.
+        Messages arrive in order, so its first message decides whether all of it
+        came after the speech end of the read-back now in READ_BACK."""
         if self._utterance_mark is None:
-            self._utterance_mark = now
-        elif self._utterance_mark != now:
-            self._utterance_mark = _NOT_ELIGIBLE
+            self._utterance_mark = self._promotion
 
     def _to_collecting(self) -> None:
         self.state = State.COLLECTING
@@ -329,8 +329,6 @@ class CallSession:
         self.pending_read_back = None
 
     def _after_speech_event(self, ended: StretchEnded | None) -> list[Effect]:
-        if self.state is State.ENDED:
-            return self._drain()
         if ended is not None:
             self._stretch_ended(ended)
             self._pump()
