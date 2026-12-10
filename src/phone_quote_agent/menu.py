@@ -83,6 +83,10 @@ def parse_menu(text: str) -> Menu:
     vehicle_classes = _parse_items(data["vehicle_classes"], "vehicle_classes")
     packages = _parse_items(data["packages"], "packages")
     add_ons = _parse_items(data["add_ons"], "add_ons")
+    # No quote can exist without a vehicle class and a package. add_ons may be empty.
+    for where, items in (("vehicle_classes", vehicle_classes), ("packages", packages)):
+        if not items:
+            raise MenuError(f"{where} must hold at least one item")
 
     seen: set[str] = set()
     for item in (*vehicle_classes, *packages, *add_ons):
@@ -162,6 +166,9 @@ def _check_line(value: Any, max_length: int, where: str) -> None:
         raise MenuError(f"{where} must be 1 to {max_length} characters")
     if not value.isprintable():
         raise MenuError(f"{where} must be one printable line")
+    # isprintable() admits no whitespace but the plain space, so this is every edge space.
+    if value[0] == " " or value[-1] == " ":
+        raise MenuError(f"{where} must not start or end with a space")
     if is_money_shaped(value):
         raise MenuError(f"{where} must not state money")
 
