@@ -20,6 +20,7 @@ from phone_quote_agent.model_view import (
     PriceSpoken,
     ProposalOutcome,
     QuoteRead,
+    Reason,
     ViewEvent,
 )
 from phone_quote_agent.pricing import QuoteLine, item_price, quote
@@ -140,7 +141,7 @@ class ProposalResult:
     turn: int
     index: int
     accepted: bool
-    reason: str
+    reason: Reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,9 +383,9 @@ class CallSession:
             text, self._timing.watchdog_base_seconds, self._timing.watchdog_seconds_per_character
         )
 
-    def _apply(self, proposal: object, lines: list[Queued]) -> tuple[bool, str]:
+    def _apply(self, proposal: object, lines: list[Queued]) -> tuple[bool, Reason]:
         if self.state is State.HANDOFF:
-            return False, "the call is being handed off"
+            return False, Reason.HANDING_OFF
         match proposal:
             case SetVehicleClass(id=item_id):
                 return self._changed(self._form.set_vehicle_class(item_id))
@@ -398,51 +399,52 @@ class CallSession:
                 return self._confirm(version)
             case DeclineOffMenu():
                 lines.append((SpeechKind.OFF_MENU, self._lines.off_menu, None))
-                return True, "off-menu line queued"
+                return True, Reason.OFF_MENU_LINE
             case SayPrice(item=item):
                 return self._say_price(item, lines)
             case RequestHandoff(reason=reason):
                 if type(reason) is not str or reason not in MODEL_HANDOFF_REASONS:
-                    return False, "unknown hand-off reason"
+                    return False, Reason.UNKNOWN_HANDOFF_REASON
                 self._hand_off(reason, line=None)
-                return True, "hand-off started"
+                return True, Reason.HANDOFF_STARTED
             case _:
-                return False, "unknown proposal"
+                return False, Reason.UNKNOWN_PROPOSAL
 
-    def _say_price(self, item: object, lines: list[Queued]) -> tuple[bool, str]:
+    def _say_price(self, item: object, lines: list[Queued]) -> tuple[bool, Reason]:
         """Queue the answer to a price question. Changes nothing else (6.3)."""
         if type(item) is not str or item not in (
             self._menu.package_ids() | self._menu.add_on_ids()
         ):
-            return False, "item is not a package or an add-on"
+            return False, Reason.NOT_PRICED_ITEM
         vehicle_class = self._form.selection.vehicle_class
         if vehicle_class is None:
             lines.append((SpeechKind.ASK_VEHICLE, self._lines.ask_vehicle, None))
-            return True, "asked for the vehicle"
+            return True, Reason.ASKED_FOR_VEHICLE
         text = price_text(
             self._menu.label(item),
             self._menu.label(vehicle_class),
             item_price(item, vehicle_class, self._menu),
         )
         lines.append((SpeechKind.PRICE, text, PriceSpoken(item, vehicle_class)))
-        return True, "price answer queued"
+        return True, Reason.PRICE_ANSWER
 
-    def _changed(self, outcome: Outcome) -> tuple[bool, str]:
+    def _changed(self, outcome: Outcome) -> tuple[bool, Reason]:
         if outcome is Outcome.REJECTED:
-            return False, "id is not in the menu"
+            return False, Reason.NOT_IN_MENU
         if outcome is Outcome.CHANGED:
             self._to_collecting()  # rule 1
-        return True, outcome.value
+            return True, Reason.CHANGED
+        return True, Reason.NO_OP
 
-    def _confirm(self, version: object) -> tuple[bool, str]:
+    def _confirm(self, version: object) -> tuple[bool, Reason]:
         if self.state is not State.READ_BACK:
-            return False, "no quote has been heard in full"
+            return False, Reason.NOTHING_HEARD
         if type(version) is not int or version != self.state_version:
-            return False, "that is not the version that was read back"
+            return False, Reason.NOT_THE_VERSION_READ
         if version != self._form.version:
-            return False, "that version is not current"
+            return False, Reason.VERSION_NOT_CURRENT
         if self._turn_mark != self._promotion:
-            return False, "the caller began before the quote had been heard"
+            return False, Reason.CALLER_BEGAN_EARLY
         priced = quote(self._form.selection, self._menu)
         self.snapshots[version] = Snapshot(
             call_sid=self._call_sid,
@@ -453,7 +455,7 @@ class CallSession:
             menu_version=self._menu.menu_version,
         )
         self.state = State.CONFIRMED
-        return True, "confirmed"
+        return True, Reason.CONFIRMED
 
     # Internals.
 

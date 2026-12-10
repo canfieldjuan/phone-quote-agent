@@ -9,8 +9,33 @@ a system-produced price is never constructed for the model.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 from phone_quote_agent.menu import Menu
+
+
+class Reason(StrEnum):
+    """Why a proposal was accepted or rejected: the fixed list of section 6.3.
+
+    A closed type, so a reason cannot be built from menu data or from a price.
+    """
+
+    CHANGED = "changed"
+    NO_OP = "no_op"
+    NOT_IN_MENU = "id is not in the menu"
+    CONFIRMED = "confirmed"
+    NOTHING_HEARD = "no quote has been heard in full"
+    NOT_THE_VERSION_READ = "that is not the version that was read back"
+    VERSION_NOT_CURRENT = "that version is not current"
+    CALLER_BEGAN_EARLY = "the caller began before the quote had been heard"
+    OFF_MENU_LINE = "off-menu line queued"
+    NOT_PRICED_ITEM = "item is not a package or an add-on"
+    ASKED_FOR_VEHICLE = "asked for the vehicle"
+    PRICE_ANSWER = "price answer queued"
+    HANDOFF_STARTED = "hand-off started"
+    UNKNOWN_HANDOFF_REASON = "unknown hand-off reason"
+    HANDING_OFF = "the call is being handed off"
+    UNKNOWN_PROPOSAL = "unknown proposal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +59,7 @@ class ProposalOutcome:
     turn: int
     index: int
     accepted: bool
-    reason: str  # one of a fixed list written in the code
+    reason: Reason
 
 
 @dataclass(frozen=True, slots=True)

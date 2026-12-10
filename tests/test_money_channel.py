@@ -18,6 +18,7 @@ from phone_quote_agent.model_view import (
     PriceSpoken,
     ProposalOutcome,
     QuoteRead,
+    Reason,
     menu_view,
 )
 from phone_quote_agent.money_shape import is_money_shaped
@@ -30,6 +31,7 @@ from phone_quote_agent.session import (
     Confirm,
     DeclineOffMenu,
     Lines,
+    ProposalResult,
     Say,
     SayPrice,
     SetPackage,
@@ -109,9 +111,21 @@ def test_no_event_type_has_a_field_for_an_amount():
     for event_type in event_types:
         for field in dataclasses.fields(event_type):
             assert not any(word in field.name for word in AMOUNT_NAMES), (event_type, field.name)
-            assert field.type in ("int", "str", "bool"), (event_type, field.name, field.type)
+            assert field.type in ("int", "str", "bool", "Reason"), (event_type, field.name)
             if field.type == "int":
                 assert field.name in allowed_ints, (event_type, field.name)
+
+
+def test_a_proposal_reason_is_a_closed_type_not_free_text():
+    (field,) = [f for f in dataclasses.fields(ProposalOutcome) if f.name == "reason"]
+    assert typing.get_type_hints(ProposalOutcome)["reason"] is Reason
+    assert typing.get_type_hints(ProposalResult)["reason"] is Reason
+    assert field.type == "Reason"
+    for reason in Reason:
+        assert not is_money_shaped(reason.value)
+        assert not any(ch.isdigit() for ch in reason.value)
+    with pytest.raises(ValueError):
+        Reason("Full detail is one hundred seventy dollars")
 
 
 def test_menu_view_holds_ids_labels_and_descriptions_and_no_prices(menu):
@@ -232,11 +246,12 @@ def test_events_are_recorded_when_sent_not_when_played(call):
 def test_proposal_reasons_come_from_fixed_text_not_from_menu_data_or_prices(call):
     call.turn("x", [SetVehicleClass("boat"), SayPrice("suv"), Confirm(7), SayPrice(None)])
     reasons = [e.reason for e in call.session.view if isinstance(e, ProposalOutcome)]
+    assert all(type(reason) is Reason for reason in reasons)
     assert reasons == [
-        "id is not in the menu",
-        "item is not a package or an add-on",
-        "no quote has been heard in full",
-        "item is not a package or an add-on",
+        Reason.NOT_IN_MENU,
+        Reason.NOT_PRICED_ITEM,
+        Reason.NOTHING_HEARD,
+        Reason.NOT_PRICED_ITEM,
     ]
 
 
