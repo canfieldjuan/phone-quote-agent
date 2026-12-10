@@ -365,3 +365,153 @@ def test_a_signed_request_still_feeds_the_leak_check():
         records[4] = {**records[4], "text": json.dumps({"type": "prompt", "voicePrompt": said})}
         with pytest.raises(RedactionLeak):
             redact_lines([json.dumps(r) for r in records])
+
+
+def config_updated(value, **top) -> dict:
+    message = {"type": "info", "name": "configUpdated", "value": value, **top}
+    return {"seq": 9, "t_ms": 70.0, "wall": "w", "kind": "ws_in", "text": json.dumps(message)}
+
+
+def redact_one(record: dict) -> dict:
+    return redact(raw_trace() + [record])[-1]["message"]
+
+
+def test_config_updated_keeps_listed_session_settings():
+    session = {
+        "interruptible": "any",
+        "preemptible": "false",
+        "reportInputDuringAgentSpeech": "none",
+        "ignoreBackchannel": "true",
+        "interruptSensitivity": "high",
+        "echoPromptFiltering": "false",
+        "partialPrompts": "true",
+        "dtmfDetection": "true",
+        "speechTimeout": "auto",
+        "eotThreshold": "0.5",
+        "turnMinSilence": "100",
+    }
+    out = redact_one(config_updated({"session": session}))
+    assert out == {"type": "info", "name": "configUpdated", "value": {"session": session}}
+
+
+@pytest.mark.parametrize("key", ["hints", "voice", "ttsLanguage", "turnDetection", "note"])
+def test_config_updated_hides_session_settings_that_are_not_listed(key):
+    out = redact_one(config_updated({"session": {key: "true", "ignoreBackchannel": "false"}}))
+    assert out["value"]["session"] == {key: "<redacted:4>", "ignoreBackchannel": "false"}
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("ignoreBackchannel", "maybe"),
+        ("ignoreBackchannel", "True"),
+        ("ignoreBackchannel", "any"),
+        ("ignoreBackchannel", "1"),
+        ("preemptible", ""),
+        ("preemptible", "any"),
+        ("reportInputDuringAgentSpeech", "speech and dtmf"),
+        ("interruptSensitivity", "extreme"),
+        ("interruptSensitivity", "0.5"),
+        ("speechTimeout", "soon"),
+        ("eotThreshold", "auto"),
+        ("eotThreshold", "0.5.1"),
+        ("eotThreshold", "-1"),
+        ("eotThreshold", ".5"),
+        ("eotThreshold", "1e3"),
+        ("turnMinSilence", "1234567"),
+        ("turnMinSilence", "1.1234567"),
+        ("turnMinSilence", "١٢"),
+    ],
+)
+def test_config_updated_hides_a_listed_setting_with_any_other_value(key, value):
+    out = redact_one(config_updated({"session": {key: value}}))
+    assert out["value"]["session"][key] == f"<redacted:{len(value)}>"
+
+
+@pytest.mark.parametrize("key", ["speechTimeout", "eotThreshold", "turnMinSilence"])
+@pytest.mark.parametrize("value", ["0", "123456", "0.5", "123456.123456"])
+def test_config_updated_keeps_a_plain_number_up_to_the_length_limits(key, value):
+    out = redact_one(config_updated({"session": {key: value}}))
+    assert out["value"]["session"][key] == value
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [('["info", "configUpdated"]', ["<redacted:4>", "<redacted:13>"]), ('"info"', "<redacted:4>")],
+)
+def test_a_message_that_is_not_an_object_is_still_redacted(text, expected):
+    record = {"seq": 9, "t_ms": 70.0, "wall": "w", "kind": "ws_in", "text": text}
+    assert redact(raw_trace() + [record])[-1]["message"] == expected
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"type": "info", "name": "somethingElse", "value": {"session": {"dtmfDetection": "true"}}},
+        {
+            "type": "mystery",
+            "name": "configUpdated",
+            "value": {"session": {"dtmfDetection": "true"}},
+        },
+        {
+            "type": "info",
+            "name": "configUpdated",
+            "value": {"language": [{"dtmfDetection": "true"}]},
+        },
+        {"type": "info", "name": "configUpdated", "value": {"dtmfDetection": "true"}},
+        {"type": "info", "name": "configUpdated", "session": {"dtmfDetection": "true"}},
+        {
+            "type": "info",
+            "name": "configUpdated",
+            "value": {"session": {"x": {"dtmfDetection": "true"}}},
+        },
+        {
+            "type": "info",
+            "name": "configUpdated",
+            "value": {"session": [{"dtmfDetection": "true"}]},
+        },
+        {
+            "type": "prompt",
+            "wrap": {
+                "type": "info",
+                "name": "configUpdated",
+                "value": {"session": {"dtmfDetection": "true"}},
+            },
+        },
+    ],
+)
+def test_a_session_setting_is_kept_only_at_its_own_position(message):
+    record = {"seq": 9, "t_ms": 70.0, "wall": "w", "kind": "ws_in", "text": json.dumps(message)}
+    out = redact(raw_trace() + [record])[-1]["message"]
+    assert '"dtmfDetection": "<redacted:4>"' in json.dumps(out)
+
+
+@pytest.mark.parametrize(
+    ("session", "expected"),
+    [(["dtmf"], ["<redacted:4>"]), ("true", "<redacted:4>"), (None, None), (3, 3)],
+)
+def test_config_updated_with_a_session_that_is_not_an_object_is_redacted_as_before(
+    session, expected
+):
+    out = redact_one(config_updated({"session": session}))
+    assert out == {"type": "info", "name": "configUpdated", "value": {"session": expected}}
+
+
+@pytest.mark.parametrize("value", [None, 3, ["true"], "true"])
+def test_config_updated_without_an_object_value_is_redacted_as_before(value):
+    assert redact_one(config_updated(value)) == {
+        "type": "info",
+        "name": "configUpdated",
+        "value": value,
+    }
+
+
+def test_a_sensitive_value_in_a_kept_setting_stops_the_output():
+    records = raw_trace()
+    setup = json.loads(records[3]["text"]) | {"from": "555123"}
+    records[3]["text"] = json.dumps(setup)
+    records.append(config_updated({"session": {"turnMinSilence": "555123"}}))
+    with pytest.raises(RedactionLeak):
+        redact_lines([json.dumps(r) for r in records])
+    records[-1] = config_updated({"session": {"turnMinSilence": "555124"}})
+    assert redact(records)[-1]["message"]["value"]["session"]["turnMinSilence"] == "555124"

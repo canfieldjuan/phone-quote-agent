@@ -11,6 +11,7 @@ Usage: uv run python -m cr_trace.redact RAW.jsonl REDACTED.jsonl
 """
 
 import json
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -43,6 +44,28 @@ MESSAGE_KEYS_KEPT = frozenset(
         "callType",
     }
 )
+# Settings Twilio reports back in an `info` message named `configUpdated`,
+# under `value.session`. A value is kept only at that position, only for these
+# names, and only when it is one of the values listed for its name. Anything
+# else, free text such as `hints` or a voice name included, stays hidden. The
+# contract pins these settings, so the trace has to show them.
+_ON_OFF = frozenset({"true", "false"})
+_INPUT_KINDS = frozenset({"none", "dtmf", "speech", "any", "true", "false"})
+_PLAIN_NUMBER = re.compile(r"[0-9]{1,6}(\.[0-9]{1,6})?")
+CONFIG_SESSION_VALUES_KEPT: dict[str, frozenset[str]] = {
+    "interruptible": _INPUT_KINDS,
+    "preemptible": _ON_OFF,
+    "reportInputDuringAgentSpeech": _INPUT_KINDS,
+    "ignoreBackchannel": _ON_OFF,
+    "interruptSensitivity": frozenset({"low", "medium", "high"}),
+    "echoPromptFiltering": _ON_OFF,
+    "partialPrompts": _ON_OFF,
+    "dtmfDetection": _ON_OFF,
+    "speechTimeout": frozenset({"auto"}),
+    "eotThreshold": frozenset(),
+    "turnMinSilence": frozenset(),
+}
+CONFIG_SESSION_NUMBERS_KEPT = frozenset({"speechTimeout", "eotThreshold", "turnMinSilence"})
 FORM_KEYS_KEPT = frozenset(
     {
         "CallStatus",
@@ -131,7 +154,7 @@ def _redact_record(record: dict[str, Any]) -> dict[str, Any]:
         out["signature_forms"] = record.get("signature_forms")
     elif kind in ("ws_in", "ws_out"):
         try:
-            out["message"] = _message(json.loads(record.get("text", "")))
+            out["message"] = _ws_message(json.loads(record.get("text", "")))
         except json.JSONDecodeError:
             out["message"] = _placeholder(record.get("text", ""))
     elif kind == "ws_close":
@@ -160,6 +183,33 @@ def _headers(pairs: list[list[str]]) -> list[list[str]]:
         [name, value if name.lower() in HEADER_VALUES_KEPT else _placeholder(value)]
         for name, value in pairs
     ]
+
+
+def _ws_message(message: Any) -> Any:
+    """One whole WebSocket message. Only here, at the top level, is the message
+    type known, so this is the only place a rule for one type can apply."""
+    out = _message(message)
+    if (
+        isinstance(message, dict)
+        and message.get("type") == "info"
+        and message.get("name") == "configUpdated"
+        and isinstance(message.get("value"), dict)
+        and isinstance(message["value"].get("session"), dict)
+    ):
+        out["value"]["session"] = {
+            key: _session_setting(key, value) for key, value in message["value"]["session"].items()
+        }
+    return out
+
+
+def _session_setting(key: str, value: Any) -> Any:
+    if not isinstance(value, str):
+        return _message(value, None)
+    if value in CONFIG_SESSION_VALUES_KEPT.get(key, ()):
+        return value
+    if key in CONFIG_SESSION_NUMBERS_KEPT and _PLAIN_NUMBER.fullmatch(value):
+        return value
+    return _placeholder(value)
 
 
 def _message(value: Any, key: str | None = None) -> Any:
