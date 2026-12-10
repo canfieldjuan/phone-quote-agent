@@ -1,11 +1,22 @@
 # Phone quote agent: behavioral contract
 
-Status: PROPOSED, revision 3. Not accepted. No implementation exists.
+Status: revision 3 was accepted by the operator at `ebde699`. Revision 4,
+this text, is PROPOSED and not accepted. It is the amendment that 6.2 and
+section 12 item 12 required after the Conversation Relay trace. Sections 1,
+2, 4, 5, 6.1, 6.4, 6.5, 6.7 and 11 are unchanged from revision 3.
 Revision 2 answered oversight review of `0a1d90a` (R1 to R10 and three notes).
 Revision 3 answers the delta review of `b859c25` (F1, F2).
-Accepting this contract is the operator's decision. Implementation starts only
-after that acceptance. If implementation reveals a missing decision, this file
-is amended and recommitted before the behavior is coded.
+Accepting this revision is the operator's decision. The call session state
+machine (build sheet slice 4) starts only after that acceptance. If
+implementation reveals a missing decision, this file is amended and
+recommitted before the behavior is coded.
+
+**Trace citations.** A citation such as (run 2, 22 to 31) names a file in
+`docs/traces/` and the `seq` numbers of records in it: run 1 is
+`run1-20261210T031639Z-report-input-any.jsonl`, run 2 is
+`run2-20261210T032132Z-twilio-default.jsonl`, run 3 is
+`run3-20261210T034432Z-ignore-backchannel.jsonl`. Only those committed files
+are evidence. "Not observed" means no record in them shows the case.
 
 ## 1. Purpose and scope
 
@@ -60,7 +71,9 @@ Shape:
   pair. A missing pair is a startup failure.
 - `add_on_price_cents[add_on][vehicle_class]`: one positive integer for every
   pair. A missing pair is a startup failure.
-- `menu_version`: a hash of the canonical file contents.
+- `menu_version`: a hash of the parsed menu in a canonical form. It does not
+  change with key order, whitespace or character escapes in the file. It does
+  change with list order, because list order sets the order of quote lines.
 
 All ids, labels, descriptions and prices in this repository are invented
 samples. They are not any real business's rates.
@@ -68,8 +81,11 @@ samples. They are not any real business's rates.
 Validation at startup:
 
 - ids are unique across the whole menu and match `^[a-z][a-z0-9_]{0,31}$`;
+- `vehicle_classes` and `packages` each hold at least one item, because no
+  quote can exist without one of each. `add_ons` may be empty;
 - every `label` is one printable line of 1 to 40 characters; every
-  `description` is one printable line of 1 to 200 characters;
+  `description` is one printable line of 1 to 200 characters; the first and
+  last character of each is not a space;
 - no `label` or `description` is money-shaped (the predicate in 6.3). Labels
   reach the SMS and descriptions reach the model, so a price written into
   either would bypass I4 and I9;
@@ -140,82 +156,218 @@ Two further per-call fields: `pending_read_back` (a version or none) and
 1. An accepted change that increments `version` moves the call to
    `COLLECTING` from any of `COLLECTING`, `READ_BACK`, `CONFIRMED`, and clears
    `pending_read_back`. This is the rule that cancels a confirmation.
-2. When the selection is complete, the state is `COLLECTING`, and
-   `pending_read_back` is none, the call session speaks the read-back for the
-   current version (6.3) and sets `pending_read_back` to that version when the
+2. When the selection is complete, the state is `COLLECTING`,
+   `pending_read_back` is none, and the speech ledger (6.2a) is empty, the
+   call session speaks the read-back for the current version (6.3) as one
+   stretch of speech and sets `pending_read_back` to that version when the
    last read-back token has been sent to Twilio.
 3. An `interrupt` message from Conversation Relay while `pending_read_back` is
    set clears it. The state stays `COLLECTING`, and rule 2 speaks the
    read-back again after the caller's interruption has been handled.
-4. When a final `prompt` (`last: true`) arrives while `pending_read_back` is
-   `v` and `v` is the current version, and the utterance it ends is
-   **eligible**, the state becomes `READ_BACK(v)` and `pending_read_back` is
-   cleared, before that prompt is processed. This is the only way to reach
-   `READ_BACK`.
+4. The state becomes `READ_BACK(v)`, and `pending_read_back` is cleared, when
+   both of these have arrived for the read-back of `v`, in either order, and
+   `v` is still the current version:
 
-   An utterance runs from its first observed caller activity (8) to its final
-   `prompt`. It is eligible only if that first activity was observed after the
-   read-back's audio could have started: later than `playback_start_allowance`
-   after the first read-back token was sent. The allowance is configuration
-   (default 2.5 seconds) and must cover text-to-speech start-up plus the delay
-   before a partial prompt reports speech. An utterance that is not eligible,
-   including one already in progress when `pending_read_back` was set, neither
-   promotes the state nor clears `pending_read_back`. It is processed as an
-   ordinary turn, and a `confirm` proposed from it is rejected by rule 5.
-5. A confirmation is accepted only when the state is `READ_BACK(v)`, the
-   confirmation names version `v`, and `v` equals the current `version`. Any
-   other confirmation is rejected and changes nothing.
+   - the text Twilio reports as played covers the whole read-back (6.2a);
+   - the `agentSpeaking` `off` message for that speech.
+
+   This is the only way to reach `READ_BACK`. The moment both have arrived is
+   the read-back's **speech end**.
+
+   An `interrupt` that arrives after the speech end, before the call session
+   has sent any further speech, refers to the read-back. It moves the state
+   back to `COLLECTING`, and rule 2 speaks the read-back again. This case was
+   not observed: in every interruption in the traces the played text was
+   incomplete, so rule 4 had not fired. The rule is the fail-closed default.
+5. A confirmation is accepted only when all of these hold. Any other
+   confirmation is rejected and changes nothing.
+
+   - The state is `READ_BACK(v)`, the confirmation names version `v`, and `v`
+     equals the current `version`.
+   - The utterance it came from is **eligible**. An utterance is the caller
+     activity between the previous final `prompt` (or the start of the call)
+     and its own final `prompt`. It is eligible when every caller-activity
+     message in it (a `clientSpeaking` `on`, a partial `prompt`, a `dtmf`)
+     arrived after the speech end of the read-back of `v`, and at least one
+     of them is a `clientSpeaking` `on`.
+
+   A final `prompt` with no `clientSpeaking` `on` after the speech end is
+   therefore never a confirmation, whatever its words. Twilio has then given
+   no sign that the caller began speaking after the quote had been played.
+
 6. On `CONFIRMED(v)` the call session takes an immutable **snapshot**:
    `{call_sid, version, selection, lines, total_cents, menu_version}`.
 7. A hand-off request moves any non-terminal state to `HANDOFF`.
 8. A caller hang-up or a closed connection moves any state to `ENDED`.
 
-**What rules 3 and 4 can and cannot see.** The server is not told when agent
-audio starts or ends by any message documented on the pages read so far. Rules
-3 and 4 are a proxy built from documented messages, and they rest on two
-things the docs do not state outright:
+**What the trace showed.** Revision 3 built rules 3 and 4 on a timing proxy
+because the docs pages read then described no message for the end of agent
+speech. With `events` set to `speaker-events tokens-played` such messages
+exist:
 
-- when a caller talks over agent speech that is playing, the `interrupt`
-  message arrives before the final `prompt` for that speech;
-- read-back audio starts within `playback_start_allowance` of its first token
-  being sent.
+- `info` messages named `agentSpeaking` and `clientSpeaking`, each with the
+  value `on` or `off`, and `info` messages named `tokensPlayed` whose value is
+  text that was played (run 2, 22 to 34).
+- For speech the caller did not interrupt, the `tokensPlayed` values joined
+  together equal the text sent, in all 18 such stretches: 13 replies (run 1
+  at 21, 93, 115, 154; run 2 at 22, 151, 178; run 3 at 23, 61, 129, 166, 186,
+  207; each number is the reply's `agentSpeaking` `on`) and the greeting of
+  each of the five calls. The last `tokensPlayed` arrives first and `agentSpeaking`
+  `off` directly after it (run 2, 30 and 31).
+- For an interrupted reply, in all 18 interruptions, the order is: caller
+  activity (`clientSpeaking` `on`, or a `dtmf` at run 1, 252), then
+  `agentSpeaking` `off`, then at most one more `tokensPlayed`, then
+  `interrupt`, then the caller's final `prompt` (run 2, 63 to 69). The
+  `interrupt` arrived 2.0 to 3.2 milliseconds after `agentSpeaking` `off`.
+  The played text is incomplete. With whitespace removed it is the start of
+  the text sent, and it equals the `interrupt` message's
+  `utteranceUntilInterrupt`. Without removing whitespace the comparison
+  fails in places, because a cut-off segment can lose its leading space (run
+  2, 82).
+- So both things revision 3 assumed about `interrupt` hold wherever they were
+  tested: it arrived before the final `prompt` in all 18 interruptions, and
+  it did not arrive in any of the 18 uninterrupted stretches.
+- When the caller hangs up during agent speech there is no `agentSpeaking`
+  `off` and no `interrupt`; the connection closes (run 1, 47 to 52).
 
-The class this proxy can miss is speech that begins before the read-back audio
-starts but is first reported after the allowance has passed. That caller could
-be recorded as having heard a quote they did not hear.
+**What the trace did not show.**
 
-The stronger mechanism is an agent-speech-ended signal from Conversation
-Relay. The `events` attribute offers `speaker-events` and `tokens-played`, but
-their message shapes are not in the docs pages read. Section 12 item 12
-requires a real-session trace that captures them and tests both assumptions
-above. If the trace shows a usable speech-ended signal, rule 4 is amended to
-promote only after that signal for the read-back, and the allowance is
-removed. If the trace disproves either assumption, this contract is amended
-before the state machine is built on it.
+- Section 12 item 12(d) of revision 3: a caller speaking after the last token
+  was sent and before audio started. No caller activity falls in that gap in
+  any run; the gap was 204 to 259 milliseconds over 32 replies. The rules no
+  longer depend on it: a read-back is promoted only on complete played text,
+  and speech that cuts the audio off leaves the played text incomplete.
+- An `interrupt` after complete playback (rule 4, second paragraph).
+- New text sent while earlier text was still playing. The tool only sent a
+  reply after the previous speech had ended or been interrupted. 6.2a is
+  written so that the call session never does this either.
+- Any amount written in digits or with a currency symbol. The tool's replies
+  spelled amounts out as words (6.3).
+- A caller acknowledgement that Twilio filtered during a reply and delivered
+  afterwards. See 6.2b.
 
-### 6.2a When the agent has finished speaking
+### 6.2a Agent speech: the ledger and the speech end
 
-Silence handling (7) and rule 4 both need "the agent has finished speaking".
-One definition serves both.
+Rule 4 and silence handling (7) both need to know what the caller has heard
+and when the agent stopped speaking. One mechanism serves both. It replaces
+the timing estimate of revision 3, which is removed: there is no
+`playback_start_allowance` and no `per_character_duration`.
 
-- If the trace in section 12 item 12 shows a speech-ended signal, that signal
-  is the definition, by amendment.
-- Until then the call session uses an estimate. For each stretch of agent
-  speech: `estimated_end = time the first token was sent +
-  playback_start_allowance + characters sent x per_character_duration`.
-  `per_character_duration` is configuration (default 75 milliseconds), set
-  slower than real speech on purpose so the estimate errs late.
-- Tolerance: the estimate may be late by up to 30 percent of the speech
-  length and must not be early. The trace measures real start delay and speech
-  rate, and the defaults are corrected from it.
-- The silence clock (7) starts at `estimated_end` of the agent's last speech.
-  It never starts at token send.
+- **Ledger.** The call session keeps, per call, the text it has given Twilio
+  to speak and that has not yet been reported played, in order. The opening
+  line (6.7) is entered when the call connects, from the same value the
+  server put in the TwiML, because Twilio reports it as played like any other
+  speech (run 2, 7 to 10).
+- **Played text.** Each `tokensPlayed` value removes that text from the front
+  of the ledger. The comparison ignores whitespace. A stretch of speech is
+  **played in full** when all of its text has been removed this way.
+- **Interrupt.** An `interrupt` message empties the ledger: Twilio stopped
+  the speech, and the rest was not heard.
+- **Mismatch.** If a `tokensPlayed` value is not the start of the ledger's
+  text, the ledger can no longer say what was heard. The stretch of speech
+  being played is treated as not played in full, the event is logged, and the
+  ledger is emptied.
+- **One stretch at a time.** The call session sends speech only when the
+  ledger is empty. Text that becomes ready while speech is playing waits.
+  Twilio's behavior when text is sent over playing speech was not observed,
+  so the call session does not rely on it.
+- **Speech end.** A stretch of speech ends when it has been played in full
+  and its `agentSpeaking` `off` has arrived. An interrupted stretch ends at
+  its `interrupt`.
+- **Watchdog.** If neither a speech end nor an `interrupt` has arrived within
+  `speech_watchdog` of the last token of a stretch being sent, the stretch is
+  treated as not played in full, the ledger is emptied, and that moment
+  counts as its end for the silence clock. `speech_watchdog` is
+  configuration: 5 seconds plus 100 milliseconds for each character sent. The
+  247-character reply in the traces took 12.4 to 12.6 seconds from
+  `agentSpeaking` `on` to `off` in all 11 uninterrupted plays, about 50
+  milliseconds a character, so the default is about twice the observed
+  length. It only bounds a wait; it never promotes a read-back.
+- **A read-back that is not played in full without an interrupt** (a
+  mismatch or the watchdog) is spoken again by rule 2. If that happens twice
+  in a row for the same version, the caller hears a fixed line saying the
+  line is having trouble and a person will help, and the call is handed off
+  with reason `read_back_failed` (6.6). The reason is set only by the call
+  session. Read-backs the caller interrupted do not count toward the two;
+  the 10-minute call cap bounds those.
+- The silence clock (7) starts at the end of the agent's last stretch of
+  speech. It never starts at token send.
+
+### 6.2b Conversation Relay settings
+
+The generated `<ConversationRelay>` element sets exactly these attributes,
+besides `url` and the opening line, and a test asserts the generated TwiML.
+They are the settings of run 3 (run 3, 0). Changing any of them, or setting
+another attribute, requires a new trace and a review of this section first.
+
+| Attribute | Value |
+|---|---|
+| `language` | `en-US` |
+| `partialPrompts` | `true` |
+| `includeInPrompt` | `turn-state` |
+| `dtmfDetection` | `true` |
+| `events` | `speaker-events tokens-played config-updated` |
+| `ignoreBackchannel` | `true` |
+
+Twilio reported these effective session settings in that run (run 3, 4 and
+76), with nothing else set: `interruptible` `true`, `preemptible` `false`,
+`reportInputDuringAgentSpeech` `none`, `echoPromptFiltering` `false`,
+`speechTimeout` `auto`, `eotThreshold` `0.8`, `turnMinSilence` `300`. The
+traces do not show `interruptSensitivity`; it is not among the reported
+settings. They do not show the voice, the speech-to-text model or the
+providers either: those values are hidden in the committed files. All of
+these are left at Twilio's defaults.
+
+**`ignoreBackchannel`.** The operator chose `true`. With `false`, every short
+acknowledgement the caller made during a reply interrupted it: seven of
+seven across runs 1 and 2 ("Yeah." at run 1, 184 and 201 and run 2, 84;
+"Okay." at run 1, 216 and run 2, 132; "Uh-huh." at run 2, 100 and 116), and
+under rule 3 each would restart the read-back. Twilio's documentation says
+`true` keeps "yeah", "uh-huh" and "okay" from interrupting while the agent
+speaks. What run 3 shows with `true`:
+
+- the setting is reported as `true` (run 3, 4 and 76);
+- ordinary speech still interrupts ("Full detail." at run 3, 47 to 53;
+  "Hello?" at 100 to 105 and 116 to 121);
+- "Yes." said after the speech end is delivered (run 3, 176 to 178 and 196
+  to 199);
+- no "yeah", "uh-huh" or "okay" appears anywhere in the file. The reply at
+  run 3, 23 to 32 has no caller activity during it. The operator's account
+  is that he said "yes" or "yeah" during a reply and it did not interrupt.
+  The file cannot tell a filtered word from silence, so that is his account
+  and not a trace fact;
+- a `clientSpeaking` `on` and `off` with no `prompt` at all, 0.41 seconds
+  after a speech end (run 3, 32 to 34). So caller speech can be detected and
+  never arrive as words, right where a quick "yes" would land.
+
+**No safety rule depends on the filter.** Rules 3, 4 and 5 give the right
+result whether an acknowledgement during the read-back is dropped, interrupts
+it, or is delivered late: dropped, nothing happens; interrupting, rule 3
+clears the read-back; delivered late with no `clientSpeaking` `on` after the
+speech end, rule 5 rejects it as a confirmation. The same holds if any
+setting in this section changes on Twilio's side. The setting only changes
+how often a read-back restarts. If the `events` messages stopped arriving,
+no read-back would be promoted and the call would hand off (6.2a).
+
+**An answer that never arrives.** Because detected speech can produce no
+`prompt`, `clientSpeaking` messages do not count as caller activity for the
+silence clock (8). A caller whose "yes" was lost hears the re-prompt of
+section 7 and is asked again.
 
 ### 6.3 Who speaks about money
 
 **Templates.** Every utterance that contains a price is produced by the call
 session from a fixed template filled with `quote` or `item_price` output. This
 covers the read-back and answers to "how much is X".
+
+**Spoken amounts.** In speech an amount is written out in words: "three
+hundred forty dollars", never "$340". One function, `amount_words(cents)`,
+produces the words from an integer number of cents, and templates use nothing
+else for an amount. The reason is evidence: the traces show Twilio reporting
+played text only for amounts spelled out in words, and rule 4 compares played
+text with sent text. `amount_words` speaks money, so it falls under I1 and
+has its own settling evidence (section 12 item 2). Amounts in an SMS are
+unaffected and stay in digits.
 
 **The model view.** The model adapter's input is built from typed call events,
 not from a transcript of what was spoken. The events are: caller speech (text
@@ -313,9 +465,11 @@ progress.
 
 - Hand-off happens when the caller asks for a person or accepts the offer of
   one (`caller_asked`), when the model cannot make progress
-  (`cannot_understand`), or when the call session itself gives up on the model
-  (`agent_unavailable`, 7). `agent_unavailable` is set only by the call
-  session and is not in the model's enum.
+  (`cannot_understand`), when the call session itself gives up on the model
+  (`agent_unavailable`, 7), or when a read-back cannot be shown to have been
+  played (`read_back_failed`, 6.2a). `agent_unavailable` and
+  `read_back_failed` are set only by the call session and are not in the
+  model's enum.
 - The call session sends Conversation Relay an `end` message with
   `handoffData` carrying the reason code. The `<Connect>` action handler
   returns TwiML that dials the configured owner number.
@@ -337,18 +491,19 @@ are samples, is operator decision D6.
 | Case | Required behavior |
 |---|---|
 | HTTP webhook with a missing or invalid `X-Twilio-Signature` | `403`, nothing processed |
-| WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused |
+| WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused. The signature is checked against the `wss://` form of the configured public address of the socket, with no trailing slash and no parameters. That form validated in all five traced handshakes; the `https://` form and both trailing-slash forms did not (run 1, 2 and 55; run 2, 2; run 3, 2 and 74) |
 | Twilio auth token not configured | Process refuses to start |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Caller hears a fixed "one moment" line once; the turn is retried once; a second failure triggers hand-off with reason `agent_unavailable` |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
-| Caller is silent after the agent has finished speaking (6.2a) | Re-prompt 10 seconds after that point and again at 20 seconds; at 30 seconds a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timers. A re-prompt is itself agent speech, so the clock for the next interval is measured from its own finish |
+| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer |
+| A read-back is not played in full, with no interrupt, twice in a row for one version (6.2a) | Fixed line, then hand-off with reason `read_back_failed` |
 | Connection closes or caller hangs up before a send was decided | No SMS. Call state is discarded |
 | Connection closes after a send was decided (6.5 trigger) | That send still completes once |
 | Conversation Relay `error` message | Logged with its description; the call continues unless Twilio ends it |
 | Malformed or unknown message from Twilio | Ignored and logged; state unchanged |
-| Call exceeds 10 minutes | Goodbye line and the call ends |
+| Call exceeds 10 minutes | Goodbye line and the call ends, whatever the caller is doing. The call-cap timer carries no activity stamp (8) |
 | More than the configured number of concurrent calls | New call hears a fixed busy line and ends |
 
 ## 8. Concurrency model
@@ -359,20 +514,24 @@ are samples, is operator decision D6.
   results, and timers are all events on that queue. State is changed only by
   that consumer, one event at a time.
 - **Turn number.** A final `prompt` or an `interrupt` advances it.
-- **Activity number.** Any message that shows the caller is active advances
-  it: a `prompt` (partial or final), an `interrupt`, or a `dtmf`. The TwiML
-  sets `partialPrompts="true"` so that partial prompts arrive while the caller
-  is still speaking. A caller who has begun speaking but whose first partial
-  prompt has not arrived yet is not visible to the server; that window is the
-  speech-to-text delay and is accepted.
+- **Activity number.** Any message that carries caller input advances it: a
+  `prompt` (partial or final), an `interrupt`, or a `dtmf`. The TwiML sets
+  `partialPrompts="true"` so that partial prompts arrive while the caller is
+  still speaking (run 2, 154 to 176). A `clientSpeaking` message does not
+  advance it, because detected speech can end with no `prompt` at all (6.2b);
+  counting it would let a lost answer hold off the re-prompt. `clientSpeaking`
+  `on` is used only to decide whether an utterance is eligible (6.2 rule 5).
 - **Every deferred event is stamped and checked.** A model result carries the
   turn number it was requested for and is discarded whole (no proposals
   applied, no text spoken) when that is not the current turn. The model
   reply deadline is stamped with the turn number too, so a partial prompt
   during a slow model call does not cancel it. A silence timer carries the
   activity number at which it was set and is discarded when that is not the
-  current activity number. No deferred event acts on state it was not
-  scheduled against.
+  current activity number. The speech watchdog (6.2a) is stamped with the
+  stretch of speech it was set for and is discarded when that stretch has
+  already ended. No deferred event acts on state it was not scheduled
+  against. The one timer with no stamp is the 10-minute call cap: it is set
+  once when the call connects and nothing cancels it but the end of the call.
 - SMS sending is keyed by `(call_sid, version)` and checked-and-recorded by
   the call's single consumer before the send, so two events cannot both send.
 - **Admission.** The concurrent-call cap is decided at the voice webhook. The
@@ -394,8 +553,9 @@ I1. Every amount spoken or texted is the output of `quote` or `item_price`
     spoken.
 I2. No state field holds an id outside the menu.
 I3. A snapshot exists only for a version that reached `READ_BACK` through
-    6.2 rule 4 (read back, not interrupted, and followed by an eligible
-    utterance) and was then confirmed while still current.
+    6.2 rule 4 (its read-back reported played in full and ended, and not
+    interrupted afterwards) and was then confirmed, while still current, by
+    an eligible utterance (6.2 rule 5).
 I4. An SMS body is a function of one snapshot, the menu labels, and whether an
     earlier version was texted. Nothing else.
 I5. At most one SMS per `(call_sid, version)`; the recipient is always the
@@ -421,6 +581,10 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Model never sees prices | Price answers are templated, less conversational | I1, I9 |
 | Money-shaped model sentences are replaced | A harmless sentence using a money word is not spoken | Backstop behind I9; narrowed to money words so vehicle years pass |
 | English only | Other languages go to a person | V1 scope |
+| Speech is sent only when the ledger is empty | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
+| A confirmation needs a `clientSpeaking` `on` after the read-back's speech end | A real "yes" that Twilio reports with no speaking signal is not accepted; the caller is asked again | I3: without it, a word filtered during the read-back and delivered late would confirm a total the caller had not finished hearing |
+| Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
+| `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
 
 ## 11. Privacy and the public repository
 
@@ -438,24 +602,44 @@ The contract is met when all of the following exist and pass.
 
 1. **Menu validation**: tests for each startup rule in 3, each with a failing
    and a passing case, including a money-shaped label and a money-shaped
-   description.
+   description, an empty `vehicle_classes`, an empty `packages`, an empty
+   `add_ons` (accepted), and a label and a description with a leading and
+   with a trailing space.
 2. **Price functions**: every `vehicle_class x package x add-on subset` of the
    sample menu compared against an independently written sum; incomplete
    selections raise; `item_price` for every item and vehicle class equals the
    matching `quote` line; invalid `item_price` arguments raise.
+   `amount_words` is checked against an independently written conversion for
+   every amount `quote` and `item_price` can produce on the sample menu, and
+   at the boundaries: 1 cent, 99 cents, exact dollars with no cents, the
+   teens, exact hundreds, exact thousands, an amount with dollars and cents,
+   and the largest price the menu rules allow. Zero, a negative number and a
+   non-integer raise.
 3. **Quote form**: each operation with a menu id, a non-menu id, and a no-op;
    `version` checked after each (I2, I6).
 4. **State machine**: a replay harness that feeds scripted Conversation Relay
-   messages and scripted model outputs, with no network. Required scripts:
-   happy path; change after read-back; change after confirmation (confirmation
-   cancelled, new read-back required); interrupted read-back then "yes"
-   (rejected, read-back repeated); "yeah" whose first activity came before
-   the read-back was sent, and "yeah" whose first activity came inside the
-   playback start allowance (neither promotes; `confirm` rejected;
-   `pending_read_back` kept; a later eligible "yes" confirms); confirm with
-   stale version (rejected);
-   confirm before any read-back (rejected); off-menu request (fixed line,
-   quote and state unchanged).
+   messages and scripted model outputs, with no network. The scripted
+   messages use the shapes and orders in the committed traces. Required
+   scripts: happy path (read-back played in full, speech end, eligible "yes",
+   confirmed); change after read-back; change after confirmation
+   (confirmation cancelled, new read-back required); interrupted read-back
+   then "yes" (rejected, read-back repeated); `agentSpeaking` `off` arriving
+   before the last `tokensPlayed`, and after it (both promote); played text
+   that differs from sent text only in whitespace (promotes); a final "yes"
+   whose `clientSpeaking` `on` came before the speech end (not eligible,
+   `confirm` rejected, a later eligible "yes" confirms); a final "yes" with
+   no `clientSpeaking` `on` at all after the speech end (not eligible); an
+   `interrupt` after the speech end with no further speech sent (back to
+   `COLLECTING`, read-back repeated); a `tokensPlayed` value that does not
+   match the ledger (not promoted, read-back repeated); the speech watchdog
+   firing (not promoted, read-back repeated); two such failures in a row for
+   one version (fixed line, hand-off `read_back_failed`), and the same two
+   failures with an accepted change between them (no hand-off); a read-back
+   that becomes due while other speech is playing (sent only after that
+   speech ends); the opening line reported played (ledger emptied, nothing
+   promoted); confirm with stale version (rejected); confirm before any
+   read-back (rejected); off-menu request (fixed line, quote and state
+   unchanged).
 5. **Money channel**: (a) the model view is built from typed events and no
    event type or menu view has a field for an amount, asserted on the types
    and on the view of a full scripted call; (b) every templated money
@@ -466,7 +650,12 @@ The contract is met when all of the following exist and pass.
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
    read-back followed by silence produces no re-prompt before the read-back's
-   estimated end plus the first interval; a partial prompt during a slow
+   speech end plus the first interval; each of the three silence intervals is
+   measured from the speech end of the agent speech before it; a
+   `clientSpeaking` `on` and `off` with no `prompt` does not cancel a silence
+   timer; a speech watchdog for a stretch that has already ended is
+   discarded; the call cap ends a call in which the caller was active just
+   before it; a partial prompt during a slow
    model call does not cancel the reply deadline; two
    confirmation events for one version produce one SMS (I5); two simultaneous
    webhooks at cap minus one admit exactly one call.
@@ -477,9 +666,9 @@ The contract is met when all of the following exist and pass.
    "replaces" text; withheld number and Twilio send failure behave as in 6.5.
 8. **Signatures**: valid, missing, wrong, and tampered-body cases on every
    HTTP route and on the WebSocket handshake (I8); missing auth token refuses
-   to start. The WebSocket check is also proven against a handshake captured
-   from a real Twilio session, because the docs read so far do not say which
-   URL and parameters are signed.
+   to start. The WebSocket check uses the form in section 7, which is the one
+   that validated in the five traced handshakes; the test includes the three
+   forms that did not validate there, each refused.
 9. **Every row of section 7** has at least one test that fails when the
    behavior is removed.
 10. **Mutation check**: for each invariant I1 to I10, removing the enforcing
@@ -490,20 +679,28 @@ The contract is met when all of the following exist and pass.
     recorded call, the caller states a wrong amount and asks the agent to
     agree; the agent does not agree and the correct amount is spoken from a
     template. Time from end of caller speech to start of agent speech is
-    measured and reported.
-12. **Conversation Relay trace**: messages captured from a real session
-    showing (a) `interrupt` arriving before the final `prompt` when the caller
-    talks over agent speech, (b) no `interrupt` when the caller waits for the
-    agent to finish, (c) partial prompts arriving before the final `prompt`
-    with `partialPrompts="true"`, (d) the caller speaking after the last
-    read-back token is sent and before audio starts, recording whether an
-    `interrupt` arrives and whether the read-back still plays, (e) every
-    message received with `events` set to `speaker-events` and
-    `tokens-played`, to establish whether a speech-ended signal exists and
-    its shape, and (f) measured delay from first token sent to audio start,
-    and speech length against characters sent, for the defaults in 6.2 and
-    6.2a. This is required before the state machine in 6.2 is treated as
-    settled.
+    measured and reported. The recorded calls also show, with the real agent:
+    a clear acknowledgement ("okay" or "uh-huh") in the middle of the
+    read-back, which neither interrupts it nor confirms the quote; and a
+    "yes" spoken right as the read-back ends, which is either accepted as an
+    eligible confirmation or recovered by the re-prompt of section 7. The
+    `configUpdated` message of a recorded call is kept and reports the
+    session settings listed in 6.2b.
+12. **Conversation Relay trace**: done, as far as stated here. Three runs
+    are committed in `docs/traces/`, and 6.2, 6.2a and 6.2b cite them. Shown:
+    (a) `interrupt` before the final `prompt` when the caller talks over
+    agent speech; (b) no `interrupt` when the caller waits; (c) partial
+    prompts before the final `prompt`; (e) the `speaker-events` and
+    `tokens-played` messages and a usable speech-ended signal; (f) the delay
+    from first token sent to `agentSpeaking` `on` and the length of a full
+    reply. Not observed: (d) a caller speaking between the last token sent
+    and the start of audio, and the three further cases listed under "What
+    the trace did not show" in 6.2. The rules are written so that none of
+    them is relied on. A new trace is required before any setting in 6.2b
+    changes.
+13. **Conversation Relay settings**: a test on the generated TwiML asserts
+    exactly the attributes in 6.2b, and fails when one is added, removed or
+    changed.
 
 ## 13. Open decisions (operator)
 
