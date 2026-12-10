@@ -1,12 +1,14 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 5 was accepted by the operator at `5242384`. Revision 6,
-this text, is PROPOSED and not accepted. It changes only the model-failure
-row of section 7, the deferred-event rule of section 8 and section 12
-item 6, and adds two cross-references (6.2 rule 5 and the silence row of
-section 7) to 6.2 rule 2. The reply deadline and the retry (build sheet
-slice 4) needed a stamp that names the request, not only the turn, and the
-reply deadline needed a value.
+Status: revision 6 was accepted by the operator at `bcedd3f`. Revision 7,
+this text, is PROPOSED and not accepted. It changes only section 6.3 (the
+model view, price questions and the backstop) and section 12 item 5. The
+money channel (build sheet slice 5) needed answers that revision 6 did not
+give: what the model view records, what `say_price` does in each state, what
+counts as a sentence, and how often the neutral line is spoken.
+Revision 6 changed the model-failure row of section 7, the deferred-event
+rule of section 8 and section 12 item 6: a stamp that names the model
+request, and a value for the reply deadline.
 Revision 5 changed 6.2 rules 2 and 3 and section 12 items 4 and 6: two
 conditions on when the read-back is sent, and what closes a caller utterance
 that never ends. Revision 4 was accepted at `d24f48a`.
@@ -438,6 +440,24 @@ labels and descriptions with no price maps. There is nothing to redact,
 because text containing a system-produced price is never constructed for the
 model.
 
+The call session records these events, in the order it handles them:
+
+- caller speech: the text of each final `prompt`, with its turn number. The
+  words of a turn that was later abandoned stay recorded (section 7);
+- model reply: the reply text that was sent to Twilio, after the backstop
+  below. Text the backstop held back is not recorded;
+- proposal outcome: the turn, the proposal's place in the response, whether
+  it was accepted, and a reason taken from a fixed list written in the code.
+  A reason is never built from menu data or from prices;
+- a marker for each fixed line, naming which line, recorded when the line is
+  sent to Twilio. The neutral line of the backstop is one of these;
+- `quote_read(version)` when a read-back is sent, and
+  `price_spoken(item, vehicle_class)` when a price answer is sent.
+
+An event is recorded when its speech is sent, not when it is reported played.
+The view therefore says what the agent tried to say. Whether the caller heard
+a read-back is decided by 6.2 and is not read from the view.
+
 Caller speech is passed through as Twilio transcribed it, so a number the
 caller says does reach the model. That is the caller's number, not ours (I9).
 
@@ -445,6 +465,28 @@ caller says does reach the model. That is the caller's number, not ours (I9).
 `say_price(item)`. The call session validates `item`, and if `vehicle_class`
 is set it speaks the template filled from `item_price`. If `vehicle_class` is
 unset it asks for the vehicle instead.
+
+- `item` must be the id of a package or an add-on in the menu. Anything else
+  is rejected (6.4) and nothing is spoken for it. The item does not have to
+  be part of the caller's selection: a caller may ask what something costs
+  before choosing it.
+- `vehicle_class` is the one in the selection at the moment the proposal is
+  applied. Proposals of one response are applied in order (6.4), so a
+  `set_vehicle_class` earlier in the same response counts.
+- With no vehicle class set, the proposal is accepted and the call session
+  speaks a fixed line that asks what vehicle the caller has. That line holds
+  no amount.
+- `say_price` changes nothing else: not the selection, the version, the state,
+  `pending_read_back` or a confirmation already made. It is accepted in
+  `COLLECTING`, `READ_BACK` and `CONFIRMED`. Like every proposal it is
+  rejected once a hand-off has started.
+- A price answer is not a read-back. It never promotes a version and a "yes"
+  after it confirms nothing unless 6.2 rule 5 holds for a read-back.
+
+**Order of speech from one model response.** The reply text is spoken first,
+then the fixed lines and price answers that its proposals produced, in the
+order of the proposals. A read-back that becomes due is sent after all of
+them (6.2 rule 2).
 
 **Amounts the caller states.** The model is instructed never to agree with,
 deny, or repeat an amount a caller says ("so that's a hundred bucks, right?").
@@ -462,6 +504,24 @@ line instead and records the event. Plain numbers pass, so "a 2019 Tahoe, got
 it" is spoken. The predicate does not catch an amount said without a money
 word ("one fifty"). It is a backstop only. The enforcing mechanism is that the
 model has no prices.
+
+- A sentence ends after a `.`, `!` or `?` that is followed by whitespace or
+  by the end of the text, and at every line break. A full stop inside a
+  number ("1.50") ends nothing, so a money word cannot be cut off from the
+  sentence it is in. Text with none of these is one sentence.
+- The sentences that are not money-shaped are spoken in their order, joined
+  by single spaces. A reply with nothing left to speak after the check, or
+  that was empty or only whitespace to begin with, speaks no reply text.
+- The neutral line is spoken once for a model reply that had at least one
+  sentence held back, however many were held back. It is spoken after the
+  reply's remaining text and before the lines from the proposals. It holds
+  no amount and does not repeat what was held back.
+- Only model reply text is checked. Fixed lines and templates are written by
+  the call session and are not passed through the predicate: the templates
+  are money-shaped by design.
+- The held-back text reaches neither Twilio nor the model view. The view gets
+  the neutral line's marker, which tells the model its sentence was not
+  spoken.
 
 ### 6.4 What the model can propose
 
@@ -718,7 +778,17 @@ The contract is met when all of the following exist and pass.
    and on the view of a full scripted call; (b) every templated money
    utterance in that call appears in the view only as its marker; (c) the
    backstop blocks a sentence for each trigger and passes "a 2019 Tahoe, got
-   it" and one other digit-bearing sentence.
+   it" and one other digit-bearing sentence. (d) `say_price`: with a vehicle
+   class set, the template is spoken and the view gets `price_spoken`; with
+   none set, the fixed line that asks for the vehicle is spoken and no amount
+   is; for an id that is not a package or an add-on, the proposal is rejected
+   and nothing is spoken; in `READ_BACK` and in `CONFIRMED` the state, the
+   version and the snapshot are unchanged. (e) A reply with two money-shaped
+   sentences and one plain sentence speaks the plain sentence and the neutral
+   line once; the held-back text is in neither the speech sent nor the view;
+   "It is 1.50 dollars. Okay." holds back the first sentence whole and speaks
+   "Okay.". (f) Speech from one response is sent in the order reply text,
+   then lines from proposals in proposal order, then a read-back that is due.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
