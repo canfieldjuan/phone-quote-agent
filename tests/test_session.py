@@ -4,6 +4,7 @@ model output. No network."""
 
 import pytest
 
+from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
     AddAddOn,
     CallSession,
@@ -23,6 +24,7 @@ from phone_quote_agent.session import (
     State,
     Timing,
 )
+from phone_quote_agent.spoken_lines import read_back_text
 
 OPENING = "Thanks for calling. What vehicle do you have?"
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
@@ -31,18 +33,12 @@ ONE_MOMENT = "One moment."
 DEADLINE = 8.0
 
 
-def _read_back_text(priced) -> str:
-    items = ", ".join(line.label for line in priced.lines)
-    return f"Your quote is {items}. Total {priced.total_cents} cents in words. Is that right?"
-
-
 class Call:
     """Replay harness: feeds messages in Conversation Relay's shape."""
 
     def __init__(self, menu):
         lines = Lines(
             opening=OPENING,
-            read_back=_read_back_text,
             off_menu=OFF_MENU,
             read_back_failed=FAILED,
             one_moment=ONE_MOMENT,
@@ -198,6 +194,20 @@ def test_final_prompt_requests_the_model_for_the_new_turn(call):
     assert out == [RequestModel(1, 1, "A sedan."), SetReplyDeadline(1, 1, DEADLINE)]
 
 
+def test_read_back_is_the_price_template_for_the_current_selection(call, menu):
+    say = _to_read_back(call)
+    selection = call.session.selection
+    assert say.text == read_back_text(quote(selection, menu), menu.label(selection.vehicle_class))
+    assert "dollars" in say.text and not any(ch.isdigit() for ch in say.text)
+
+
+def test_read_back_names_the_vehicle_by_its_label_not_its_id(call):
+    call.hear(OPENING)
+    call.say("An SUV, full detail.")
+    call.model([SetVehicleClass("suv"), SetPackage("full")])
+    assert "Full detail for your SUV, " in call.last_say().text
+
+
 def test_change_after_read_back_needs_a_new_read_back(call):
     _to_heard(call)
     call.say("Add pet hair.")
@@ -206,7 +216,7 @@ def test_change_after_read_back_needs_a_new_read_back(call):
     assert call.session.state is State.COLLECTING
     assert call.session.pending_read_back == 3
     new = call.last_say()
-    assert new in out and new.kind is SpeechKind.READ_BACK and "pet hair" in new.text
+    assert new in out and new.kind is SpeechKind.READ_BACK and "Pet hair" in new.text
 
 
 def test_confirm_in_the_same_response_as_a_change_is_rejected(call):
@@ -457,7 +467,7 @@ def test_a_read_back_overtaken_by_a_change_does_not_promote(call):
     out = call.hear(say.text)  # the old read-back ends, played in full
     assert call.session.state is State.COLLECTING
     new = [e for e in out if isinstance(e, Say)]
-    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "pet hair" in new[0].text
+    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "Pet hair" in new[0].text
     assert call.session.pending_read_back == 3
 
 

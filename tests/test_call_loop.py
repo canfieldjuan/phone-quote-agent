@@ -45,7 +45,6 @@ class Rig:
     def __init__(self, menu, timing=None):
         lines = Lines(
             opening=OPENING,
-            read_back=lambda priced: f"Total {priced.total_cents} in words. Is that right?",
             off_menu="I can't quote that.",
             read_back_failed="A person will help you.",
             one_moment=ONE_MOMENT,
