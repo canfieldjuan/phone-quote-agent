@@ -84,6 +84,12 @@ without its contents. The redactor then searches its own output for every
 sensitive value found in the raw trace and writes nothing if one is present.
 Extending the allow-list is a reviewed change.
 
+One message has a rule of its own. In an `info` message named `configUpdated`,
+the settings under `value.session` that the contract pins are kept, each only
+when its value is one of the values listed for it in `redact.py` (on/off
+words, a small named set, or a plain number). Every other setting there, and
+the same names anywhere else, stay hidden.
+
 A request without a valid signature could have come from anyone while the
 tunnel was open. For those the redacted trace keeps only the route, the
 failed signature result, and how many headers and form fields there were.
