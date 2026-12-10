@@ -92,6 +92,7 @@ def test_interrupt_ends_the_stretch_not_played_in_full():
 def test_interrupt_with_no_stretch_in_progress_ends_nothing():
     tracker = _after_opening()
     assert tracker.interrupt() is None
+    assert tracker.ignored_messages == 0
 
 
 def test_mismatch_keeps_the_stretch_in_progress_until_its_off():
@@ -116,6 +117,15 @@ def test_mismatch_after_off_ends_the_stretch_at_once():
     assert tracker.tokens_played("something else") == StretchEnded(
         stretch, EndCause.SPEECH_END, False
     )
+
+
+def test_played_text_must_be_the_front_of_what_was_sent():
+    tracker = _after_opening()
+    stretch = tracker.begin("A. B. C.")
+    assert tracker.tokens_played("B.") is None
+    assert tracker.mismatches == 1
+    assert tracker.tokens_played("C.") is None
+    assert tracker.agent_speaking_off() == StretchEnded(stretch, EndCause.SPEECH_END, False)
 
 
 def test_played_text_longer_than_what_was_sent_is_a_mismatch():
@@ -168,6 +178,7 @@ def test_a_stretch_needs_text(text):
 def test_watchdog_seconds_default():
     assert watchdog_seconds("") == 5.0
     assert watchdog_seconds("x" * 247) == pytest.approx(29.7)
+    assert watchdog_seconds("a b c") == pytest.approx(5.5)
 
 
 def _replay(path: Path) -> dict[str, int]:
