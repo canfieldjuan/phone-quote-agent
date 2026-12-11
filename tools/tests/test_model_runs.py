@@ -35,31 +35,49 @@ def no_sdk_environment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def stream(n, *, complete=True, text="Got it.", cache_write=3000, output=20):
-    """A Messages stream as the API sends it, with ids unique to request n."""
+def stream(n, *, complete=True, text="Got it.", cache_write=3000, output=20, thinking=False):
+    """A Messages stream as the API sends it, with ids unique to request n. With
+    `thinking`, it opens with a signed thinking block and a redacted one, whose
+    values hold an underscore, as base64url can."""
     usage_start = {
         "input_tokens": 10,
         "cache_creation_input_tokens": cache_write,
         "cache_read_input_tokens": 500,
         "output_tokens": 1,
     }
+    first = 2 if thinking else 0
     found = [
         {"type": "message_start", "message": {
             "id": f"msg_test{n:04d}", "type": "message", "role": "assistant", "model": HAIKU,
             "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage_start}},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
-        {"type": "content_block_stop", "index": 0},
-        {"type": "content_block_start", "index": 1, "content_block": {
+        {"type": "content_block_start", "index": first, "content_block": {
+            "type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": first, "delta": {
+            "type": "text_delta", "text": text}},
+        {"type": "content_block_stop", "index": first},
+        {"type": "content_block_start", "index": first + 1, "content_block": {
             "type": "tool_use", "id": f"toolu_test{n:04d}", "name": "set_vehicle_class",
             "input": {}}},
-        {"type": "content_block_delta", "index": 1, "delta": {
+        {"type": "content_block_delta", "index": first + 1, "delta": {
             "type": "input_json_delta", "partial_json": '{"id": "suv"}'}},
-        {"type": "content_block_stop", "index": 1},
+        {"type": "content_block_stop", "index": first + 1},
         {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None},
          "usage": {"output_tokens": output}},
         {"type": "message_stop"},
     ]  # fmt: skip
+    if thinking:
+        found[1:1] = [
+            {"type": "content_block_start", "index": 0, "content_block": {
+                "type": "thinking", "thinking": "", "signature": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {
+                "type": "thinking_delta", "thinking": "The caller named a vehicle."}},
+            {"type": "content_block_delta", "index": 0, "delta": {
+                "type": "signature_delta", "signature": f"Sig{n:04d}_part+/="}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "content_block_start", "index": 1, "content_block": {
+                "type": "redacted_thinking", "data": f"Red{n:04d}_part"}},
+            {"type": "content_block_stop", "index": 1},
+        ]  # fmt: skip
     if not complete:
         found = found[:3]
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in found).encode()
@@ -220,17 +238,61 @@ def test_a_request_lost_on_the_network_is_counted_and_recorded():
     assert transport.dollars == pytest.approx(bound)
 
 
+class Drops(httpx2.AsyncByteStream):
+    """A response body that stops after its first bytes."""
+
+    def __init__(self, first):
+        self._first = first
+
+    async def __aiter__(self):
+        yield self._first
+        raise httpx2.ReadError("connection reset")
+
+
+def dropping(on):
+    """An inner transport whose `on`th response drops after 200 bytes."""
+
+    class Inner2(Inner):
+        async def handle_async_request(self, request):
+            response = await super().handle_async_request(request)
+            if len(self.requests) != on:
+                return response
+            body = stream(len(self.requests))[:200]
+            return httpx2.Response(200, headers=response.headers, stream=Drops(body))
+
+    return Inner2()
+
+
+def test_a_response_lost_while_its_body_is_read_is_counted_and_recorded():
+    transport = GuardedTransport(dropping(on=1), 10, 1.0)
+    bound = transport._bound(HAIKU)
+    with pytest.raises(httpx2.ReadError):
+        post(transport, {"model": HAIKU})
+    assert transport.sent == len(transport.exchanges) == 1
+    assert (transport.exchanges[0].status, transport.exchanges[0].body) == (0, b"")
+    assert transport.dollars == pytest.approx(bound)
+
+
 # --- the recorder --------------------------------------------------------------------
 
 
-def test_every_id_the_api_assigned_is_replaced():
+def test_every_value_tied_to_the_account_or_request_is_replaced():
     scrubber = Scrubber()
-    events = scrubber.response(stream(7))
-    assert events[0]["message"]["id"] == "msg_scrubbed_1"
-    assert events[4]["content_block"]["id"] == "toolu_scrubbed_2"
+    events = scrubber.response(stream(7, thinking=True))
+    assert events[0]["message"]["id"] == "scrubbed_id_1"
+    assert events[1]["content_block"] == {"type": "thinking", "thinking": "", "signature": ""}
+    assert events[3]["delta"]["signature"] == "scrubbed_signature_2"
+    assert events[5]["content_block"] == {"type": "redacted_thinking", "data": "scrubbed_data_3"}
+    assert events[10]["content_block"]["id"] == "scrubbed_id_4"
+    assert scrubber.replaced == {
+        "msg_test0007", "Sig0007_part+/=", "Red0007_part", "toolu_test0007"}  # fmt: skip
+    # No placeholder copies any part of a value, even up to an underscore.
+    text = json.dumps(events)
+    assert all(part not in text for part in ("msg", "toolu", "Sig0007", "Red0007"))
     error = Scrubber().response(error_body(7))
-    assert error["request_id"] == "req_scrubbed_1"
-    assert scrubber.replaced == {"msg_test0007", "toolu_test0007"}
+    assert error["request_id"] == "scrubbed_request_id_1"
+    # "data" is replaced only in a redacted_thinking block.
+    assert Scrubber().response(b'{"type": "other", "data": "kept"}')["data"] == "kept"
     assert Scrubber().response(b"<html>gateway</html>") == {"unparsed_bytes": 20}
 
 
@@ -274,7 +336,7 @@ def test_the_plan_fits_the_caps_fixed_in_code():
 
 
 def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
-    code, inner, out, printed = run(tmp_path, capsys)
+    code, inner, out, printed = run(tmp_path, capsys, lambda n, r: (200, stream(n, thinking=True)))
     assert code == 0
     assert len(inner.requests) == len(entry.plan())
     for request in inner.requests:
@@ -285,8 +347,8 @@ def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
     everything = "".join(written.values()) + printed
     assert FAKE_KEY not in everything
     for n in range(1, len(inner.requests) + 1):
-        for raw in (f"req_header{n:04d}", f"msg_test{n:04d}", f"toolu_test{n:04d}"):
-            assert raw not in everything
+        for raw in ("req_header", "msg_test", "toolu_test", "Sig", "Red"):
+            assert f"{raw}{n:04d}" not in everything
     rows = lines(out / "exchanges.jsonl")
     assert len(rows) == 84 and all(row["outcome"]["ok"] for row in rows)
     summary = json.loads(written["summary.json"])
@@ -350,7 +412,7 @@ def test_an_http_error_skips_the_rest_of_that_situation_and_the_run_goes_on(tmp_
     failed = [r for r in rows if r["status"] == 400]
     assert len(failed) == 1 and len(rows) == 84 - 4
     assert failed[0]["outcome"] == {"ok": False, "error": "BadRequestError"}
-    assert failed[0]["response"]["request_id"].startswith("req_scrubbed_")
+    assert failed[0]["response"]["request_id"].startswith("scrubbed_request_id_")
     assert "req_body" not in (out / "exchanges.jsonl").read_text()
 
 
@@ -414,13 +476,55 @@ def test_an_existing_output_directory_is_never_written_into(tmp_path, capsys):
     assert (code, inner.requests, list(out.iterdir())) == (2, [], [])
 
 
-@pytest.mark.parametrize("echoed", ["msg_test", "req_header"], ids=["message-id", "request-id"])
-def test_an_id_that_survives_scrubbing_means_nothing_is_written(tmp_path, capsys, echoed):
-    """Text is outside the scrubbed keys, so an id the model echoes there, or
-    the request id of the response's headers, is not replaced; the check on
-    the result still finds it."""
+@pytest.mark.parametrize(
+    "echoed",
+    [
+        lambda n: f"msg_test{n:04d}",
+        lambda n: f"req_header{n:04d}",
+        lambda n: f"Sig{n:04d}_part+/=",
+        lambda n: f"Red{n:04d}_part",
+    ],
+    ids=["message-id", "request-id", "signature", "redacted-data"],
+)
+def test_a_value_that_survives_scrubbing_means_nothing_is_written(tmp_path, capsys, echoed):
+    """Text is outside the scrubbed keys, so a whole value the model echoes
+    there, or the request id of the response's headers, is not replaced; the
+    check on the result still finds it."""
     code, inner, out, printed = run(
-        tmp_path, capsys, lambda n, r: (200, stream(n, text=f"{echoed}{n:04d}"))
+        tmp_path, capsys, lambda n, r: (200, stream(n, text=echoed(n), thinking=True))
     )
     assert (code, out.exists()) == (1, False)
-    assert "nothing written" in printed and f"{echoed}0001" not in printed
+    assert "nothing written" in printed and echoed(1) not in printed
+
+
+def test_a_body_lost_mid_run_is_recorded_and_the_run_goes_on(tmp_path, capsys):
+    inner = dropping(on=3)
+    out = tmp_path / "out"
+    assert entry.main([str(out)], {"ANTHROPIC_API_KEY": FAKE_KEY}, inner) == 0
+    capsys.readouterr()
+    rows = lines(out / "exchanges.jsonl")
+    assert len(rows) == len(inner.requests) == 84
+    lost = rows[2]
+    assert (lost["status"], lost["outcome"]) == (0, {"ok": False, "error": "APIConnectionError"})
+    assert lost["response"] == {"unparsed_bytes": 0}
+    assert all(row["status"] == 200 for row in rows if row is not lost)
+
+
+def test_a_request_with_no_recorded_exchange_stops_the_run_with_rows_still_paired():
+    """Never expected of the guard; the runner stops rather than mispair rows."""
+
+    class Forgetful(GuardedTransport):
+        async def handle_async_request(self, request):
+            response = await super().handle_async_request(request)
+            if self.sent == 2:
+                self.exchanges.pop()
+            return response
+
+    transport = Forgetful(Inner(), 10, 1.0)
+    client = create_client(
+        FAKE_KEY, 5, http_client=anthropic.DefaultAsyncHttpxClient(transport=transport)
+    )
+    rows, stopped = asyncio.run(entry.measure(transport, client, load_menu(entry.MENU_PATH)))
+    assert stopped == "a request was sent without a recorded exchange"
+    assert len(rows) == len(transport.exchanges) == 1
+    build(rows, transport.exchanges)  # still pairs

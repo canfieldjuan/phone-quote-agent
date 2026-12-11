@@ -2,9 +2,12 @@
 
 Request bodies are written as sent: they are built from the menu and the
 scripted call alone, and carry no key (the key travels only in a header, and no
-header is kept). Responses are parsed and every value the API assigned under an
-`id` or `request_id` key is replaced by a placeholder that keeps its prefix.
-A response that is neither a stream nor JSON is kept as its length only.
+header is kept). Responses are parsed, and every value the API assigned that
+is tied to the account or the request is replaced: each string under an `id`,
+`request_id` or `signature` key (thinking blocks carry signatures), and the
+`data` of a `redacted_thinking` block. A placeholder names the key and a
+number and copies no part of the value. A response that is neither a stream
+nor JSON is kept as its length only.
 
 Then a check on the result: the key, every replaced value and every response's
 request-id header are searched for in all the text to be written. Finding any
@@ -21,7 +24,9 @@ from typing import Any
 
 from model_runs.guard import Exchange, events
 
-SCRUBBED_KEYS = frozenset({"id", "request_id"})
+SCRUBBED_KEYS = frozenset({"id", "request_id", "signature"})
+# Keys replaced only inside a block of this type.
+SCRUBBED_IN_BLOCK = {"redacted_thinking": frozenset({"data"})}
 
 
 class LeakError(Exception):
@@ -45,10 +50,13 @@ class Scrubber:
 
     def _walk(self, value: Any) -> Any:
         if isinstance(value, dict):
+            kind = value.get("type")
+            in_block = SCRUBBED_IN_BLOCK.get(kind, frozenset()) if isinstance(kind, str) else None
+            scrubbed = SCRUBBED_KEYS | (in_block or frozenset())
             return {
                 k: (
-                    self._placeholder(v)
-                    if k in SCRUBBED_KEYS and isinstance(v, str)
+                    self._placeholder(k, v)
+                    if k in scrubbed and isinstance(v, str) and v
                     else self._walk(v)
                 )
                 for k, v in value.items()
@@ -57,10 +65,9 @@ class Scrubber:
             return [self._walk(v) for v in value]
         return value
 
-    def _placeholder(self, value: str) -> str:
+    def _placeholder(self, key: str, value: str) -> str:
         if value not in self._placeholders:
-            prefix = value.split("_", 1)[0] if "_" in value else "id"
-            self._placeholders[value] = f"{prefix}_scrubbed_{len(self._placeholders) + 1}"
+            self._placeholders[value] = f"scrubbed_{key}_{len(self._placeholders) + 1}"
             self.replaced.add(value)
         return self._placeholders[value]
 

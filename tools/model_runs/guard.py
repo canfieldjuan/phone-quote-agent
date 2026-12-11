@@ -94,19 +94,21 @@ class GuardedTransport(httpx2.AsyncBaseTransport):
         started = time.perf_counter()
         try:
             response = await self._inner.handle_async_request(request)
-        except Exception:
-            # Counted and recorded as status 0, so every request sent has one
-            # exchange; the spend is the worst case, as nothing says otherwise.
+            headers_seconds = time.perf_counter() - started
+            try:
+                body = await response.aread()
+            finally:
+                await response.aclose()
+        except BaseException:
+            # A request lost before or while its response was read is still
+            # counted and recorded, as status 0 with no body, so every request
+            # sent has one exchange. Its spend is the worst case, as nothing
+            # says otherwise.
             self.exchanges.append(
                 Exchange(model, content, 0, "", b"", 0.0, time.perf_counter() - started)
             )
             self.dollars += self._bound(model)
             raise
-        headers_seconds = time.perf_counter() - started
-        try:
-            body = await response.aread()
-        finally:
-            await response.aclose()
         whole_seconds = time.perf_counter() - started
         counts, complete = usage(body)
         exchange = Exchange(

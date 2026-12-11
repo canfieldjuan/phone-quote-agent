@@ -204,6 +204,10 @@ async def measure(
         answer_seconds = time.perf_counter() - started
         if transport.sent == sent:
             return rows, f"a request was not sent ({outcome.get('error')})"
+        if len(transport.exchanges) != transport.sent:
+            # Never expected: the guard records every request it sends. Stop,
+            # so the rows written still pair with their exchanges.
+            return rows, "a request was sent without a recorded exchange"
         status = transport.exchanges[-1].status
         rows.append(
             {

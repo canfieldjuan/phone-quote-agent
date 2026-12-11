@@ -42,16 +42,21 @@ Both caps are constants in `__main__.py`, not options.
   - The tool refuses to start if `ANTHROPIC_BASE_URL` or
     `ANTHROPIC_CUSTOM_HEADERS` is set, since the SDK would read either on its
     own.
-- **The files** keep no headers. Every value the API assigned under `id` or
-  `request_id` is replaced.
+- **The files** keep no headers. Every value the API ties to the account or
+  the request is replaced by a placeholder that copies no part of it:
+  - each string under an `id`, `request_id` or `signature` key (thinking
+    blocks carry signatures);
+  - the `data` of a `redacted_thinking` block.
 - **A final check** looks for the key, those values and every response's
   request id in all the output. If any of them is found, nothing is written.
+- **Lost requests:** a request whose connection drops, before or while its
+  response is read, is still counted, recorded and charged at the worst case.
 
 ## Running it
 
-Run it in your own terminal, not through Claude. The key is typed at a silent
-prompt, so it doesn't land in your shell history, and it's passed to this one
-command only:
+Run it in your own interactive terminal, not from Claude's chat box: the
+silent prompt needs a terminal. The key is typed at that prompt, so it doesn't
+land in your shell history, and it's passed to this one command only:
 
 ```bash
 cd ~/Desktop/twilio-quote-agent/tools && read -rsp 'Anthropic API key: ' KEY && echo && ANTHROPIC_API_KEY="$KEY" uv run --frozen python -m model_runs ~/model-runs-out; unset KEY
