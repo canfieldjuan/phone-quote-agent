@@ -9,7 +9,8 @@ slice 7) and the public server (slice 8) need these answers:
 - Section 8: a model request that is still out at its reply deadline, or when
   the call ends, is cancelled.
 - Section 7: a row for a request body over a size cap.
-- Section 13: operator decision D4.
+- Section 8: the server runs as exactly one instance.
+- Section 13: operator decisions D4 and D5.
 - Section 12 items 5, 6 and 8: the evidence for each.
 Nothing else changes.
 Revision 9 added section 6.2c (the messages
@@ -788,8 +789,11 @@ I give are samples for a demo. What kind of vehicle do you have?"
   with no await between them, so simultaneous calls cannot all pass the count.
 - State for a call is removed when the call reaches `ENDED` and any decided
   SMS send has completed or failed.
-- One server process. A process restart drops all live calls. That is accepted
-  for V1.
+- One server process, deployed as exactly one instance with no autoscaling.
+  The call registry, the duplicate-callSid rule (6.2c) and the admission count
+  are held in that process's memory; a second instance would hold its own, and
+  neither rule would hold across them. A process restart drops all live calls.
+  That is accepted for V1.
 
 ## 9. Invariants
 
@@ -1021,6 +1025,8 @@ The contract is met when all of the following exist and pass.
   owner is sent the caller's number so a callback can be promised (6.6).
   **Decided 2026-12-11:** the operator's own number, set in configuration; no
   caller number is sent, so 6.6 and 11 are unchanged.
-- D5. Hosting provider for the server.
+- D5. Hosting provider for the server. **Decided 2026-12-11:** Render. The
+  plan, the service and its settings are created only with the operator's go
+  (build sheet section 5).
 - D6. The opening line: whether the agent says it is automated and that prices
   are samples (6.7). **Decided 2026-12-10:** it says both.
