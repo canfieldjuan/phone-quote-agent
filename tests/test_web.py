@@ -36,6 +36,7 @@ def _client(public_url=PUBLIC_URL) -> TestClient:
     config = load_config(
         {
             "TWILIO_AUTH_TOKEN": TOKEN,
+            "ANTHROPIC_API_KEY": "sk-ant-test-model-key-not-a-real-secret",
             "PHONE_QUOTE_PUBLIC_URL": public_url,
             "PHONE_QUOTE_MENU_PATH": "config/menu.json",
             "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4",

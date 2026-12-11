@@ -88,8 +88,9 @@ class ModelUnavailableError(Exception):
 
 
 class UnavailableModel:
-    """The port until slice 7. Every request fails, so a call takes the model-
-    failure row of section 7: the "one moment" line, the retry, the hand-off."""
+    """A port with no model behind it. Every request fails, so a call takes the
+    model-failure row of section 7: the "one moment" line, the retry, the
+    hand-off."""
 
     async def answer(self, request: RequestModel, view: tuple[ViewEvent, ...]) -> ModelAnswer:
         raise ModelUnavailableError

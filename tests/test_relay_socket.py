@@ -36,6 +36,7 @@ CALL = "CA00000000000000000000000000000002"
 def _env(public_url=PUBLIC_URL, menu_path=REPO_MENU):
     return {
         "TWILIO_AUTH_TOKEN": TOKEN,
+        "ANTHROPIC_API_KEY": "sk-ant-test-model-key-not-a-real-secret",
         "PHONE_QUOTE_PUBLIC_URL": public_url,
         "PHONE_QUOTE_LISTEN_HOST": "127.0.0.1",
         "PHONE_QUOTE_LISTEN_PORT": "0",
@@ -242,7 +243,7 @@ def test_a_call_uses_the_menu_loaded_at_startup(tmp_path, monkeypatch, change):
     shutil.copy(REPO_MENU, menu_file)
     started, loads = {}, []
     monkeypatch.setattr(entry.uvicorn, "run", lambda app, **_: started.update(app=app))
-    monkeypatch.setattr(entry, "UnavailableModel", QuotingModel)
+    monkeypatch.setattr(entry, "ClaudeModel", lambda *args, **kwargs: QuotingModel())
     monkeypatch.setattr(entry, "load_menu", lambda path: loads.append(path) or load_menu(path))
     assert entry.main(_env(menu_path=menu_file)) == 0
     assert loads == [menu_file]  # read once, and that Menu is the app's

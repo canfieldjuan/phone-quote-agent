@@ -1,9 +1,10 @@
 """Configuration, read once from the environment when the process starts.
 
-Contract section 7: without the Twilio auth token the process refuses to start,
-and the reply deadline is configuration with no default in code. Section 3: the
-menu is a configuration file. Section 11: secrets come from the environment and
-no error message repeats a configured value.
+Contract section 7: without the Twilio auth token or the model API key the
+process refuses to start, and so it does with a model the adapter has no
+request settings for. The reply deadline is configuration with no default in
+code. Section 3: the menu is a configuration file. Section 11: secrets come
+from the environment and no error message repeats a configured value.
 """
 
 from __future__ import annotations
@@ -16,6 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from phone_quote_agent.model_adapter import (
+    DEFAULT_FALLBACK_MODEL,
+    DEFAULT_PRIMARY_MODEL,
+    MODEL_SETTINGS,
+)
 from phone_quote_agent.session import Timing
 from phone_quote_agent.speech import WATCHDOG_BASE_SECONDS, WATCHDOG_SECONDS_PER_CHARACTER
 
@@ -42,6 +48,16 @@ class ConfigError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class ModelConfig:
+    """The model adapter's configuration (section 7, D1). The key is the one
+    credential the client sends: it is read here and passed explicitly."""
+
+    api_key: str = field(repr=False)
+    primary: str
+    fallback: str
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     auth_token: str = field(repr=False)
     public_url: str  # https://host[:port][/prefix]: no trailing slash, query or fragment
@@ -49,6 +65,7 @@ class Config:
     listen_port: int
     menu_path: Path
     timing: Timing
+    model: ModelConfig
 
     @property
     def voice_url(self) -> str:
@@ -80,6 +97,13 @@ def load_config(env: Mapping[str, str]) -> Config:
         # Such a token never reproduces Twilio's signature, so every request
         # would be refused. Refusing to start says why.
         raise ConfigError("TWILIO_AUTH_TOKEN has leading or trailing whitespace")
+    # Read from this variable only: another credential in the environment, such
+    # as ANTHROPIC_AUTH_TOKEN, is not this key, and the client never reads one.
+    api_key = env.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        raise ConfigError("ANTHROPIC_API_KEY is not set")
+    if api_key != api_key.strip():
+        raise ConfigError("ANTHROPIC_API_KEY has leading or trailing whitespace")
 
     return Config(
         auth_token=auth_token,
@@ -101,7 +125,22 @@ def load_config(env: Mapping[str, str]) -> Config:
                 zero_allowed=True,
             ),
         ),
+        model=ModelConfig(
+            api_key=api_key,
+            primary=_model(env, "PHONE_QUOTE_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL),
+            fallback=_model(env, "PHONE_QUOTE_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
+        ),
     )
+
+
+def _model(env: Mapping[str, str], name: str, default: str) -> str:
+    """D1: the decided model when not set. Only a model the adapter has request
+    settings for is accepted (section 7)."""
+    model = env.get(name, "") or default
+    if model not in MODEL_SETTINGS:
+        supported = ", ".join(sorted(MODEL_SETTINGS))
+        raise ConfigError(f"{name} must be a model the adapter supports: {supported}")
+    return model
 
 
 def _public_url(raw: str) -> str:
