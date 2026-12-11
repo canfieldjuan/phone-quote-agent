@@ -23,6 +23,7 @@ from phone_quote_agent.model_view import (
     Reason,
     ViewEvent,
 )
+from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.pricing import QuoteLine, item_price, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
 from phone_quote_agent.reply_screen import screen_reply
@@ -164,9 +165,9 @@ class Snapshot:
 
 @dataclass(frozen=True, slots=True)
 class Lines:
-    """The fixed wording the session speaks. Templates belong to the money channel."""
+    """The fixed wording the session speaks. Templates belong to the money channel.
+    The opening line is not here: it is fixed text, not configuration (6.7)."""
 
-    opening: str
     off_menu: str
     read_back_failed: str
     one_moment: str
@@ -191,7 +192,7 @@ class CallSession:
         self._lines = lines
         self._timing = timing
         self._form = QuoteForm(menu)
-        self._speech = SpeechTracker(lines.opening)
+        self._speech = SpeechTracker(OPENING_LINE)
         self._kinds: dict[int, tuple[SpeechKind, int | None]] = {
             self._speech.opening_stretch_id: (SpeechKind.OPENING, None)
         }
@@ -199,7 +200,7 @@ class CallSession:
         # The model view (6.3). The opening line is sent as the call connects.
         self.view: list[ViewEvent] = [FixedLineSpoken(SpeechKind.OPENING.value)]
         self._effects: list[Effect] = [
-            SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(lines.opening))
+            SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(OPENING_LINE))
         ]
         self.state = State.COLLECTING
         self.state_version: int | None = None

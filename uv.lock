@@ -750,6 +750,11 @@ wheels = [
 name = "phone-quote-agent"
 version = "0.0.0"
 source = { editable = "." }
+dependencies = [
+    { name = "starlette" },
+    { name = "twilio" },
+    { name = "uvicorn", extra = ["standard"] },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -764,6 +769,11 @@ trace = [
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "starlette", specifier = ">=0.40" },
+    { name = "twilio", specifier = ">=9" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
+]
 
 [package.metadata.requires-dev]
 dev = [

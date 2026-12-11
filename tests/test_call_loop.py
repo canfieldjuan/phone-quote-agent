@@ -5,6 +5,7 @@ as events through the call loop. No clock: the scheduler here is advanced by han
 import pytest
 
 from phone_quote_agent.call_loop import CallLoop
+from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.session import (
     CallSession,
     EndCall,
@@ -20,7 +21,7 @@ from phone_quote_agent.session import (
     Timing,
 )
 
-OPENING = "Thanks for calling."
+OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
 ONE_MOMENT = "One moment."
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
@@ -46,7 +47,6 @@ class FakeScheduler:
 class Rig:
     def __init__(self, menu, timing=None):
         lines = Lines(
-            opening=OPENING,
             off_menu="I can't quote that.",
             read_back_failed="A person will help you.",
             one_moment=ONE_MOMENT,

@@ -22,6 +22,7 @@ from phone_quote_agent.model_view import (
     menu_view,
 )
 from phone_quote_agent.money_shape import is_money_shaped
+from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.pricing import item_price, quote
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.reply_screen import screen_reply, split_sentences
@@ -42,7 +43,7 @@ from phone_quote_agent.session import (
 )
 from phone_quote_agent.spoken_lines import price_text
 
-OPENING = "Thanks for calling."
+OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
 OFF_MENU = "I can't quote that."
@@ -55,7 +56,6 @@ class Call:
             "CA-test",
             menu,
             Lines(
-                opening=OPENING,
                 off_menu=OFF_MENU,
                 read_back_failed="A person will help you.",
                 one_moment="One moment.",
