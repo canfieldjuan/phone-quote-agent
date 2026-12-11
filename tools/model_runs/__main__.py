@@ -1,0 +1,318 @@
+"""Measure both models on the production request path and record what they
+return. See README.md for how the operator runs it.
+
+Six call situations are built by driving a real call session through scripted
+earlier turns, exactly as the relay builds a view. Each is sent through the
+production adapter, `ClaudeModel.answer`, with a client from the production
+`create_client`, to each model with its production settings and with adaptive
+thinking at low effort for comparison (the "adaptive_low" arm). Requests are
+interleaved across models and arms, so a slow minute on the API does not land
+on one of them.
+
+Every request goes through `GuardedTransport`, whose caps are constants here
+and not options. Nothing is retried; an HTTP error skips that situation's
+remaining repeats for that model and arm, and an authentication error stops
+the run. Whatever was measured is written, after the recorder's check.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import os
+import statistics
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import anthropic
+import httpx2
+
+from model_runs.guard import PRICES, GuardedTransport
+from model_runs.record import LeakError, build, check, write
+from phone_quote_agent.fixed_lines import FIXED_LINES
+from phone_quote_agent.menu import Menu, load_menu
+from phone_quote_agent.model_adapter import ClaudeModel, create_client
+from phone_quote_agent.model_view import ViewEvent, menu_view
+from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.session import (
+    AddAddOn,
+    CallSession,
+    Confirm,
+    RequestModel,
+    Say,
+    SetPackage,
+    SetVehicleClass,
+    Timing,
+)
+
+# The caps. Raising one is a reviewed change to this file, never an option.
+MAX_REQUESTS = 120
+MAX_DOLLARS = 1.00
+
+# Long enough that a slow answer is measured instead of cut off. The relay's
+# reply deadline is what the result is compared with.
+CLIENT_TIMEOUT_SECONDS = 60.0
+REPLY_DEADLINE_SECONDS = 4.0
+
+MENU_PATH = Path(__file__).resolve().parents[2] / "config" / "menu.json"
+# Variables the SDK reads from the environment on its own, which would change
+# where requests go or what they carry.
+SDK_ENVIRONMENT = ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS")
+AUTH_STATUSES = frozenset({401, 403})
+
+
+@dataclass(frozen=True)
+class Turn:
+    caller_text: str
+    proposals: Sequence[object]
+    reply: str | None = None
+
+
+SUV = Turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV. Which package would you like?")
+
+# name: (earlier turns, with the answers the model is scripted to give; what the
+# caller says next, which is the request measured)
+SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
+    "first_turn": ((), "Hi, I'd like a quote for detailing my SUV."),
+    "package_and_add_on": ((SUV,), "The full package. I have a dog, so pet hair removal too."),
+    "price_question": ((SUV,), "How much does the clay bar and wax add?"),
+    "off_menu": ((SUV,), "Do you do ceramic coating?"),
+    "confirm_read_back": (
+        (SUV, Turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")])),
+        "Yes, that's right.",
+    ),
+    # A confirm for a version that was never read is recorded with no
+    # argument and rendered with input {}: does the API accept that history?
+    "unversioned_confirm_history": (
+        (Turn("An SUV.", [SetVehicleClass("suv"), Confirm(99)]),),
+        "Okay. The full package, please.",
+    ),
+}
+
+
+class AdaptiveLow(ClaudeModel):
+    """The production request with adaptive thinking at low effort, the
+    comparison D1's timing is asked to include."""
+
+    def request_body(self, request: RequestModel, view: Sequence[ViewEvent]) -> dict[str, Any]:
+        body = super().request_body(request, view)
+        return {**body, "thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+
+
+ARMS: dict[str, type[ClaudeModel]] = {"production": ClaudeModel, "adaptive_low": AdaptiveLow}
+REPEATS = {"production": 5, "adaptive_low": 2}
+MODELS = tuple(PRICES)
+
+
+def plan() -> list[tuple[int, str, str, str]]:
+    """(repeat, scenario, model, arm) in the order sent."""
+    return [
+        (repeat, scenario, model, arm)
+        for repeat in range(max(REPEATS.values()))
+        for scenario in SCENARIOS
+        for model in MODELS
+        for arm in ARMS
+        if repeat < REPEATS[arm]
+    ]
+
+
+class ScriptedCall:
+    """A real call session; every line it says is heard in full."""
+
+    def __init__(self, menu: Menu) -> None:
+        self.session = CallSession(
+            "CA-model-runs", menu, FIXED_LINES, Timing(REPLY_DEADLINE_SECONDS)
+        )
+        self.session.start()
+        self.hear(OPENING_LINE)
+
+    def hear(self, text: str) -> None:
+        self._heard(self.session.on_tokens_played(text))
+        self._heard(self.session.on_agent_speaking_off())
+
+    def _heard(self, effects: Sequence[object]) -> None:
+        for effect in effects:
+            if isinstance(effect, Say):
+                self.hear(effect.text)
+
+    def ask(self, caller_text: str) -> RequestModel:
+        effects = self.session.on_prompt(caller_text, last=True)
+        [request] = [e for e in effects if isinstance(e, RequestModel)]
+        return request
+
+    def turn(self, turn: Turn) -> None:
+        request = self.ask(turn.caller_text)
+        self._heard(
+            self.session.on_model_result(
+                request.turn, request.attempt, list(turn.proposals), turn.reply
+            )
+        )
+
+
+def scenario_request(menu: Menu, name: str) -> tuple[RequestModel, tuple[ViewEvent, ...]]:
+    """The request and the view the relay would pass to the model."""
+    earlier, caller_text = SCENARIOS[name]
+    call = ScriptedCall(menu)
+    for turn in earlier:
+        call.turn(turn)
+    request = call.ask(caller_text)
+    return request, tuple(call.session.view)
+
+
+def _proposal(proposal: object) -> dict[str, Any]:
+    if dataclasses.is_dataclass(proposal) and not isinstance(proposal, type):
+        return {"type": type(proposal).__name__, **dataclasses.asdict(proposal)}
+    return {"type": type(proposal).__name__}
+
+
+async def measure(
+    transport: GuardedTransport, client: anthropic.AsyncAnthropic, menu: Menu
+) -> tuple[list[dict[str, Any]], str | None]:
+    """One row per request sent, and why the run stopped early, if it did."""
+    view_menu = menu_view(menu)
+    requests = {name: scenario_request(menu, name) for name in SCENARIOS}
+    adapters = {
+        (model, arm): kind(client, view_menu, model, model)
+        for model in MODELS
+        for arm, kind in ARMS.items()
+    }
+    rows: list[dict[str, Any]] = []
+    skipped: set[tuple[str, str, str]] = set()
+    for repeat, scenario, model, arm in plan():
+        if (scenario, model, arm) in skipped:
+            continue
+        reason = transport.refusal(model)
+        if reason is not None:
+            return rows, reason
+        request, view = requests[scenario]
+        sent = transport.sent
+        started = time.perf_counter()
+        try:
+            answer = await adapters[(model, arm)].answer(request, view)
+            outcome: dict[str, Any] = {
+                "ok": True,
+                "proposals": [_proposal(p) for p in answer.proposals],
+                "reply": answer.reply_text,
+            }
+        except Exception as exc:  # recorded by type only: SDK messages can carry ids
+            outcome = {"ok": False, "error": type(exc).__name__}
+        answer_seconds = time.perf_counter() - started
+        if transport.sent == sent:
+            return rows, f"a request was not sent ({outcome.get('error')})"
+        status = transport.exchanges[-1].status
+        rows.append(
+            {
+                "sequence": len(rows),
+                "repeat": repeat,
+                "scenario": scenario,
+                "model": model,
+                "arm": arm,
+                "answer_seconds": round(answer_seconds, 3),
+                "outcome": outcome,
+            }
+        )
+        if status in AUTH_STATUSES:
+            return rows, f"the API refused the key (HTTP {status})"
+        if status >= 400:
+            skipped.add((scenario, model, arm))
+    return rows, None
+
+
+def summarize(
+    rows: list[dict[str, Any]], transport: GuardedTransport, stopped: str | None
+) -> dict[str, Any]:
+    groups: dict[str, Any] = {}
+    for model in MODELS:
+        for arm in ARMS:
+            mine = [r for r in rows if r["model"] == model and r["arm"] == arm]
+            warm = [r["answer_seconds"] for r in mine if r["repeat"] > 0 and r["outcome"]["ok"]]
+            groups[f"{model} {arm}"] = {
+                "sent": len(mine),
+                "usable": sum(r["outcome"]["ok"] for r in mine),
+                "first_request_seconds": mine[0]["answer_seconds"] if mine else None,
+                "first_of_each_scenario_seconds": {
+                    r["scenario"]: r["answer_seconds"] for r in mine if r["repeat"] == 0
+                },
+                "warm": _stats(warm),
+                "within_deadline": f"{sum(s <= REPLY_DEADLINE_SECONDS for s in warm)}/{len(warm)}",
+            }
+    return {
+        "requests_sent": transport.sent,
+        "estimated_dollars": round(transport.dollars, 4),
+        "stopped_early": stopped,
+        "reply_deadline_seconds": REPLY_DEADLINE_SECONDS,
+        "groups": groups,
+    }
+
+
+def _stats(values: list[float]) -> dict[str, float] | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return {
+        "median": round(statistics.median(ordered), 3),
+        "p90": round(ordered[max(0, -(-9 * len(ordered) // 10) - 1)], 3),
+        "max": round(ordered[-1], 3),
+    }
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    env: Mapping[str, str] = os.environ,
+    inner: httpx2.AsyncBaseTransport | None = None,
+) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 1:
+        print("usage: python -m model_runs OUT_DIR  (OUT_DIR must not exist)", file=sys.stderr)
+        return 2
+    out_dir = Path(args[0])
+    key = env.get("ANTHROPIC_API_KEY", "")
+    refusal = None
+    if not key:
+        refusal = "ANTHROPIC_API_KEY is not set"
+    elif key != key.strip():
+        refusal = "ANTHROPIC_API_KEY has leading or trailing whitespace"
+    elif present := [name for name in SDK_ENVIRONMENT if name in env]:
+        refusal = f"unset {', '.join(present)}: the SDK would change the requests"
+    elif out_dir.exists():
+        refusal = "OUT_DIR already exists"
+    if refusal is not None:
+        print(f"model_runs: not starting: {refusal}", file=sys.stderr)
+        return 2
+
+    menu = load_menu(MENU_PATH)
+    transport = GuardedTransport(inner or httpx2.AsyncHTTPTransport(), MAX_REQUESTS, MAX_DOLLARS)
+    client = create_client(
+        key,
+        CLIENT_TIMEOUT_SECONDS,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=transport),
+    )
+
+    async def run() -> tuple[list[dict[str, Any]], str | None]:
+        try:
+            return await measure(transport, client, menu)
+        finally:
+            await client.close()
+
+    rows, stopped = asyncio.run(run())
+    summary = summarize(rows, transport, stopped)
+    files, banned = build(rows, transport.exchanges)
+    files["summary.json"] = json.dumps(summary, indent=2, sort_keys=True) + "\n"
+    try:
+        check(files, key, banned)
+    except LeakError as exc:
+        print(f"model_runs: nothing written: {exc}", file=sys.stderr)
+        return 1
+    write(out_dir, files)
+    print(files["summary.json"], end="")
+    print(f"model_runs: wrote {', '.join(sorted(files))} to {out_dir}")
+    return 1 if stopped else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
