@@ -54,10 +54,39 @@ class ModelReply:
     text: str
 
 
+class ProposalName(StrEnum):
+    """The names of 6.4's proposals that the call session handles. Each is also
+    the name of that proposal's tool (model_tools.py). `set_sms_consent` joins
+    with slice 9, which owns the SMS and its proposal."""
+
+    SET_VEHICLE_CLASS = "set_vehicle_class"
+    SET_PACKAGE = "set_package"
+    ADD_ADD_ON = "add_add_on"
+    REMOVE_ADD_ON = "remove_add_on"
+    SAY_PRICE = "say_price"
+    CONFIRM = "confirm"
+    DECLINE_OFF_MENU = "decline_off_menu"
+    REQUEST_HANDOFF = "request_handoff"
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedProposal:
+    """A proposal as its outcome records it (6.3): its name and its argument,
+    each only from a closed set. The call session builds it, and `None` means
+    absent: a name that is not one of `ProposalName`, a proposal that takes no
+    argument, or an argument outside its set. An argument is a menu id, a
+    version number of this call's quote, or a hand-off reason from the model's
+    enum, so no free text from the model reaches the view through a proposal."""
+
+    name: ProposalName | None
+    argument: str | int | None
+
+
 @dataclass(frozen=True, slots=True)
 class ProposalOutcome:
     turn: int
     index: int
+    proposal: RecordedProposal
     accepted: bool
     reason: Reason
 

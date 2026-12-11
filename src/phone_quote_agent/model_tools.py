@@ -2,7 +2,8 @@
 
 One table, `TOOLS`, maps each tool to the call session's proposal type. The
 tool definitions sent to the model and the decoder that turns the model's tool
-calls back into proposals both read it, so they cannot drift apart.
+calls back into proposals both read it, so they cannot drift apart. Each tool
+is named by its `ProposalName`, the name its outcome records (6.3).
 
 The definitions are built from the menu view (6.3): ids, labels and
 descriptions, with no price field to leak. Every id argument is an enum of the
@@ -18,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from phone_quote_agent.model_view import ItemView, MenuView
+from phone_quote_agent.model_view import ItemView, MenuView, ProposalName
 from phone_quote_agent.session import (
     MODEL_HANDOFF_REASONS,
     AddAddOn,
@@ -52,7 +53,7 @@ class Tool:
     tool anything to name.
     """
 
-    name: str
+    name: ProposalName
     description: str
     proposal: Callable[..., object]
     argument: str | None = None
@@ -75,21 +76,21 @@ def _has_add_ons(view: MenuView) -> bool:
 # to `UnknownTool`.
 TOOLS: tuple[Tool, ...] = (
     Tool(
-        "set_vehicle_class",
+        ProposalName.SET_VEHICLE_CLASS,
         "Set the caller's vehicle class to the one they described.",
         SetVehicleClass,
         "id",
         lambda view: _ids(view.vehicle_classes),
     ),
     Tool(
-        "set_package",
+        ProposalName.SET_PACKAGE,
         "Set the detailing package the caller chose.",
         SetPackage,
         "id",
         lambda view: _ids(view.packages),
     ),
     Tool(
-        "add_add_on",
+        ProposalName.ADD_ADD_ON,
         "Add an add-on the caller asked for.",
         AddAddOn,
         "id",
@@ -97,7 +98,7 @@ TOOLS: tuple[Tool, ...] = (
         _has_add_ons,
     ),
     Tool(
-        "remove_add_on",
+        ProposalName.REMOVE_ADD_ON,
         "Remove an add-on the caller no longer wants.",
         RemoveAddOn,
         "id",
@@ -105,7 +106,7 @@ TOOLS: tuple[Tool, ...] = (
         _has_add_ons,
     ),
     Tool(
-        "say_price",
+        ProposalName.SAY_PRICE,
         "The caller asked what a package or an add-on costs. The price is told "
         "to the caller for you. Never state, estimate or repeat a price yourself.",
         SayPrice,
@@ -113,7 +114,7 @@ TOOLS: tuple[Tool, ...] = (
         lambda view: _ids(view.packages + view.add_ons),
     ),
     Tool(
-        "confirm",
+        ProposalName.CONFIRM,
         "The caller said yes to the quote that was read back to them. Give the "
         "version number of that read-back.",
         Confirm,
@@ -121,14 +122,14 @@ TOOLS: tuple[Tool, ...] = (
         lambda view: {"type": "integer"},
     ),
     Tool(
-        "decline_off_menu",
+        ProposalName.DECLINE_OFF_MENU,
         "The caller asked for something the menu does not cover. The caller is "
         "told it cannot be quoted here, that their current quote is unchanged, "
         "and that a person can help.",
         DeclineOffMenu,
     ),
     Tool(
-        "request_handoff",
+        ProposalName.REQUEST_HANDOFF,
         "Hand the call to a person. caller_asked: the caller asked for a person "
         "or accepted the offer of one. cannot_understand: you cannot make "
         "progress with the caller.",
