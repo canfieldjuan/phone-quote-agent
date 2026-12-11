@@ -3,6 +3,7 @@ missing, wrong and tampered signature (I8). Section 7: anything but a valid
 signature for the configured address gets 403 and nothing is processed."""
 
 import logging
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -11,10 +12,13 @@ from starlette.testclient import TestClient
 from twilio.request_validator import RequestValidator
 
 from phone_quote_agent.config import load_config
+from phone_quote_agent.menu import load_menu
+from phone_quote_agent.relay import UnavailableModel
 from phone_quote_agent.twiml import connect_twiml
 from phone_quote_agent.web import create_app
 
 TOKEN = "test-auth-token-not-a-real-secret"
+MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 PUBLIC_URL = "https://quote.example.test"
 VOICE_URL = PUBLIC_URL + "/voice"
 # Shaped like Twilio's voice webhook. Numbers are fictional 555-01xx numbers.
@@ -37,7 +41,7 @@ def _client(public_url=PUBLIC_URL) -> TestClient:
             "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4",
         }
     )
-    return TestClient(create_app(config))
+    return TestClient(create_app(config, load_menu(MENU_PATH), UnavailableModel()))
 
 
 def _sign(url, params, token=TOKEN) -> str:
