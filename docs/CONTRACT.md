@@ -1,18 +1,18 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 9 was accepted by the operator at `1b18806`. Revision 10,
-this text, is PROPOSED and not accepted. The model adapter (build sheet
-slice 7) and the public server (slice 8) need these answers:
-- 6.3: a proposal outcome records the proposal itself, so the outcome can be
-  returned to the model as the result of that proposal (6.4). Arguments are
-  recorded only from closed sets.
-- Section 8: a model request that is still out at its reply deadline, or when
-  the call ends, is cancelled.
-- Section 7: a row for a request body over a size cap.
-- Section 8: the server runs as exactly one instance.
-- Section 13: operator decisions D4 and D5.
-- Section 12 items 5, 6 and 8: the evidence for each.
+Status: revision 10 was accepted by the operator at `e7f25e8` (merged as
+`4b8be1a`). Revision 11, this text, is PROPOSED and not accepted. The model
+adapter (build sheet slice 7) needs this answer:
+- 6.3 and 6.4: a proposal outcome with no recorded name is returned to the
+  model as one fixed line, not as a tool error. The model's own name for that
+  proposal is free text the view does not hold, so no tool call can be shown
+  for it.
+- Section 12 item 5: its evidence, (h).
 Nothing else changes.
+Revision 10 recorded the proposal in its outcome (6.3), the model request
+lifetime and exactly one server instance (section 8), a request body cap
+(section 7), operator decisions D4 and D5 (section 13), and the evidence for
+each (section 12 items 5, 6 and 8).
 Revision 9 added section 6.2c (the messages
 on the socket: the `setup` message, which messages reach the call session,
 how speech and the hand-off are sent, and what a failed send does) and its
@@ -545,10 +545,17 @@ The call session records these events, in the order it handles them:
   only as a value from a closed set: a menu id, a version number, `true` or
   `false`, or a hand-off reason from the model's enum. An argument outside
   those sets (an id not in the menu, a value of the wrong type) is recorded as
-  absent. So no free text from the model reaches the view through a proposal,
-  and no recorded argument can hold an amount. The model adapter returns each
-  recorded outcome to the model as the result of that proposal: an accepted
-  one as accepted, a rejected one as a tool error with its reason (6.4);
+  absent. A proposal whose name is not one of 6.4's is recorded with no name
+  and no arguments. So no free text from the model reaches the view through a
+  proposal, and no recorded argument can hold an amount. The model adapter
+  returns each recorded outcome to the model as the result of that proposal:
+  an accepted one as accepted, a rejected one as a tool error with its reason
+  (6.4). An outcome with no recorded name is the one exception, because no
+  tool call can be shown for a proposal whose name is not held: it is returned
+  as no tool call and one fixed line in the model's next input, after the tool
+  results of that input, saying that a call in its last reply named no tool it
+  has and was rejected, with the reason. Every tool call shown to the model
+  has its result;
 - a marker for each fixed line, naming which line, recorded when the line is
   sent to Twilio. The neutral line of the backstop is one of these;
 - `quote_read(version)` when a read-back is sent, and
@@ -640,7 +647,8 @@ from the menu:
 
 The call session validates every proposal again against the menu and the
 state, whatever the schema guaranteed. A proposal that fails validation is
-rejected, the rejection is returned to the model as a tool error, and nothing
+rejected, the rejection is returned to the model as a tool error (or, for a
+proposal with no recorded name, as the fixed line of 6.3), and nothing
 else changes. Proposals from one model response are applied in order; a
 rejected one does not stop later ones.
 
@@ -917,6 +925,10 @@ The contract is met when all of the following exist and pass.
    arguments for each proposal in 6.4. An id outside the menu, a
    money-shaped string in an id field and a value of the wrong type are each
    recorded as absent, asserted on the outcome type and on the view.
+   (h) The model's input rendered from a view that holds an outcome with no
+   recorded name has no tool call for it and exactly one fixed line for it,
+   after that input's tool results and carrying its reason; every tool call
+   in the rendered input has its result.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
