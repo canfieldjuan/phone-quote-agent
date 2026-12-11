@@ -139,6 +139,44 @@ def test_the_socket_answers_with_and_without_the_public_prefix():
             _open(port, signature, "/other/relay")
 
 
+@pytest.mark.parametrize(
+    ("first_path", "second_path"),
+    [("/edge/relay", "/relay"), ("/relay", "/edge/relay")],
+    ids=["prefixed-then-bare", "bare-then-prefixed"],
+)
+def test_a_second_socket_for_a_live_call_is_closed(caplog, first_path, second_path):
+    """6.2c through the app the entry point builds: every path shares one call
+    registry. A second socket naming a live call's callSid is closed with 1008,
+    and the first call goes on to its hand-off."""
+    signature = _sign("wss://quote.example.test/edge/relay")
+    with (
+        caplog.at_level(logging.WARNING),
+        serving(_app("https://quote.example.test/edge")) as port,
+        _open(port, signature, first_path) as first,
+    ):
+        _say_a_sedan(first)
+        # The call is registered and live: it has spoken.
+        assert json.loads(first.recv(timeout=5))["token"] == FIXED_LINES.one_moment
+        with _open(port, signature, second_path) as second:
+            second.send(json.dumps({"type": "setup", "callSid": CALL}))
+            with pytest.raises(ConnectionClosed) as closed:
+                second.recv(timeout=5)
+        assert closed.value.rcvd is not None and closed.value.rcvd.code == 1008
+        # The session sends the hand-off once the line it owes has played.
+        for frame in (
+            {"type": "info", "name": "tokensPlayed", "value": FIXED_LINES.one_moment},
+            {"type": "info", "name": "agentSpeaking", "value": "off"},
+        ):
+            first.send(json.dumps(frame))
+        assert json.loads(first.recv(timeout=5)) == {
+            "type": "end",
+            "handoffData": json.dumps({"reason": "agent_unavailable"}),
+        }
+    refusals = [r.getMessage() for r in caplog.records if r.name == "phone_quote_agent.relay"]
+    assert "socket closed: its callSid already has call state" in refusals
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 def test_after_a_hang_up_the_call_is_removed_cleanly(caplog):
     """The call's own socket closing removes its state (6.2c, section 8): the
     same callSid connects again. Nothing on the server logs an error."""
