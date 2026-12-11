@@ -173,7 +173,7 @@ def test_a_second_socket_for_a_live_call_is_closed(caplog, first_path, second_pa
             "handoffData": json.dumps({"reason": "agent_unavailable"}),
         }
     refusals = [r.getMessage() for r in caplog.records if r.name == "phone_quote_agent.relay"]
-    assert "socket closed: its callSid already has call state" in refusals
+    assert f"callSid {CALL}: socket closed: its callSid already has call state" in refusals
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 

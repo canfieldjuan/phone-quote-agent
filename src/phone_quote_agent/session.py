@@ -223,6 +223,10 @@ class CallSession:
         self._end_sent = False
 
     @property
+    def call_sid(self) -> str:
+        return self._call_sid
+
+    @property
     def version(self) -> int:
         return self._form.version
 
