@@ -235,7 +235,7 @@ def test_a_request_lost_on_the_network_is_counted_and_recorded():
         post(transport, {"model": HAIKU})
     assert transport.sent == len(transport.exchanges) == 1
     assert transport.exchanges[0].status == 0
-    assert transport.dollars == pytest.approx(bound)
+    assert transport.exchanges[0].dollars == transport.dollars == pytest.approx(bound)
 
 
 class Drops(httpx2.AsyncByteStream):
@@ -270,7 +270,7 @@ def test_a_response_lost_while_its_body_is_read_is_counted_and_recorded():
         post(transport, {"model": HAIKU})
     assert transport.sent == len(transport.exchanges) == 1
     assert (transport.exchanges[0].status, transport.exchanges[0].body) == (0, b"")
-    assert transport.dollars == pytest.approx(bound)
+    assert transport.exchanges[0].dollars == transport.dollars == pytest.approx(bound)
 
 
 # --- the recorder --------------------------------------------------------------------
@@ -507,6 +507,12 @@ def test_a_body_lost_mid_run_is_recorded_and_the_run_goes_on(tmp_path, capsys):
     lost = rows[2]
     assert (lost["status"], lost["outcome"]) == (0, {"ok": False, "error": "APIConnectionError"})
     assert lost["response"] == {"unparsed_bytes": 0}
+    # The lost request's row carries its worst-case charge, so the rows add up
+    # to the run's estimate.
+    assert lost["dollars"] == round(GuardedTransport(Inner(), 1, 1.0)._bound(SONNET), 6)
+    summary = json.loads((out / "summary.json").read_text())
+    total = sum(row["dollars"] for row in rows)
+    assert total == pytest.approx(summary["estimated_dollars"], abs=1e-4)
     assert all(row["status"] == 200 for row in rows if row is not lost)
 
 

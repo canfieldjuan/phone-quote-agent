@@ -104,10 +104,18 @@ class GuardedTransport(httpx2.AsyncBaseTransport):
             # counted and recorded, as status 0 with no body, so every request
             # sent has one exchange. Its spend is the worst case, as nothing
             # says otherwise.
-            self.exchanges.append(
-                Exchange(model, content, 0, "", b"", 0.0, time.perf_counter() - started)
+            lost = Exchange(
+                model=model,
+                request_body=content,
+                status=0,
+                request_id="",
+                body=b"",
+                headers_seconds=0.0,
+                whole_seconds=time.perf_counter() - started,
+                dollars=self._bound(model),
             )
-            self.dollars += self._bound(model)
+            self.exchanges.append(lost)
+            self.dollars += lost.dollars
             raise
         whole_seconds = time.perf_counter() - started
         counts, complete = usage(body)
