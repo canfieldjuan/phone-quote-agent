@@ -1,7 +1,18 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 8 was accepted by the operator at `8dccb60`. Revision 9,
-this text, is PROPOSED and not accepted. It adds section 6.2c (the messages
+Status: revision 9 was accepted by the operator at `1b18806`. Revision 10,
+this text, is PROPOSED and not accepted. The model adapter (build sheet
+slice 7) and the public server (slice 8) need these answers:
+- 6.3: a proposal outcome records the proposal itself, so the outcome can be
+  returned to the model as the result of that proposal (6.4). Arguments are
+  recorded only from closed sets.
+- Section 8: a model request that is still out at its reply deadline, or when
+  the call ends, is cancelled.
+- Section 7: a row for a request body over a size cap.
+- Section 13: operator decision D4.
+- Section 12 items 5, 6 and 8: the evidence for each.
+Nothing else changes.
+Revision 9 added section 6.2c (the messages
 on the socket: the `setup` message, which messages reach the call session,
 how speech and the hand-off are sent, and what a failed send does) and its
 evidence, section 12 item 14. The Twilio edge (build sheet slice 6) needs
@@ -526,9 +537,17 @@ The call session records these events, in the order it handles them:
   words of a turn that was later abandoned stay recorded (section 7);
 - model reply: the reply text that was sent to Twilio, after the backstop
   below. Text the backstop held back is not recorded;
-- proposal outcome: the turn, the proposal's place in the response, whether
-  it was accepted, and a reason taken from a fixed list written in the code.
-  A reason is never built from menu data or from prices;
+- proposal outcome: the turn, the proposal's place in the response, the
+  proposal itself, whether it was accepted, and a reason taken from a fixed
+  list written in the code. A reason is never built from menu data or from
+  prices. The proposal is its name from 6.4 and its arguments, each recorded
+  only as a value from a closed set: a menu id, a version number, `true` or
+  `false`, or a hand-off reason from the model's enum. An argument outside
+  those sets (an id not in the menu, a value of the wrong type) is recorded as
+  absent. So no free text from the model reaches the view through a proposal,
+  and no recorded argument can hold an amount. The model adapter returns each
+  recorded outcome to the model as the result of that proposal: an accepted
+  one as accepted, a rejected one as a tool error with its reason (6.4);
 - a marker for each fixed line, naming which line, recorded when the line is
   sent to Twilio. The neutral line of the backstop is one of these;
 - `quote_read(version)` when a read-back is sent, and
@@ -704,6 +723,7 @@ I give are samples for a demo. What kind of vehicle do you have?"
 | Case | Required behavior |
 |---|---|
 | HTTP webhook with a missing or invalid `X-Twilio-Signature` | `403`, nothing processed |
+| HTTP request body larger than 64 KiB | `413`, refused before its signature is checked, nothing processed. A body with a declared length over the cap is refused without being read; a body with no declared length is read up to the cap and refused there. The signature covers the form fields, so the body must be read before it can be checked; without a cap, any sender, signed or not, could make the server hold a body of any size. Twilio's voice webhook bodies are a few kilobytes |
 | WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused. The signature is checked against the `wss://` form of the configured public address of the socket, with no trailing slash and no parameters. That form validated in all five traced handshakes; the `https://` form and both trailing-slash forms did not (run 1, 2 and 55; run 2, 2; run 3, 2 and 74) |
 | Twilio auth token not configured | Process refuses to start |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
@@ -752,6 +772,12 @@ I give are samples for a demo. What kind of vehicle do you have?"
   already ended. No deferred event acts on state it was not scheduled
   against. The one timer with no stamp is the 10-minute call cap: it is set
   once when the call connects and nothing cancels it but the end of the call.
+- **Model request lifetime.** A model request that is still out at its reply
+  deadline is cancelled at that moment, and every request still out is
+  cancelled when the call ends. By then its result would be discarded anyway
+  (the stamps above), so cancelling changes nothing the caller hears. It keeps
+  a request from holding a connection to the model provider after the call has
+  stopped waiting on it. No request outlives its reply deadline.
 - SMS sending is keyed by `(call_sid, version)` and checked-and-recorded by
   the call's single consumer before the send, so two events cannot both send.
 - **Admission.** The concurrent-call cap is decided at the voice webhook. The
@@ -883,6 +909,10 @@ The contract is met when all of the following exist and pass.
    "It is 1.50 dollars. Okay." holds back the first sentence whole and speaks
    "Okay.". (f) Speech from one response is sent in the order reply text,
    then lines from proposals in proposal order, then a read-back that is due.
+   (g) A proposal outcome in the view carries the proposal's name and its
+   arguments for each proposal in 6.4. An id outside the menu, a
+   money-shaped string in an id field and a value of the wrong type are each
+   recorded as absent, asserted on the outcome type and on the view.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
@@ -904,7 +934,10 @@ The contract is met when all of the following exist and pass.
    webhooks at cap minus one admit exactly one call; an `interrupt` or a
    partial `prompt` with no final `prompt` after it (the utterance is closed
    after one silence interval, then the read-back if it is due or else the
-   first re-prompt is spoken, and nothing waits for the call cap).
+   first re-prompt is spoken, and nothing waits for the call cap). A model
+   request that has not answered by its reply deadline is cancelled at the
+   deadline, and every request still out is cancelled when the call ends;
+   the cancelled request's result never reaches the call.
 7. **SMS**: body equals the template applied to the snapshot (I4); consent
    then confirm, and confirm then consent, each send exactly once; declined
    consent sends nothing; consent granted while a newer unconfirmed version is
@@ -914,7 +947,10 @@ The contract is met when all of the following exist and pass.
    HTTP route and on the WebSocket handshake (I8); missing auth token refuses
    to start. The WebSocket check uses the form in section 7, which is the one
    that validated in the five traced handshakes; the test includes the three
-   forms that did not validate there, each refused.
+   forms that did not validate there, each refused. Request body size: a body
+   over the cap with a valid signature for its form is refused with `413`; a
+   body at the cap with a valid signature passes; a body with no declared
+   length is not read past the cap.
 9. **Every row of section 7** has at least one test that fails when the
    behavior is removed.
 10. **Mutation check**: for each invariant I1 to I10, removing the enforcing
@@ -983,6 +1019,8 @@ The contract is met when all of the following exist and pass.
   true, so 6.7 is not amended.
 - D4. Owner number for hand-off during the judging window, and whether the
   owner is sent the caller's number so a callback can be promised (6.6).
+  **Decided 2026-12-11:** the operator's own number, set in configuration; no
+  caller number is sent, so 6.6 and 11 are unchanged.
 - D5. Hosting provider for the server.
 - D6. The opening line: whether the agent says it is automated and that prices
   are samples (6.7). **Decided 2026-12-10:** it says both.
