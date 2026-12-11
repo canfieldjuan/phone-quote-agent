@@ -205,6 +205,12 @@ class SocketReader:
             return Malformed(MalformedReason.SETUP_NOT_FIRST, "setup")
         return parsed
 
+    def read_binary(self) -> Malformed | Refused:
+        """A binary frame: the socket carries JSON text messages (6.2c), so a
+        binary frame is not a JSON object, first or later."""
+        malformed = Malformed(MalformedReason.NOT_JSON_OBJECT, None)
+        return malformed if self._started else Refused(malformed)
+
 
 def _type_of(message: Inbound) -> str:
     match message:
