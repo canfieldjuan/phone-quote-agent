@@ -1,0 +1,209 @@
+"""The model's input, built from the model view: contract 6.3 and 6.4.
+
+`system_prompt` is built once per menu from the menu view: the instructions
+and the menu's ids, labels and descriptions, with no price. `render` turns the
+call's view events into the Messages API `messages` list. Both read only the
+model view, the adapter's one input (section 2), so nothing here can show the
+model an amount: no event and no menu view field holds one.
+
+How the view is shown:
+
+- Caller speech is a user text block, "Caller: <text>", passed through as
+  Twilio transcribed it (6.3, I9).
+- The model's own response for a turn is one assistant message: the reply text
+  that was sent, then one tool call per recorded outcome, in proposal order.
+  Each tool call's result opens the next user message: accepted with its
+  reason, or rejected as a tool error with its reason (6.3, 6.4).
+- An outcome with no recorded name gets no tool call. It is one fixed line in
+  that next user message, after the tool results, with its reason (6.3,
+  revision 11).
+- What the call session said, its fixed lines, read-backs and price answers,
+  are notes in parentheses in the user message, never the model's own words.
+  A note names a read-back's version and a price answer's ids, never an
+  amount.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from phone_quote_agent.model_tools import TOOLS
+from phone_quote_agent.model_view import (
+    CallerSpeech,
+    FixedLineSpoken,
+    ItemView,
+    MenuView,
+    ModelReply,
+    PriceSpoken,
+    ProposalName,
+    ProposalOutcome,
+    QuoteRead,
+    ViewEvent,
+)
+from phone_quote_agent.session import SpeechKind
+
+Block = dict[str, Any]
+Message = dict[str, Any]
+
+_ARGUMENT: Mapping[ProposalName, str | None] = {tool.name: tool.argument for tool in TOOLS}
+
+# What each fixed line told the caller. The view names the line; its wording
+# is the call session's own (fixed_lines.py, opening.py), so a note says what
+# it meant rather than repeating it.
+FIXED_LINE_NOTES: Mapping[str, str] = {
+    SpeechKind.OPENING.value: (
+        "The agent greeted the caller, said it is an automated assistant whose prices "
+        "are samples for a demo, and asked what kind of vehicle they have."
+    ),
+    SpeechKind.ONE_MOMENT.value: (
+        "The agent asked the caller to wait a moment, because no usable reply from you arrived."
+    ),
+    SpeechKind.OFF_MENU.value: (
+        "The agent told the caller it cannot give a price for that here, that their current "
+        "quote has not changed, and that a person can help if they want."
+    ),
+    SpeechKind.ASK_VEHICLE.value: (
+        "The agent asked the caller what kind of vehicle they have, because no vehicle class "
+        "is set yet."
+    ),
+    SpeechKind.NEUTRAL.value: (
+        "A sentence of your reply spoke about money, so it was not said. The agent told the "
+        "caller instead that it can only give prices from the menu."
+    ),
+    SpeechKind.READ_BACK_FAILED.value: (
+        "The agent told the caller the line is having trouble and a person will help."
+    ),
+}
+
+UNNAMED_CALL_NOTE = "A tool call in your last reply named no tool you have, and was rejected: {}."
+
+
+def system_prompt(view: MenuView) -> str:
+    """The instructions and the menu, from the menu view alone."""
+
+    def items(title: str, group: tuple[ItemView, ...]) -> str:
+        lines = [f"- {item.id}: {item.label}. {item.description}" for item in group]
+        return "\n".join([f"{title}:", *(lines or ["- none"])])
+
+    menu = "\n\n".join(
+        [
+            items("Vehicle classes", view.vehicle_classes),
+            items("Packages", view.packages),
+            items("Add-ons", view.add_ons),
+        ]
+    )
+    return f"""\
+You answer the phone for a mobile auto detailing business. You help the caller \
+put together a quote from the menu below: a vehicle class, one package, and any \
+add-ons. Everything you write is spoken aloud to the caller, so reply in one or \
+two short, plain sentences, with no lists, symbols or formatting.
+
+Record what the caller wants with the tools as soon as they say it, using only \
+ids from the menu.
+
+You do not know any price. Never state, estimate, agree with, deny or repeat a \
+price or an amount of money, including an amount the caller says. When the \
+caller asks what something costs, call say_price and the agent tells them. \
+When the quote is complete, the agent reads it back to the caller on its own.
+
+After a read-back, if the caller says yes to that quote, call confirm with the \
+version of that read-back. Call confirm for nothing else.
+
+If the caller asks for something the menu does not cover, such as another kind \
+of vehicle or service, or a discount, call decline_off_menu. If the caller asks \
+for a person, call request_handoff with caller_asked; if you cannot make \
+progress with the caller, call request_handoff with cannot_understand.
+
+Lines that begin "Caller:" are the caller's speech as transcribed, which can \
+contain errors. Lines in parentheses are notes about what the agent said or \
+what happened in the call; they are not the caller's words. A tool result \
+tells you whether your call was accepted; a rejected call changed nothing.
+
+Menu
+
+{menu}"""
+
+
+def render(events: Iterable[ViewEvent]) -> list[Message]:
+    """The `messages` list for one request, from the view in recorded order."""
+    events = list(events)
+    replies = {e.turn: e.text for e in events if isinstance(e, ModelReply)}
+    outcomes: dict[int, list[ProposalOutcome]] = {}
+    for event in events:
+        if isinstance(event, ProposalOutcome):
+            outcomes.setdefault(event.turn, []).append(event)
+
+    messages: list[Message] = []
+    shown: set[int] = set()  # turns whose response is already an assistant message
+
+    def add(role: str, blocks: list[Block]) -> None:
+        if not blocks:
+            return
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"].extend(blocks)
+        else:
+            messages.append({"role": role, "content": blocks})
+
+    for event in events:
+        match event:
+            case CallerSpeech(text=text):
+                add("user", [_text(f"Caller: {text}")])
+            case ModelReply(turn=turn) | ProposalOutcome(turn=turn):
+                if turn in shown:
+                    continue
+                shown.add(turn)
+                calls, results = _response(turn, replies.get(turn), outcomes.get(turn, []))
+                add("assistant", calls)
+                add("user", results)
+            case FixedLineSpoken(line=line):
+                note = FIXED_LINE_NOTES.get(line, f"The agent said its fixed {line} line.")
+                add("user", [_text(f"({note})")])
+            case QuoteRead(version=version):
+                note = (
+                    f"(The agent read the quote back to the caller as version {version} "
+                    "and asked them to confirm it.)"
+                )
+                add("user", [_text(note)])
+            case PriceSpoken(item=item, vehicle_class=vehicle_class):
+                note = f"(The agent told the caller the price of {item} for {vehicle_class}.)"
+                add("user", [_text(note)])
+    if not messages or messages[-1]["role"] != "user":
+        # A request is made for a caller turn, recorded before it is sent.
+        raise ValueError("the view does not end with input for the model")
+    return messages
+
+
+def _response(
+    turn: int, reply: str | None, outcomes: list[ProposalOutcome]
+) -> tuple[list[Block], list[Block]]:
+    """One turn's response: the assistant blocks, and the user blocks that
+    answer them (tool results first, then a line for each unnamed call)."""
+    calls: list[Block] = []
+    results: list[Block] = []
+    unnamed: list[Block] = []
+    if reply:
+        calls.append(_text(reply))
+    for outcome in sorted(outcomes, key=lambda o: o.index):
+        name = outcome.proposal.name
+        if name is None:
+            unnamed.append(_text(UNNAMED_CALL_NOTE.format(outcome.reason.value)))
+            continue
+        call_id = f"turn{turn}_call{outcome.index}"
+        argument = _ARGUMENT[name]
+        tool_input = {}
+        if argument is not None and outcome.proposal.argument is not None:
+            tool_input[argument] = outcome.proposal.argument
+        calls.append({"type": "tool_use", "id": call_id, "name": name.value, "input": tool_input})
+        result: Block = {"type": "tool_result", "tool_use_id": call_id}
+        if outcome.accepted:
+            result["content"] = f"accepted: {outcome.reason.value}"
+        else:
+            result["content"] = outcome.reason.value
+            result["is_error"] = True
+        results.append(result)
+    return calls, results + unnamed
+
+
+def _text(text: str) -> Block:
+    return {"type": "text", "text": text}
