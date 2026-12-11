@@ -161,5 +161,22 @@ def test_a_listen_host_is_used_when_set():
     assert load_config(_env(PHONE_QUOTE_LISTEN_HOST="0.0.0.0")).listen_host == "0.0.0.0"
 
 
+@pytest.mark.parametrize(
+    ("public_url", "paths"),
+    [
+        ("https://example.test", ["/voice"]),
+        ("https://example.test:8443", ["/voice"]),
+        ("https://example.test/edge", ["/edge/voice", "/voice"]),
+        ("https://example.test/v1/edge~x;y%2F", ["/v1/edge~x;y//voice", "/voice"]),
+        ("https://example.test/a%20b", ["/a b/voice", "/voice"]),
+        ("https://example.test/a%41b", ["/aAb/voice", "/voice"]),
+    ],
+)
+def test_route_paths_are_decoded_and_signed_addresses_are_not(public_url, paths):
+    config = load_config(_env(PHONE_QUOTE_PUBLIC_URL=public_url))
+    assert config.route_paths("/voice") == paths
+    assert config.voice_url == public_url + "/voice"
+
+
 def test_the_token_is_not_in_the_config_repr():
     assert TOKEN not in repr(load_config(GOOD))

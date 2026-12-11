@@ -151,6 +151,24 @@ def test_behind_a_path_prefix_both_paths_check_the_configured_address():
         assert _refused(_post(client, FORM, _sign(VOICE_URL, FORM), path=path))
 
 
+@pytest.mark.parametrize(
+    "prefix",
+    ["/v1/edge~x;y%2F", "/a%20b", "/a%41b", "/a%25b", "/a!b", "/a(b)*c", "/a:b@c", "/plain"],
+)
+def test_an_escaped_prefix_answers_at_the_path_twilio_requests(prefix):
+    """Review R2 at 74264e4: the server matches the decoded request path, so the
+    route is registered decoded, and the signature is still checked against the
+    encoded address Twilio signs. Both paths, and a wrong signature refused."""
+    public_url = "https://quote.example.test" + prefix
+    client = _client(public_url)
+    good = _sign(public_url + "/voice", FORM)
+    for path in (prefix + "/voice", "/voice"):
+        response = _post(client, FORM, good, path=path)
+        assert response.status_code == 200, (prefix, path)
+        assert response.text == connect_twiml("wss://quote.example.test" + prefix + "/relay")
+        assert _refused(_post(client, FORM, _sign(VOICE_URL, FORM), path=path))
+
+
 def test_a_refusal_is_logged_without_the_request(caplog):
     signature = _sign(VOICE_URL, FORM, token="some-other-token")
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.web"):

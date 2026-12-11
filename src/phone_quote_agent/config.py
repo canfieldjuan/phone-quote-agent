@@ -11,7 +11,7 @@ import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 VOICE_PATH = "/voice"
 RELAY_PATH = "/relay"
@@ -50,6 +50,15 @@ class Config:
         handshake signature against this same form: `wss://`, no trailing slash,
         no parameters."""
         return "wss://" + self.public_url.removeprefix("https://") + RELAY_PATH
+
+    def route_paths(self, suffix: str) -> list[str]:
+        """The server paths a route answers at. A proxy that publishes the server
+        under the public address's path prefix may or may not strip the prefix,
+        so the route answers both with and without it. The server sees the
+        request path percent-decoded, so the prefix is decoded here; the signed
+        addresses above keep the encoded spelling Twilio requests."""
+        prefix = unquote(urlsplit(self.public_url).path)
+        return sorted({suffix, prefix + suffix})
 
 
 def load_config(env: Mapping[str, str]) -> Config:

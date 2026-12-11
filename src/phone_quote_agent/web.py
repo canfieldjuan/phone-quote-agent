@@ -7,7 +7,7 @@ Contract section 7: a request with a missing or invalid `X-Twilio-Signature` get
 from __future__ import annotations
 
 import logging
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 from starlette.applications import Starlette
 from starlette.datastructures import FormData, UploadFile
@@ -55,9 +55,6 @@ def create_app(config: Config) -> Starlette:
             return PlainTextResponse("forbidden", status_code=403)
         return Response(twiml, media_type="text/xml")
 
-    # A proxy that publishes the server under a path prefix may or may not strip
-    # the prefix before forwarding, so the route answers at both places. The
-    # signature is checked against the configured address either way.
-    prefix = urlsplit(config.public_url).path
-    paths = sorted({VOICE_PATH, prefix + VOICE_PATH})
+    # The signature is checked against the configured address at every path.
+    paths = config.route_paths(VOICE_PATH)
     return Starlette(routes=[Route(path, voice, methods=["POST"]) for path in paths])
