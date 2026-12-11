@@ -15,6 +15,7 @@ import uvicorn
 
 from phone_quote_agent.config import ConfigError, load_config
 from phone_quote_agent.menu import MenuError, load_menu
+from phone_quote_agent.relay import UnavailableModel
 from phone_quote_agent.web import create_app
 
 EXIT_BAD_CONFIG = 2
@@ -23,11 +24,13 @@ EXIT_BAD_CONFIG = 2
 def main(env: Mapping[str, str] = os.environ) -> int:
     try:
         config = load_config(env)
-        load_menu(config.menu_path)
+        menu = load_menu(config.menu_path)
     except (ConfigError, MenuError) as exc:
         print(f"phone-quote-agent: not starting: {exc}", file=sys.stderr)
         return EXIT_BAD_CONFIG
-    uvicorn.run(create_app(config), host=config.listen_host, port=config.listen_port)
+    # Slice 7 replaces UnavailableModel with the model adapter.
+    app = create_app(config, menu, UnavailableModel())
+    uvicorn.run(app, host=config.listen_host, port=config.listen_port)
     return 0
 
 

@@ -242,6 +242,7 @@ BAD_SECONDS = [
     "٤",
     "4s",
     "x",
+    "9" * 400,  # plain digits that float() turns into inf
 ]
 
 
@@ -255,7 +256,15 @@ def test_a_reply_deadline_that_is_missing_or_not_positive_seconds_refuses_to_sta
         f"{name} is not set",
         f"{name} must be a number of seconds, such as 4 or 0.5",
         f"{name} must be more than 0",
+        f"{name} is too large",
     }
+
+
+def test_large_but_finite_seconds_are_used():
+    # Only a value that overflows is refused; no upper bound is set.
+    big = "9" * 300
+    timing = load_config(_env(PHONE_QUOTE_REPLY_DEADLINE_SECONDS=big)).timing
+    assert timing.reply_deadline_seconds == float(big)
 
 
 @pytest.mark.parametrize("raw", BAD_SECONDS)

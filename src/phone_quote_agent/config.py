@@ -9,6 +9,7 @@ no error message repeats a configured value.
 from __future__ import annotations
 
 import ipaddress
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -187,6 +188,9 @@ def _seconds(
     if not _SECONDS.fullmatch(raw):
         raise ConfigError(f"{name} must be a number of seconds, such as 4 or 0.5")
     value = float(raw)
+    if not math.isfinite(value):
+        # Enough digits overflow to inf: a deadline or watchdog that never fires.
+        raise ConfigError(f"{name} is too large")
     if value == 0 and not zero_allowed:
         # A zero reply deadline fails every model request, and a zero watchdog
         # base ends every stretch at once, so no read-back is ever promoted.
