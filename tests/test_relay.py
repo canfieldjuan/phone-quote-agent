@@ -493,3 +493,108 @@ def test_without_a_model_the_call_hands_off_as_agent_unavailable(menu, caplog):
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
     assert about_the_call(caplog) == ["model request failed: ModelUnavailableError"] * 2
+
+
+# --- Section 8, model request lifetime ----------------------------------------------
+
+
+def test_a_request_still_out_at_its_reply_deadline_is_cancelled_then(menu, caplog):
+    """Evidence 6: cancelled at the deadline, not before; the deadline is the one
+    failure of that request, so the caller hears "one moment" once and the
+    retry goes out once."""
+
+    async def script():
+        model = ScriptedModel()
+        relay, socket = Relay(menu, TIMING, model), FakeSocket()
+        task = await connect(relay, socket)
+        await ask(socket)
+        await asyncio.sleep(TIMING.reply_deadline_seconds / 2)
+        assert not model.pending[0].done()  # still out before its deadline
+        await asyncio.sleep(TIMING.reply_deadline_seconds)
+        assert model.pending[0].cancelled()
+        assert socket.texts() == [FIXED_LINES.one_moment]
+        assert [r.attempt for r, _ in model.requests] == [1, 2]
+        socket.hang_up()
+        await task
+
+    with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
+        run(script())
+    assert about_the_call(caplog) == ["model request cancelled at its reply deadline"]
+
+
+def test_both_attempts_past_their_deadlines_are_cancelled_and_the_call_hands_off(menu, caplog):
+    async def script():
+        model = ScriptedModel()
+        relay, socket = Relay(menu, TIMING, model), FakeSocket()
+        task = await connect(relay, socket)
+        await ask(socket)
+        await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)
+        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF)
+        await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)
+        assert [f.cancelled() for f in model.pending] == [True, True]
+        assert socket.sent[-1] == {
+            "type": "end",
+            "handoffData": json.dumps({"reason": "agent_unavailable"}),
+        }
+        assert len(model.requests) == 2
+        socket.hang_up()
+        await task
+
+    with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
+        run(script())
+    assert about_the_call(caplog) == ["model request cancelled at its reply deadline"] * 2
+
+
+class ModelThatAnswersAfterItsDeadline:
+    """An adapter that swallows the cancellation and answers anyway."""
+
+    def __init__(self):
+        self.cancelled = 0
+
+    async def answer(self, request, view):
+        if request.attempt == 2:
+            return ModelAnswer([], "Sorry about that.")
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            self.cancelled += 1
+        return SEDAN_FULL
+
+
+def test_a_result_returned_after_the_deadline_never_reaches_the_call(menu, caplog):
+    async def script():
+        model = ModelThatAnswersAfterItsDeadline()
+        relay, socket = Relay(menu, TIMING, model), FakeSocket()
+        task = await connect(relay, socket)
+        await ask(socket)
+        await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)
+        assert model.cancelled == 1
+        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF)
+        await settle()
+        # The late answer was not applied: the caller hears "one moment" and the
+        # retry's reply, never a read-back of a sedan full detail.
+        assert socket.texts() == [FIXED_LINES.one_moment, "Sorry about that."]
+        socket.hang_up()
+        await task
+
+    with caplog.at_level(logging.INFO, logger="phone_quote_agent.relay"):
+        run(script())
+    assert about_the_call(caplog) == ["model request cancelled at its reply deadline"]
+
+
+def test_a_request_answered_before_its_deadline_is_applied_and_not_cancelled(menu, caplog):
+    async def script():
+        model = ScriptedModel()
+        relay, socket = Relay(menu, TIMING, model), FakeSocket()
+        task = await connect(relay, socket)
+        await ask(socket)
+        model.pending[0].set_result(ModelAnswer([SetVehicleClass("sedan")], "A sedan."))
+        await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)  # past the deadline
+        assert socket.texts() == ["A sedan."]
+        assert len(model.requests) == 1
+        socket.hang_up()
+        await task
+
+    with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
+        run(script())
+    assert about_the_call(caplog) == []

@@ -121,6 +121,7 @@ class _Call:
     ) -> None:
         self._socket = socket
         self._model = model
+        self._reply_deadline = timing.reply_deadline_seconds
         self.log = CallLog(log, call_sid)  # every line about this call (section 11)
         self._send_failed = False
         self._outbox: asyncio.Queue[str] = asyncio.Queue()
@@ -175,12 +176,23 @@ class _Call:
         task.add_done_callback(self._requests.discard)
 
     async def _answer(self, request: RequestModel, view: tuple[ViewEvent, ...]) -> None:
+        """One model request. It is cancelled at its reply deadline (section 8,
+        model request lifetime): the session's own deadline event, set for the
+        same moment, reports that failure, so a request fails once."""
         turn, attempt = request.turn, request.attempt
+        lifetime = asyncio.timeout(self._reply_deadline)
         try:
-            answer = await self._model.answer(request, view)
+            async with lifetime:
+                answer = await self._model.answer(request, view)
         except Exception as exc:
-            self.log.warning("model request failed: %s", type(exc).__name__)
-            self.post(lambda s: s.on_model_failure(turn, attempt))
+            if not lifetime.expired():
+                self.log.warning("model request failed: %s", type(exc).__name__)
+                self.post(lambda s: s.on_model_failure(turn, attempt))
+                return
+        if lifetime.expired():
+            # Also when the adapter swallowed the cancellation and answered after
+            # it: the result of a request past its deadline never reaches the call.
+            self.log.warning("model request cancelled at its reply deadline")
             return
         self.post(lambda s: s.on_model_result(turn, attempt, answer.proposals, answer.reply_text))
 

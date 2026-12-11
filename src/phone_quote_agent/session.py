@@ -18,9 +18,11 @@ from phone_quote_agent.model_view import (
     FixedLineSpoken,
     ModelReply,
     PriceSpoken,
+    ProposalName,
     ProposalOutcome,
     QuoteRead,
     Reason,
+    RecordedProposal,
     ViewEvent,
 )
 from phone_quote_agent.opening import OPENING_LINE
@@ -40,6 +42,12 @@ from phone_quote_agent.spoken_lines import price_text, read_back_text
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
 MODEL_HANDOFF_REASONS = frozenset({"caller_asked", "cannot_understand"})
+
+
+def _model_handoff_reason(value: object) -> str | None:
+    if type(value) is str and value in MODEL_HANDOFF_REASONS:
+        return value
+    return None
 
 
 class State(Enum):
@@ -189,6 +197,7 @@ class CallSession:
     def __init__(self, call_sid: str, menu: Menu, lines: Lines, timing: Timing) -> None:
         self._call_sid = call_sid
         self._menu = menu
+        self._menu_ids = menu.vehicle_class_ids() | menu.package_ids() | menu.add_on_ids()
         self._lines = lines
         self._timing = timing
         self._form = QuoteForm(menu)
@@ -326,9 +335,12 @@ class CallSession:
         self._awaiting_model = False
         lines: list[Queued] = []
         for index, proposal in enumerate(proposals):
+            # Recorded against the state this proposal is applied to, after the
+            # ones before it in the response.
+            recorded = self._recorded(proposal)
             accepted, reason = self._apply(proposal, lines)
             self._effects.append(ProposalResult(turn, index, accepted, reason))
-            self.view.append(ProposalOutcome(turn, index, accepted, reason))
+            self.view.append(ProposalOutcome(turn, index, recorded, accepted, reason))
         if self.state is not State.HANDOFF:
             # Order of speech from one response (6.3): reply text, the neutral
             # line if the backstop held anything back, then the proposals' lines.
@@ -414,6 +426,40 @@ class CallSession:
                 return True, Reason.HANDOFF_STARTED
             case _:
                 return False, Reason.UNKNOWN_PROPOSAL
+
+    def _recorded(self, proposal: object) -> RecordedProposal:
+        """The proposal as its outcome records it (6.3). An argument outside its
+        closed set is recorded as absent, whatever the proposal's fate."""
+        match proposal:
+            case SetVehicleClass(id=item_id):
+                return RecordedProposal(ProposalName.SET_VEHICLE_CLASS, self._menu_id(item_id))
+            case SetPackage(id=item_id):
+                return RecordedProposal(ProposalName.SET_PACKAGE, self._menu_id(item_id))
+            case AddAddOn(id=item_id):
+                return RecordedProposal(ProposalName.ADD_ADD_ON, self._menu_id(item_id))
+            case RemoveAddOn(id=item_id):
+                return RecordedProposal(ProposalName.REMOVE_ADD_ON, self._menu_id(item_id))
+            case SayPrice(item=item):
+                return RecordedProposal(ProposalName.SAY_PRICE, self._menu_id(item))
+            case Confirm(version=version):
+                return RecordedProposal(ProposalName.CONFIRM, self._version_number(version))
+            case DeclineOffMenu():
+                return RecordedProposal(ProposalName.DECLINE_OFF_MENU, None)
+            case RequestHandoff(reason=reason):
+                return RecordedProposal(ProposalName.REQUEST_HANDOFF, _model_handoff_reason(reason))
+            case _:
+                return RecordedProposal(None, None)
+
+    def _menu_id(self, value: object) -> str | None:
+        if type(value) is str and value in self._menu_ids:
+            return value
+        return None
+
+    def _version_number(self, value: object) -> int | None:
+        """A version number this call's quote has had: 0 up to the current one."""
+        if type(value) is int and 0 <= value <= self._form.version:
+            return value
+        return None
 
     def _say_price(self, item: object, lines: list[Queued]) -> tuple[bool, Reason]:
         """Queue the answer to a price question. Changes nothing else (6.3)."""
