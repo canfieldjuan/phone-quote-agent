@@ -163,9 +163,16 @@ def test_after_a_hang_up_the_call_is_removed_cleanly(caplog):
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-def test_a_binary_first_frame_closes_the_socket():
+@pytest.mark.parametrize(
+    "frame",
+    [b"\x00\x01", json.dumps({"type": "setup", "callSid": CALL}).encode()],
+    ids=["bytes", "setup-as-bytes"],
+)
+def test_a_binary_first_frame_closes_the_socket(frame):
+    """6.2c: the socket carries JSON text messages. A binary frame is never
+    decoded as one, even when its bytes spell a valid setup."""
     with serving(_app()) as port, _open(port, _sign("wss://quote.example.test/relay")) as socket:
-        socket.send(b"\x00\x01")
+        socket.send(frame)
         with pytest.raises(ConnectionClosed) as closed:
             socket.recv(timeout=5)
     assert closed.value.rcvd is not None and closed.value.rcvd.code == 1008
@@ -195,10 +202,12 @@ def test_a_call_uses_the_menu_loaded_at_startup(tmp_path, monkeypatch, change):
     captured, and the model port answers with a fixed quote."""
     menu_file = tmp_path / "menu.json"
     shutil.copy(REPO_MENU, menu_file)
-    started = {}
+    started, loads = {}, []
     monkeypatch.setattr(entry.uvicorn, "run", lambda app, **_: started.update(app=app))
     monkeypatch.setattr(entry, "UnavailableModel", QuotingModel)
+    monkeypatch.setattr(entry, "load_menu", lambda path: loads.append(path) or load_menu(path))
     assert entry.main(_env(menu_path=menu_file)) == 0
+    assert loads == [menu_file]  # read once, and that Menu is the app's
     change(menu_file)  # after startup, before any call
     with (
         serving(started["app"]) as port,
