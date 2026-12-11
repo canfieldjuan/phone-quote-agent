@@ -724,7 +724,7 @@ I give are samples for a demo. What kind of vehicle do you have?"
 | Case | Required behavior |
 |---|---|
 | HTTP webhook with a missing or invalid `X-Twilio-Signature` | `403`, nothing processed |
-| HTTP request body larger than 64 KiB | `413`, refused before its signature is checked, nothing processed. A body with a declared length over the cap is refused without being read; a body with no declared length is read up to the cap and refused there. The signature covers the form fields, so the body must be read before it can be checked; without a cap, any sender, signed or not, could make the server hold a body of any size. Twilio's voice webhook bodies are a few kilobytes |
+| HTTP request body larger than 64 KiB | `413`, refused before its signature is checked, nothing processed. A body of exactly 64 KiB passes, with or without a declared length. A body with a declared length over the cap is refused without being read. A body with no declared length is read until it passes the cap and refused then, so the server holds at most the cap plus the chunk that crossed it. The signature covers the form fields, so the body must be read before it can be checked; without a cap, any sender, signed or not, could make the server hold a body of any size. Twilio's voice webhook bodies are a few kilobytes |
 | WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused. The signature is checked against the `wss://` form of the configured public address of the socket, with no trailing slash and no parameters. That form validated in all five traced handshakes; the `https://` form and both trailing-slash forms did not (run 1, 2 and 55; run 2, 2; run 3, 2 and 74) |
 | Twilio auth token not configured | Process refuses to start |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
@@ -951,10 +951,12 @@ The contract is met when all of the following exist and pass.
    HTTP route and on the WebSocket handshake (I8); missing auth token refuses
    to start. The WebSocket check uses the form in section 7, which is the one
    that validated in the five traced handshakes; the test includes the three
-   forms that did not validate there, each refused. Request body size: a body
-   over the cap with a valid signature for its form is refused with `413`; a
-   body at the cap with a valid signature passes; a body with no declared
-   length is not read past the cap.
+   forms that did not validate there, each refused. Request body size, each
+   with a valid signature for its form: with a declared length, a body at the
+   cap passes and one over it is refused with `413` without being read; with
+   no declared length, a body at the cap passes, one byte over the cap is
+   refused with `413`, and a much larger body is refused without being read
+   in full.
 9. **Every row of section 7** has at least one test that fails when the
    behavior is removed.
 10. **Mutation check**: for each invariant I1 to I10, removing the enforcing
