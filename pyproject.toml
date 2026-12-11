@@ -6,7 +6,11 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "starlette>=0.40",
+    "twilio>=9",
+    "uvicorn[standard]>=0.30",
+]
 
 [dependency-groups]
 dev = [
@@ -14,7 +18,7 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
 ]
-# Only for tools/cr_trace, the throwaway trace server. Not product dependencies.
+# What tools/cr_trace, the throwaway trace server, needs on its own.
 trace = [
     "starlette>=0.40",
     "twilio>=9",

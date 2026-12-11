@@ -5,6 +5,7 @@ model output. No network."""
 import pytest
 
 from phone_quote_agent.model_view import Reason
+from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
     AddAddOn,
@@ -27,7 +28,7 @@ from phone_quote_agent.session import (
 )
 from phone_quote_agent.spoken_lines import read_back_text
 
-OPENING = "Thanks for calling. What vehicle do you have?"
+OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
 FAILED = "This line is having trouble. A person will help you."
 ONE_MOMENT = "One moment."
@@ -41,7 +42,6 @@ class Call:
 
     def __init__(self, menu):
         lines = Lines(
-            opening=OPENING,
             off_menu=OFF_MENU,
             read_back_failed=FAILED,
             one_moment=ONE_MOMENT,
