@@ -1,11 +1,14 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 7 was accepted by the operator at `5c31d32`. Revision 8,
-this text, is PROPOSED and not accepted. It records two operator decisions
-made on 2026-12-10 and what follows from them: D6 (the opening line, 6.7) and
-D1 (the model and its fallback, the model-failure row of section 7 and
-section 13), with their evidence in section 12 items 6 and 13. Nothing else
-changes.
+Status: revision 8 was accepted by the operator at `8dccb60`. Revision 9,
+this text, is PROPOSED and not accepted. It adds section 6.2c (the messages
+on the socket: the `setup` message, which messages reach the call session,
+how speech and the hand-off are sent, and what a failed send does) and its
+evidence, section 12 item 14. The Twilio edge (build sheet slice 6) needs
+these answers and no earlier revision gives them. It also records operator
+decision D3, made on 2026-12-10, in section 13. Nothing else changes.
+Revision 8 recorded operator decisions D6 (the opening line, 6.7) and D1 (the
+model and its fallback, section 7 and section 13).
 Revision 7 changed section 6.3 (the model view, price questions and the
 backstop) and section 12 item 5.
 Revision 6 changed the model-failure row of section 7, the deferred-event
@@ -416,6 +419,81 @@ read-back would be promoted and the call would hand off (6.2a).
 `prompt`, `clientSpeaking` messages do not count as caller activity for the
 silence clock (8). A caller whose "yes" was lost hears the re-prompt of
 section 7, which in `READ_BACK` asks the confirmation question again.
+
+### 6.2c Messages on the socket
+
+The WebSocket carries JSON text messages both ways. This section says which
+of them reach the call session and in what form. The field names and types
+are the ones in the committed traces.
+
+**The `setup` message.**
+
+- A call's state is created by the first message on the socket, which must
+  be a `setup` whose `callSid` is a non-empty string. The state is keyed by
+  that `callSid` (8).
+- If the first message is anything else, or a `setup` without such a
+  `callSid`, the server logs it and closes the socket. Without a `callSid`
+  there is no call state, so nothing could answer the caller; closing ends
+  the `<Connect>` instead of leaving the caller in silence.
+- A later `setup` on the same socket is malformed (below).
+- A valid `setup` on a new socket whose `callSid` already has state (any
+  state not yet removed under section 8, including a call that has ended
+  and still has a decided text message being sent) is logged and that new
+  socket is closed. The existing call and its socket are unchanged: no
+  event reaches its call session, and closing the rejected socket reaches
+  no call session. Without this, two sockets would feed one call session,
+  or the first call's timers and any decided text message would be
+  orphaned, and the close rule below would let either socket end the call.
+- The other `setup` fields are not used here. The caller's number for the
+  text message is read from `from` in 6.5.
+
+**Messages from Twilio after `setup`.**
+
+| Message | Required fields | Reaches the call session as |
+|---|---|---|
+| `prompt` | `voicePrompt` a string, `last` a boolean | a final prompt when `last` is true, else a partial prompt (6.2) |
+| `interrupt` | none used | an interrupt |
+| `dtmf` | `digit` a string | a key press (caller activity, 8) |
+| `info` named `clientSpeaking`, value `on` | | caller speech detected (6.2 rule 5) |
+| `info` named `agentSpeaking`, value `off` | | the agent-speaking-off of 6.2a |
+| `info` named `tokensPlayed` | `value` a string | played text (6.2a) |
+| `info` named `clientSpeaking` `off`, `agentSpeaking` `on`, or `configUpdated` | | nothing; known and not used |
+| `error` | | nothing; logged with its `description` when that is a string (7) |
+
+Anything else is **malformed** and handled by the section 7 row: ignored,
+logged, state unchanged. That covers a frame that is not a JSON object, a
+missing `type`, an unknown `type` or `info` name, a required field that is
+missing or of another type (a `tokensPlayed` whose value is not a string, a
+`last` that is the string `"true"`), and an `on`/`off` value that is neither.
+A malformed message is logged by the reason only, with its `type` when that
+is one of the types in the table, never its content, because it may hold
+caller speech (11). An unknown `type` is logged as "unknown type" without
+its value.
+
+**Messages to Twilio.**
+
+- Each piece of speech the call session sends is one `text` message: `token`
+  is the whole text and `last` is `true`. The traces sent replies as several
+  tokens; the ledger of 6.2a works on the text of a stretch either way, and
+  with one message the first and last token are sent together, so the
+  watchdog runs from that send.
+- A hand-off is one `end` message whose `handoffData` is a JSON object, as a
+  string, with `reason` set to the reason code (6.6). This is the form the
+  traces used.
+- Messages are written to the socket in the order the call session produced
+  them.
+
+**Sends that fail, and the close.**
+
+- The effects of one event are carried out in order, and a send that fails
+  does not stop the ones after it: a timer set by the same event is still
+  set. A message for a socket that has closed is dropped and logged.
+- When a call's own socket closes (the one whose `setup` created the call's
+  state), for any reason, the call session gets the closed connection of
+  6.2 rule 8, and the call's state is removed as section 8 says. A socket
+  that never created state, because its first message was not a valid
+  `setup` or its `callSid` already had state, reaches no call session when
+  it closes.
 
 ### 6.3 Who speaks about money
 
@@ -872,6 +950,20 @@ The contract is met when all of the following exist and pass.
     exactly the attributes in 6.2b, and fails when one is added, removed or
     changed. The same test asserts that the welcome greeting equals the
     opening line of 6.7 exactly.
+14. **Socket messages** (6.2c): each row of the table, sent with valid
+    fields, reaches the call session as that row says; for each required
+    field, a message with it missing and one with it of another type are
+    ignored with the state unchanged (a `tokensPlayed` with a number value
+    among them); a frame that is not JSON and an unknown `type` are ignored;
+    a first message that is not a valid `setup` closes the socket with no
+    call state made; a second `setup` is ignored; a valid `setup` on a new
+    socket for a `callSid` that already has state closes that new socket,
+    and the existing call gets no event, neither from the `setup` nor from
+    the closing of the new socket, and keeps its socket; speech is sent as one
+    `text` message with `last` true; a hand-off sends an `end` whose
+    `handoffData` parses to the reason; when a send fails, a timer set by
+    the same event is still set; a socket close reaches the call session as
+    a closed connection.
 
 ## 13. Open decisions (operator)
 
@@ -886,7 +978,9 @@ The contract is met when all of the following exist and pass.
   end in a hand-off.
 - D2. Repository name, owner, and license.
 - D3. Whether the real demo uses an invented price list or a real detailer's
-  menu with permission.
+  menu with permission. **Decided 2026-12-10:** the invented sample price
+  list. The opening line's statement that the prices are samples (6.7) stays
+  true, so 6.7 is not amended.
 - D4. Owner number for hand-off during the judging window, and whether the
   owner is sent the caller's number so a callback can be promised (6.6).
 - D5. Hosting provider for the server.
