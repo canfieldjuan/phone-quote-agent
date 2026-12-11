@@ -1,14 +1,15 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 10 was accepted by the operator at `e7f25e8` (merged as
-`4b8be1a`). Revision 11, this text, is PROPOSED and not accepted. The model
-adapter (build sheet slice 7) needs this answer:
-- 6.3 and 6.4: a proposal outcome with no recorded name is returned to the
-  model as one fixed line, not as a tool error. The model's own name for that
-  proposal is free text the view does not hold, so no tool call can be shown
-  for it.
-- Section 12 item 5: its evidence, (h).
+Status: revision 11 was accepted by the operator at `4ece38f` (merged as
+`240d35a`). Revision 12, this text, is PROPOSED and not accepted. Starting the
+server with the model adapter (build sheet slice 7) needs these answers:
+- Section 7: the process refuses to start without the model API key, and
+  with a primary or fallback model the adapter has no request settings for.
+- Section 13, D1: the two models are configuration, and when not set they are
+  the two D1 names.
 Nothing else changes.
+Revision 11 returned an outcome with no recorded name to the model as one
+fixed line (6.3, 6.4) and added its evidence (section 12 item 5 (h)).
 Revision 10 recorded the proposal in its outcome (6.3), the model request
 lifetime and exactly one server instance (section 8), a request body cap
 (section 7), operator decisions D4 and D5 (section 13), and the evidence for
@@ -735,6 +736,8 @@ I give are samples for a demo. What kind of vehicle do you have?"
 | HTTP request body larger than 64 KiB | `413`, refused before its signature is checked, nothing processed. A body of exactly 64 KiB passes, with or without a declared length. A body with a declared length over the cap is refused without being read. A body with no declared length is read until it passes the cap and refused then, so the server holds at most the cap plus the chunk that crossed it. The signature covers the form fields, so the body must be read before it can be checked; without a cap, any sender, signed or not, could make the server hold a body of any size. Twilio's voice webhook bodies are a few kilobytes |
 | WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused. The signature is checked against the `wss://` form of the configured public address of the socket, with no trailing slash and no parameters. That form validated in all five traced handshakes; the `https://` form and both trailing-slash forms did not (run 1, 2 and 55; run 2, 2; run 3, 2 and 74) |
 | Twilio auth token not configured | Process refuses to start |
+| Model API key not configured | Process refuses to start. Without it every model request fails, so every call would hear "one moment" and be handed off |
+| Primary or fallback model is one the model adapter has no request settings for | Process refuses to start. Each model takes its own request settings: Claude Haiku 5.5 turns thinking off with a setting that Claude Sonnet 5.5 refuses, and the reverse. A request with settings the model refuses fails every time, so every call would be handed off. Adding a model is a change to the adapter |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. Attempt 1 goes to the primary model and attempt 2 to the fallback model (D1, section 13), so one model being unavailable or slow does not fail the turn by itself. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
@@ -1023,7 +1026,9 @@ The contract is met when all of the following exist and pass.
 
 - D1. Model for the model adapter and its fallback. **Decided 2026-12-10:**
   the primary model is `claude-haiku-5-5` and the fallback is
-  `claude-sonnet-5-5`. Both are configuration. The first request of a turn
+  `claude-sonnet-5-5`. Both are configuration; when one is not set, it is the
+  model named here. Either can be set only to a model the adapter has request
+  settings for (section 7). The first request of a turn
   goes to the primary and the retry to the fallback (section 7). Slice 7
   measures the time from sending a request to the whole result reaching the
   call, for both models, before the live proof; if either model does not fit
