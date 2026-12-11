@@ -1,8 +1,9 @@
 """Start the server: `python -m phone_quote_agent`.
 
 The configuration and the menu are read before anything listens. When either
-is refused (no Twilio auth token or reply deadline, contract section 7; an
-invalid menu, section 3), the process exits with status 2.
+is refused (no Twilio auth token, model API key or reply deadline, or a model
+the adapter does not support, contract section 7; an invalid menu, section 3),
+the process exits with status 2.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ import uvicorn
 
 from phone_quote_agent.config import ConfigError, load_config
 from phone_quote_agent.menu import MenuError, load_menu
-from phone_quote_agent.relay import UnavailableModel
+from phone_quote_agent.model_adapter import ClaudeModel, create_client
+from phone_quote_agent.model_view import menu_view
 from phone_quote_agent.web import create_app
 
 EXIT_BAD_CONFIG = 2
@@ -28,8 +30,10 @@ def main(env: Mapping[str, str] = os.environ) -> int:
     except (ConfigError, MenuError) as exc:
         print(f"phone-quote-agent: not starting: {exc}", file=sys.stderr)
         return EXIT_BAD_CONFIG
-    # Slice 7 replaces UnavailableModel with the model adapter.
-    app = create_app(config, menu, UnavailableModel())
+    # The key the configuration read is the one credential the client sends.
+    client = create_client(config.model.api_key, config.timing.reply_deadline_seconds)
+    model = ClaudeModel(client, menu_view(menu), config.model.primary, config.model.fallback)
+    app = create_app(config, menu, model)
     uvicorn.run(app, host=config.listen_host, port=config.listen_port)
     return 0
 

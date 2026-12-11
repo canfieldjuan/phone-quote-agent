@@ -1,6 +1,7 @@
 """Contract section 12 item 8: a missing auth token refuses to start. So do a
-missing reply deadline (section 7) and a missing or invalid menu (section 3).
-Run as the real process, `python -m phone_quote_agent`.
+missing model API key, a model the adapter does not support and a missing
+reply deadline (section 7), and a missing or invalid menu (section 3). Run as
+the real process, `python -m phone_quote_agent`.
 
 The child gets a minimal environment built here, never this process's own, so
 a token set in the developer's shell cannot make the refusal test start a
@@ -15,9 +16,11 @@ from pathlib import Path
 import pytest
 
 TOKEN = "test-auth-token-not-a-real-secret"
+MODEL_KEY = "sk-ant-test-model-key-not-a-real-secret"
 MENU = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 GOOD = {
     "TWILIO_AUTH_TOKEN": TOKEN,
+    "ANTHROPIC_API_KEY": MODEL_KEY,
     "PHONE_QUOTE_PUBLIC_URL": "https://quote.example.test",
     "PHONE_QUOTE_LISTEN_HOST": "127.0.0.1",
     "PHONE_QUOTE_LISTEN_PORT": "0",
@@ -46,8 +49,20 @@ def _env(**changes) -> dict[str, str]:
         ({"PHONE_QUOTE_PUBLIC_URL": None}, "PHONE_QUOTE_PUBLIC_URL"),
         ({"PHONE_QUOTE_REPLY_DEADLINE_SECONDS": None}, "PHONE_QUOTE_REPLY_DEADLINE_SECONDS"),
         ({"PHONE_QUOTE_MENU_PATH": None}, "PHONE_QUOTE_MENU_PATH"),
+        ({"ANTHROPIC_API_KEY": None}, "ANTHROPIC_API_KEY"),
+        ({"ANTHROPIC_API_KEY": None, "ANTHROPIC_AUTH_TOKEN": MODEL_KEY}, "ANTHROPIC_API_KEY"),
+        ({"PHONE_QUOTE_FALLBACK_MODEL": "claude-opus-5-5"}, "PHONE_QUOTE_FALLBACK_MODEL"),
     ],
-    ids=["token-missing", "token-empty", "public-url-missing", "deadline-missing", "menu-unset"],
+    ids=[
+        "token-missing",
+        "token-empty",
+        "public-url-missing",
+        "deadline-missing",
+        "menu-unset",
+        "model-key-missing",
+        "auth-token-is-not-the-key",
+        "unsupported-model",
+    ],
 )
 def test_bad_configuration_exits_before_listening(changes, named):
     done = subprocess.run(COMMAND, env=_env(**changes), capture_output=True, text=True, timeout=30)
@@ -101,3 +116,35 @@ def test_good_configuration_starts_listening():
         process.communicate(timeout=10)
     assert any(STARTED in line for line in seen), seen
     assert TOKEN not in "".join(seen)
+    assert MODEL_KEY not in "".join(seen)
+
+
+def test_the_server_answers_with_the_configured_models_and_key(monkeypatch):
+    """The wiring, in process: `main` builds the client from the key the
+    configuration read, with no retries and the reply deadline as its timeout,
+    and the adapter sends attempt 1 to the primary and attempt 2 to the
+    fallback configured."""
+    from phone_quote_agent import __main__ as entry
+    from phone_quote_agent.model_adapter import ClaudeModel
+    from phone_quote_agent.model_view import CallerSpeech
+    from phone_quote_agent.session import RequestModel
+
+    built = {}
+    monkeypatch.setattr(entry, "create_app", lambda config, menu, model: built.update(model=model))
+    monkeypatch.setattr(entry.uvicorn, "run", lambda app, **kwargs: None)
+    env = {
+        **GOOD,
+        "PHONE_QUOTE_PRIMARY_MODEL": "claude-sonnet-5-5",
+        "PHONE_QUOTE_FALLBACK_MODEL": "claude-haiku-5-5",
+        "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "3.5",
+    }
+    assert entry.main(env) == 0
+    model = built["model"]
+    assert isinstance(model, ClaudeModel)
+    view = (CallerSpeech(1, "Hi."),)
+    assert [model.request_body(RequestModel(1, a, "Hi."), view)["model"] for a in (1, 2)] == [
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+    ]
+    client = model._client
+    assert (client.api_key, client.max_retries, client.timeout) == (MODEL_KEY, 0, 3.5)

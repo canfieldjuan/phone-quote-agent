@@ -1,6 +1,7 @@
-"""Configuration read at startup. Contract section 7: no Twilio auth token, no
-start, and the reply deadline has no default in code. The public address is the
-one every signed address is built from."""
+"""Configuration read at startup. Contract section 7: no Twilio auth token or
+model API key, no start; no start with a model the adapter has no request
+settings for; the reply deadline has no default in code. D1: the models when
+not set. The public address is the one every signed address is built from."""
 
 from pathlib import Path
 
@@ -10,13 +11,16 @@ from phone_quote_agent.config import (
     DEFAULT_LISTEN_HOST,
     DEFAULT_LISTEN_PORT,
     ConfigError,
+    ModelConfig,
     load_config,
 )
 from phone_quote_agent.session import Timing
 
 TOKEN = "test-auth-token-not-a-real-secret"
+MODEL_KEY = "sk-ant-test-model-key-not-a-real-secret"
 GOOD = {
     "TWILIO_AUTH_TOKEN": TOKEN,
+    "ANTHROPIC_API_KEY": MODEL_KEY,
     "PHONE_QUOTE_PUBLIC_URL": "https://quote.example.test",
     "PHONE_QUOTE_MENU_PATH": "config/menu.json",
     "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4",
@@ -44,6 +48,8 @@ def test_a_good_environment_loads():
     assert config.timing == Timing(
         reply_deadline_seconds=4.0, watchdog_base_seconds=5.0, watchdog_seconds_per_character=0.1
     )
+    # D1: Haiku 5.5 first and Sonnet 5.5 as the fallback when neither is set.
+    assert config.model == ModelConfig(MODEL_KEY, "claude-haiku-5-5", "claude-sonnet-5-5")
 
 
 @pytest.mark.parametrize(
@@ -201,6 +207,67 @@ def test_route_paths_are_decoded_and_signed_addresses_are_not(public_url, paths)
 
 def test_the_token_is_not_in_the_config_repr():
     assert TOKEN not in repr(load_config(GOOD))
+
+
+@pytest.mark.parametrize(
+    "key",
+    [None, "", " ", f" {MODEL_KEY}", f"{MODEL_KEY}\n", f"{MODEL_KEY}\t"],
+    ids=["missing", "empty", "space", "leading-space", "trailing-newline", "trailing-tab"],
+)
+def test_no_usable_model_key_refuses_to_start(key):
+    with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY") as raised:
+        load_config(_env(ANTHROPIC_API_KEY=key))
+    assert MODEL_KEY not in str(raised.value)
+
+
+def test_another_credential_in_the_environment_is_not_the_model_key():
+    """The startup check and the requests read the same key: a token under
+    another name does not stand in for it."""
+    with pytest.raises(ConfigError, match="ANTHROPIC_API_KEY"):
+        load_config(_env(ANTHROPIC_API_KEY=None, ANTHROPIC_AUTH_TOKEN=MODEL_KEY))
+
+
+def test_the_model_key_is_not_in_the_config_repr():
+    assert MODEL_KEY not in repr(load_config(GOOD))
+
+
+@pytest.mark.parametrize(
+    ("changes", "primary", "fallback"),
+    [
+        ({"PHONE_QUOTE_PRIMARY_MODEL": ""}, "claude-haiku-5-5", "claude-sonnet-5-5"),
+        (
+            {"PHONE_QUOTE_PRIMARY_MODEL": "claude-sonnet-5-5"},
+            "claude-sonnet-5-5",
+            "claude-sonnet-5-5",
+        ),
+        (
+            {
+                "PHONE_QUOTE_PRIMARY_MODEL": "claude-sonnet-5-5",
+                "PHONE_QUOTE_FALLBACK_MODEL": "claude-haiku-5-5",
+            },
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        ),
+    ],
+    ids=["empty-is-unset", "primary-set", "both-set"],
+)
+def test_configured_models_are_used(changes, primary, fallback):
+    model = load_config(_env(**changes)).model
+    assert (model.primary, model.fallback) == (primary, fallback)
+
+
+@pytest.mark.parametrize("name", ["PHONE_QUOTE_PRIMARY_MODEL", "PHONE_QUOTE_FALLBACK_MODEL"])
+@pytest.mark.parametrize(
+    "value", ["claude-opus-5-5", "claude-haiku-4-5", "claude-haiku", "Claude-Haiku-5-5", " "]
+)
+def test_a_model_the_adapter_has_no_settings_for_refuses_to_start(name, value):
+    with pytest.raises(ConfigError, match=name) as raised:
+        load_config(_env(**{name: value}))
+    # Section 11: the message is fixed text, the same whatever value was
+    # configured, so it never repeats one. It names the supported models.
+    assert str(raised.value) == (
+        f"{name} must be a model the adapter supports: claude-haiku-5-5, claude-sonnet-5-5"
+    )
 
 
 @pytest.mark.parametrize("menu_path", [None, ""])
