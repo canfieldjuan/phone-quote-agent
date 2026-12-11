@@ -5,7 +5,8 @@ keys the call's state in one process-wide registry, checked and added with no
 await between, so two sockets never feed one call session. Everything the call
 session sends goes out through one writer per socket, in the order it was
 produced. The call's timers and model requests are cancelled when its own
-socket closes, so nothing reaches a call session after its close.
+socket closes. A model adapter that finishes anyway is discarded by the call
+session, which has ended (section 8).
 
 The handshake signature is checked before this runs (`web.py`).
 """
@@ -119,7 +120,6 @@ class _Call:
     ) -> None:
         self._socket = socket
         self._model = model
-        self._closed = False
         self._send_failed = False
         self._outbox: asyncio.Queue[str] = asyncio.Queue()
         self._timers = _Timers()
@@ -132,8 +132,6 @@ class _Call:
         self._loop.start()
 
     def post(self, event: Event) -> None:
-        if self._closed:
-            return  # timers and requests are cancelled at close; this is the backstop
         self._loop.post(event)
 
     def _carry_out(self, effect: Effect) -> None:
@@ -151,8 +149,7 @@ class _Call:
                 assert_never(effect)
 
     def _send(self, frame: str) -> None:
-        # Nothing is sent after the close: `post` lets no event in. A frame
-        # queued when the close comes is counted as dropped there.
+        # A frame still queued when the socket closes is counted as dropped there.
         self._outbox.put_nowait(frame)
 
     async def _write(self) -> None:
@@ -186,10 +183,10 @@ class _Call:
         self.post(lambda s: s.on_model_result(turn, attempt, answer.proposals, answer.reply_text))
 
     async def close(self) -> None:
-        """The call's own socket closed: the closed connection of 6.2 rule 8,
-        then nothing else reaches this call."""
+        """The call's own socket closed: the closed connection of 6.2 rule 8.
+        The session has ended and discards anything later; cancelling what is
+        pending releases the call."""
         self.post(lambda s: s.on_closed())
-        self._closed = True
         self._timers.cancel_all()
         for task in list(self._requests):
             task.cancel()

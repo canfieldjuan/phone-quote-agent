@@ -116,7 +116,8 @@ async def ask(socket, text=SAID):
 
 
 def run(coroutine):
-    return asyncio.run(coroutine)
+    # A close that never finishes must fail the test, not hang the suite.
+    return asyncio.run(asyncio.wait_for(coroutine, timeout=5))
 
 
 def logged(caplog):
@@ -240,6 +241,7 @@ def test_a_socket_for_a_call_still_closing_is_refused(menu):
         await asyncio.sleep(0)  # the serve loop sees the close and starts closing
         late = FakeSocket()
         late.push(setup())
+        late.hang_up()  # so serve returns whether or not it is refused
         await relay.serve(late)
         assert late.closed_with == CLOSE_REFUSED
         await task
@@ -361,7 +363,7 @@ class ModelThatIgnoresCancellation:
         return ModelAnswer([SetVehicleClass("sedan"), SetPackage("full")], "Late.")
 
 
-def test_a_model_answer_that_arrives_after_the_close_reaches_nothing(menu, caplog):
+def test_a_model_answer_that_arrives_after_the_close_changes_nothing(menu, caplog):
     async def script():
         model = ModelThatIgnoresCancellation()
         relay, socket = Relay(menu, TIMING, model), FakeSocket()
