@@ -167,6 +167,9 @@ def test_an_escaped_prefix_answers_at_the_path_twilio_requests(prefix):
         assert response.status_code == 200, (prefix, path)
         assert response.text == connect_twiml("wss://quote.example.test" + prefix + "/relay")
         assert _refused(_post(client, FORM, _sign(VOICE_URL, FORM), path=path))
+    # The prefix is matched as text, never as a pattern: other paths are not routes.
+    for other in ("/aZZZ/voice", "/other/voice", prefix + "x/voice", prefix + "/voicex"):
+        assert _post(client, FORM, good, path=other).status_code == 404, (prefix, other)
 
 
 def test_a_refusal_is_logged_without_the_request(caplog):

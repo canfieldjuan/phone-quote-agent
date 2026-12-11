@@ -139,6 +139,13 @@ def test_no_usable_auth_token_refuses_to_start(token):
         "https://example.test/50%",
         "https://example.test/%zz",
         "https://example.test/a\\b",
+        # Review R3 at cc2a2c5: escaped braces decode to a router parameter.
+        "https://example.test/a%7Bx%7D",
+        "https://example.test/a%7bx%7d",
+        "https://example.test/%7Btenant:int%7D",
+        "https://example.test/%7Bx:nope%7D",
+        "https://example.test/a%7B",
+        "https://example.test/a%7D",
     ],
 )
 def test_a_public_url_with_more_than_one_spelling_refuses_to_start(public_url):

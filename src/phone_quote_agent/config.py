@@ -57,7 +57,7 @@ class Config:
         so the route answers both with and without it. The server sees the
         request path percent-decoded, so the prefix is decoded here; the signed
         addresses above keep the encoded spelling Twilio requests."""
-        prefix = unquote(urlsplit(self.public_url).path)
+        prefix = _route_prefix(urlsplit(self.public_url).path)
         return sorted({suffix, prefix + suffix})
 
 
@@ -104,11 +104,21 @@ def _public_url(raw: str) -> str:
         # A client removes dot segments before it requests (RFC 3986), so the
         # address Twilio signs would differ from this one.
         raise ConfigError("PHONE_QUOTE_PUBLIC_URL path must not end with / or hold . or ..")
+    if any(brace in _route_prefix(parts.path) for brace in "{}"):
+        # Raw braces are refused above; escaped ones decode to braces, which the
+        # router reads as a parameter, so the route would answer other paths.
+        raise ConfigError("PHONE_QUOTE_PUBLIC_URL path must not hold { or }, escaped or not")
     netloc = f"[{host}]" if ":" in host else host
     canonical = f"https://{netloc}" + (f":{port}" if port is not None else "") + parts.path
     if raw != canonical:
         raise ConfigError("PHONE_QUOTE_PUBLIC_URL must be exactly https://host[:port][/path]")
     return raw
+
+
+def _route_prefix(path: str) -> str:
+    """The public path as the server sees it: the server matches routes against
+    the percent-decoded request path. Twilio signs the encoded spelling."""
+    return unquote(path)
 
 
 def _canonical_host(host: str) -> bool:
