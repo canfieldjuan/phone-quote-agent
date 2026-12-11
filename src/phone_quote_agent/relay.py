@@ -19,6 +19,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol, assert_never
 
+from phone_quote_agent.call_log import CallLog
 from phone_quote_agent.call_loop import CallLoop, Event
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import Menu
@@ -120,6 +121,7 @@ class _Call:
     ) -> None:
         self._socket = socket
         self._model = model
+        self.log = CallLog(log, call_sid)  # every line about this call (section 11)
         self._send_failed = False
         self._outbox: asyncio.Queue[str] = asyncio.Queue()
         self._timers = _Timers()
@@ -142,7 +144,7 @@ class _Call:
                 self._ask(effect)
             case ProposalResult(turn=turn, index=index, accepted=accepted, reason=reason):
                 outcome = "accepted" if accepted else f"rejected: {reason}"
-                log.info("turn %d proposal %d %s", turn, index, outcome)
+                self.log.info("turn %d proposal %d %s", turn, index, outcome)
             case SetWatchdog() | SetReplyDeadline():
                 raise AssertionError("the call loop sets timers; they never reach the sink")
             case _:
@@ -157,14 +159,14 @@ class _Call:
         while True:
             frame = await self._outbox.get()
             if self._send_failed:
-                log.warning("message for a closed socket dropped")
+                self.log.warning("message for a closed socket dropped")
                 continue
             try:
                 await self._socket.send(frame)
             except Exception as exc:
                 # The socket is gone; its close arrives on the read side.
                 self._send_failed = True
-                log.warning("send failed: %s", type(exc).__name__)
+                self.log.warning("send failed: %s", type(exc).__name__)
 
     def _ask(self, request: RequestModel) -> None:
         view = tuple(self._session.view)
@@ -177,7 +179,7 @@ class _Call:
         try:
             answer = await self._model.answer(request, view)
         except Exception as exc:
-            log.warning("model request failed: %s", type(exc).__name__)
+            self.log.warning("model request failed: %s", type(exc).__name__)
             self.post(lambda s: s.on_model_failure(turn, attempt))
             return
         self.post(lambda s: s.on_model_result(turn, attempt, answer.proposals, answer.reply_text))
@@ -195,7 +197,7 @@ class _Call:
         # this close itself still propagates.
         await asyncio.wait([self._writer])
         if dropped := self._outbox.qsize():
-            log.warning("%d messages for a closed socket dropped", dropped)
+            self.log.warning("%d messages for a closed socket dropped", dropped)
 
 
 class Relay:
@@ -226,7 +228,7 @@ class Relay:
         call_sid = first.call_sid
         # Check and add with no await between them (section 8).
         if call_sid in self._calls:
-            log.warning("socket closed: its callSid already has call state")
+            CallLog(log, call_sid).warning("socket closed: its callSid already has call state")
             await socket.close(CLOSE_REFUSED)
             return
         call = _Call(socket, call_sid, self._menu, self._timing, self._model)
@@ -260,12 +262,12 @@ def _deliver(call: _Call, message: Inbound | Refused) -> None:
         ):
             call.post(session_event(message))
         case Malformed():
-            log.warning("%s", message.log_line())
+            call.log.warning("%s", message.log_line())
         case TwilioError(description=description):
             if description is None:
-                log.warning("Conversation Relay error")
+                call.log.warning("Conversation Relay error")
             else:
-                log.warning("Conversation Relay error: %s", description)
+                call.log.warning("Conversation Relay error: %s", description)
         case KnownUnused():
             pass
         case Setup() | Refused():

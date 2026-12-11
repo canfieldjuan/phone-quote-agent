@@ -339,7 +339,9 @@ def test_a_failing_send_does_not_stop_the_effects_after_it(menu, caplog, error):
     assert [type(e) for e in reached[1:]] == [type(e) for e in rig_effects_after_result(menu)]
     assert len(rig.clock.timers) == before + 2
     messages = [r.getMessage() for r in caplog.records]
-    assert messages[0] == f"RequestModel not carried out: {error.__name__}"
+    # Section 11: the line carries the call's callSid.
+    assert messages[0] == f"callSid CA-test: RequestModel not carried out: {error.__name__}"
+    assert caplog.records[0].call_sid == "CA-test"
     assert all("sedan" not in m for m in messages)
 
 

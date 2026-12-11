@@ -12,6 +12,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Protocol
 
+from phone_quote_agent.call_log import CallLog
 from phone_quote_agent.session import CallSession, Effect, SetReplyDeadline, SetWatchdog
 
 Event = Callable[[CallSession], list[Effect]]
@@ -30,6 +31,7 @@ class CallLoop:
         self._session = session
         self._scheduler = scheduler
         self._sink = sink
+        self._log = CallLog(log, session.call_sid)
         self._events: deque[Event] = deque()
         self._consuming = False
 
@@ -67,4 +69,6 @@ class CallLoop:
                 try:
                     self._sink(effect)
                 except Exception as exc:
-                    log.warning("%s not carried out: %s", type(effect).__name__, type(exc).__name__)
+                    self._log.warning(
+                        "%s not carried out: %s", type(effect).__name__, type(exc).__name__
+                    )

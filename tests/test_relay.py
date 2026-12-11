@@ -124,6 +124,19 @@ def logged(caplog):
     return [r.getMessage() for r in caplog.records]
 
 
+def about_the_call(caplog, call_sid=CALL):
+    """Section 11: every line about a call carries its callSid, in the text and
+    as the record attribute `call_sid`. Returns the lines without the prefix."""
+    prefix = f"callSid {call_sid}: "
+    lines = []
+    for record in caplog.records:
+        message = record.getMessage()
+        assert getattr(record, "call_sid", None) == call_sid, message
+        assert message.startswith(prefix), message
+        lines.append(message.removeprefix(prefix))
+    return lines
+
+
 def test_a_call_runs_from_setup_to_the_read_back(menu, caplog):
     async def script():
         model = ScriptedModel()
@@ -149,7 +162,7 @@ def test_a_call_runs_from_setup_to_the_read_back(menu, caplog):
     with caplog.at_level(logging.INFO, logger="phone_quote_agent.relay"):
         run(script())
     # Each proposal's outcome is logged by turn, index and reason, never content.
-    assert logged(caplog) == [
+    assert about_the_call(caplog) == [
         f"turn 1 proposal 0 rejected: {Reason.NOT_IN_MENU}",
         "turn 1 proposal 1 accepted",
         "turn 1 proposal 2 accepted",
@@ -226,7 +239,7 @@ def test_two_sockets_with_one_call_sid_make_one_call(menu, caplog):
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
-    assert logged(caplog) == ["socket closed: its callSid already has call state"]
+    assert about_the_call(caplog) == ["socket closed: its callSid already has call state"]
 
 
 def test_a_socket_for_a_call_still_closing_is_refused(menu):
@@ -274,7 +287,7 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
-    assert logged(caplog) == [
+    assert about_the_call(caplog) == [
         f"malformed setup message: {R.SETUP_NOT_FIRST}",
         f"malformed message: {R.NOT_JSON_OBJECT}",
         f"malformed message: {R.NOT_JSON_OBJECT}",
@@ -329,7 +342,7 @@ def test_a_close_during_a_send_drops_what_is_queued(menu, caplog):
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
-    assert logged(caplog) == ["1 messages for a closed socket dropped"]
+    assert about_the_call(caplog) == ["1 messages for a closed socket dropped"]
 
 
 def test_timers_and_model_requests_after_the_close_reach_nothing(menu, caplog):
@@ -453,7 +466,7 @@ def test_after_a_send_fails_later_messages_are_dropped_and_the_call_goes_on(menu
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
-    assert logged(caplog) == [
+    assert about_the_call(caplog) == [
         "send failed: ConnectionError",
         "message for a closed socket dropped",
     ]
@@ -479,4 +492,4 @@ def test_without_a_model_the_call_hands_off_as_agent_unavailable(menu, caplog):
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
-    assert logged(caplog) == ["model request failed: ModelUnavailableError"] * 2
+    assert about_the_call(caplog) == ["model request failed: ModelUnavailableError"] * 2
