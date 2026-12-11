@@ -7,6 +7,7 @@ are set through a scheduler the caller supplies, so nothing here reads a clock.
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from collections.abc import Callable
 from typing import Protocol
@@ -14,6 +15,8 @@ from typing import Protocol
 from phone_quote_agent.session import CallSession, Effect, SetReplyDeadline, SetWatchdog
 
 Event = Callable[[CallSession], list[Effect]]
+
+log = logging.getLogger(__name__)
 
 
 class Scheduler(Protocol):
@@ -59,4 +62,9 @@ class CallLoop:
                     seconds, lambda: self.post(lambda s: s.on_reply_deadline(turn, attempt))
                 )
             case _:
-                self._sink(effect)
+                # 6.2c: the effects of one event are carried out in order, and a
+                # send that fails does not stop the ones after it.
+                try:
+                    self._sink(effect)
+                except Exception as exc:
+                    log.warning("%s not carried out: %s", type(effect).__name__, type(exc).__name__)
