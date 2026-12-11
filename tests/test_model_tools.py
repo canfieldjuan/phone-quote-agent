@@ -11,7 +11,7 @@ import pytest
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import parse_menu
 from phone_quote_agent.model_tools import TOOLS, UnknownTool, decode, tool_definitions
-from phone_quote_agent.model_view import Reason, menu_view
+from phone_quote_agent.model_view import ProposalName, Reason, menu_view
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.session import (
@@ -54,6 +54,11 @@ def test_the_tools_are_the_proposals_of_6_4(menu):
         "decline_off_menu",
         "request_handoff",
     ]
+
+
+def test_the_tools_are_named_by_the_names_outcomes_record():
+    """The view records a proposal's name (6.3); a tool exists for each."""
+    assert [tool.name for tool in TOOLS] == list(ProposalName)
 
 
 def test_every_tool_is_strict_and_closed(menu):

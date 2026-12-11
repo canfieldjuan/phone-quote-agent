@@ -19,20 +19,25 @@ from phone_quote_agent.model_view import (
     ProposalOutcome,
     QuoteRead,
     Reason,
+    RecordedProposal,
     menu_view,
 )
+from phone_quote_agent.model_view import ProposalName as N
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.pricing import item_price, quote
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.reply_screen import screen_reply, split_sentences
 from phone_quote_agent.session import (
+    MODEL_HANDOFF_REASONS,
     AddAddOn,
     CallSession,
     Confirm,
     DeclineOffMenu,
     Lines,
     ProposalResult,
+    RemoveAddOn,
+    RequestHandoff,
     Say,
     SayPrice,
     SetPackage,
@@ -113,9 +118,16 @@ def test_no_event_type_has_a_field_for_an_amount():
     for event_type in event_types:
         for field in dataclasses.fields(event_type):
             assert not any(word in field.name for word in AMOUNT_NAMES), (event_type, field.name)
-            assert field.type in ("int", "str", "bool", "Reason"), (event_type, field.name)
+            assert field.type in ("int", "str", "bool", "Reason", "RecordedProposal"), (
+                event_type,
+                field.name,
+            )
             if field.type == "int":
                 assert field.name in allowed_ints, (event_type, field.name)
+    # 6.3: the recorded proposal is a name from a closed type and one argument,
+    # whose int is a version number (5 (g) checks each value against its set).
+    hints = typing.get_type_hints(model_view.RecordedProposal)
+    assert hints == {"name": model_view.ProposalName | None, "argument": str | int | None}
 
 
 def test_a_proposal_reason_is_a_closed_type_not_free_text():
@@ -203,8 +215,10 @@ def test_view_of_a_full_scripted_call_holds_no_amount(call, menu):
     for event in call.session.view:
         if isinstance(event, CallerSpeech):
             continue  # the caller's own words, passed through as transcribed (I9)
-        for field in dataclasses.fields(event):
-            value = getattr(event, field.name)
+        values = [getattr(event, field.name) for field in dataclasses.fields(event)]
+        if isinstance(event, ProposalOutcome):
+            values.append(event.proposal.argument)  # (g): the recorded argument too
+        for value in values:
             if isinstance(value, str):
                 assert not is_money_shaped(value), event
                 assert not any(words in value for words in spoken_amounts), event
@@ -318,7 +332,9 @@ def test_say_price_with_no_vehicle_asks_for_it_and_speaks_no_amount(call):
     says = call.turn("How much is odor treatment?", [SayPrice("odor_treatment")])
     assert [(s.kind, s.text) for s in says] == [(SpeechKind.ASK_VEHICLE, ASK_VEHICLE)]
     assert call.session.view[-2:] == [
-        ProposalOutcome(1, 0, True, "asked for the vehicle"),
+        ProposalOutcome(
+            1, 0, RecordedProposal(N.SAY_PRICE, "odor_treatment"), True, Reason.ASKED_FOR_VEHICLE
+        ),
         FixedLineSpoken("ask_vehicle"),
     ]
     assert not any(isinstance(e, PriceSpoken) for e in call.session.view)
@@ -335,8 +351,10 @@ def test_say_price_for_anything_but_a_package_or_add_on_is_rejected(call, bad):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn("How much?", [SayPrice(bad)])
     assert says == []
+    # "suv" is a menu id, so it is recorded; the rest are outside every closed set.
+    recorded = RecordedProposal(N.SAY_PRICE, "suv" if bad == "suv" else None)
     assert call.session.view[-1] == ProposalOutcome(
-        2, 0, False, "item is not a package or an add-on"
+        2, 0, recorded, False, "item is not a package or an add-on"
     )
 
 
@@ -365,7 +383,9 @@ def test_a_price_answer_is_not_a_read_back(call):
     assert call.session.state is State.COLLECTING and call.session.state_version is None
     call.turn("Yes.", [Confirm(call.session.version)])
     assert call.session.state is State.COLLECTING
-    assert call.session.view[-1] == ProposalOutcome(3, 0, False, "no quote has been heard in full")
+    assert call.session.view[-1] == ProposalOutcome(
+        3, 0, RecordedProposal(N.CONFIRM, 1), False, "no quote has been heard in full"
+    )
 
 
 def test_say_price_in_confirmed_changes_nothing(call):
@@ -507,3 +527,150 @@ def test_order_reply_text_then_neutral_then_proposal_lines_then_read_back(call):
     assert says[0].text == "Sure thing."
     assert "Pet hair" in says[2].text and "Clay bar" in says[4].text
     assert call.session.state is State.READ_BACK
+
+
+# --- (g) the proposal recorded in its outcome ----------------------------------------
+
+
+def _recorded(call):
+    return [e.proposal for e in call.session.view if isinstance(e, ProposalOutcome)]
+
+
+def test_each_proposal_is_recorded_with_its_name_and_argument(call):
+    call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    version = call.session.version
+    call.turn(
+        "Add pet hair, then take it off. What does clay bar cost? Yes.",
+        [AddAddOn("pet_hair"), RemoveAddOn("pet_hair"), SayPrice("clay_wax"), Confirm(version)],
+    )
+    call.turn("Do you do boats?", [DeclineOffMenu()])
+    call.turn("Get me a person.", [RequestHandoff("caller_asked")])
+    assert _recorded(call) == [
+        RecordedProposal(N.SET_VEHICLE_CLASS, "suv"),
+        RecordedProposal(N.SET_PACKAGE, "full"),
+        RecordedProposal(N.ADD_ADD_ON, "pet_hair"),
+        RecordedProposal(N.REMOVE_ADD_ON, "pet_hair"),
+        RecordedProposal(N.SAY_PRICE, "clay_wax"),
+        RecordedProposal(N.CONFIRM, version),
+        RecordedProposal(N.DECLINE_OFF_MENU, None),
+        RecordedProposal(N.REQUEST_HANDOFF, "caller_asked"),
+    ]
+    # Every name the session handles was recorded once here.
+    assert {r.name for r in _recorded(call)} == set(N)
+
+
+@pytest.mark.parametrize("reason", sorted(MODEL_HANDOFF_REASONS))
+def test_each_model_hand_off_reason_is_recorded(call, reason):
+    call.turn("I give up.", [RequestHandoff(reason)])
+    assert _recorded(call) == [RecordedProposal(N.REQUEST_HANDOFF, reason)]
+
+
+class Text(str):
+    """A str subclass: equal to a menu id, but able to carry anything else."""
+
+
+OUTSIDE_ID = [
+    "boat",
+    "$140",
+    "one hundred forty dollars",
+    "",
+    "SUV",
+    3,
+    None,
+    True,
+    ["suv"],
+    Text("suv"),
+    Text("full"),
+]
+
+
+@pytest.mark.parametrize("proposal", [SetVehicleClass, SetPackage, AddAddOn, RemoveAddOn, SayPrice])
+@pytest.mark.parametrize("value", OUTSIDE_ID, ids=repr)
+def test_an_id_outside_the_menu_is_recorded_as_absent(call, proposal, value):
+    call.turn("Hmm.", [proposal(value)])
+    [recorded] = _recorded(call)
+    assert recorded.name is not None and recorded.argument is None
+    assert call.session.view[-1].accepted is False
+
+
+def test_a_menu_id_of_another_kind_is_recorded_and_still_rejected(call):
+    """6.3 records any menu id; whether it fits the proposal is the session's
+    rejection, not the record's."""
+    call.turn("Hmm.", [SetPackage("suv"), SayPrice("sedan"), AddAddOn("full")])
+    assert _recorded(call) == [
+        RecordedProposal(N.SET_PACKAGE, "suv"),
+        RecordedProposal(N.SAY_PRICE, "sedan"),
+        RecordedProposal(N.ADD_ADD_ON, "full"),
+    ]
+    outcomes = [e for e in call.session.view if isinstance(e, ProposalOutcome)]
+    assert [e.accepted for e in outcomes] == [False, False, False]
+
+
+def test_a_version_is_recorded_only_as_one_the_quote_has_had(call):
+    """The closed set is 0 up to the version current when the proposal is
+    applied, so a confirm after changes in the same response may name them."""
+    call.turn(
+        "An SUV, full detail, yes.",
+        [
+            Confirm(1),
+            SetVehicleClass("suv"),
+            Confirm(1),
+            SetPackage("full"),
+            Confirm(2),
+            Confirm(3),
+        ],
+    )
+    assert [r.argument for r in _recorded(call) if r.name is N.CONFIRM] == [None, 1, 2, None]
+
+
+@pytest.mark.parametrize("version", [-1, "0", 0.0, True, False, None, [0], "zero"], ids=repr)
+def test_a_version_of_the_wrong_type_or_range_is_recorded_as_absent(call, version):
+    call.turn("Yes.", [Confirm(version)])
+    assert _recorded(call) == [RecordedProposal(N.CONFIRM, None)]
+
+
+def test_version_zero_is_recorded_before_any_change(call):
+    call.turn("Yes.", [Confirm(0)])
+    assert _recorded(call) == [RecordedProposal(N.CONFIRM, 0)]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "agent_unavailable",
+        "read_back_failed",
+        "caller asked",
+        "CALLER_ASKED",
+        "",
+        1,
+        None,
+        True,
+        Text("caller_asked"),
+    ],
+    ids=repr,
+)
+def test_a_hand_off_reason_outside_the_model_enum_is_recorded_as_absent(call, reason):
+    call.turn("Hmm.", [RequestHandoff(reason)])
+    assert _recorded(call) == [RecordedProposal(N.REQUEST_HANDOFF, None)]
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [object(), "set_package", {"name": "set_package", "id": "full"}, None, 3],
+    ids=["object", "a-name-as-text", "a-dict", "none", "an-int"],
+)
+def test_a_proposal_that_is_not_one_the_session_handles_has_no_name(call, proposal):
+    call.turn("Hmm.", [proposal, SetVehicleClass("suv")])
+    assert _recorded(call) == [
+        RecordedProposal(None, None),
+        RecordedProposal(N.SET_VEHICLE_CLASS, "suv"),
+    ]
+
+
+def test_a_proposal_after_the_hand_off_began_is_still_recorded(call):
+    call.turn("A person, and an SUV.", [RequestHandoff("caller_asked"), SetVehicleClass("suv")])
+    assert _recorded(call) == [
+        RecordedProposal(N.REQUEST_HANDOFF, "caller_asked"),
+        RecordedProposal(N.SET_VEHICLE_CLASS, "suv"),
+    ]
+    assert call.session.view[-1].reason is Reason.HANDING_OFF
