@@ -1,5 +1,8 @@
 """Configuration read at startup. Contract section 7: no Twilio auth token, no
-start. The public address is the one every signed address is built from."""
+start, and the reply deadline has no default in code. The public address is the
+one every signed address is built from."""
+
+from pathlib import Path
 
 import pytest
 
@@ -9,9 +12,15 @@ from phone_quote_agent.config import (
     ConfigError,
     load_config,
 )
+from phone_quote_agent.session import Timing
 
 TOKEN = "test-auth-token-not-a-real-secret"
-GOOD = {"TWILIO_AUTH_TOKEN": TOKEN, "PHONE_QUOTE_PUBLIC_URL": "https://quote.example.test"}
+GOOD = {
+    "TWILIO_AUTH_TOKEN": TOKEN,
+    "PHONE_QUOTE_PUBLIC_URL": "https://quote.example.test",
+    "PHONE_QUOTE_MENU_PATH": "config/menu.json",
+    "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4",
+}
 
 
 def _env(**changes):
@@ -30,6 +39,11 @@ def test_a_good_environment_loads():
     assert config.voice_url == "https://quote.example.test/voice"
     assert config.relay_url == "wss://quote.example.test/relay"
     assert (config.listen_host, config.listen_port) == (DEFAULT_LISTEN_HOST, DEFAULT_LISTEN_PORT)
+    assert config.menu_path == Path("config/menu.json")
+    # The watchdog defaults are the contract's 6.2a numbers: 5 s plus 100 ms a character.
+    assert config.timing == Timing(
+        reply_deadline_seconds=4.0, watchdog_base_seconds=5.0, watchdog_seconds_per_character=0.1
+    )
 
 
 @pytest.mark.parametrize(
@@ -187,3 +201,70 @@ def test_route_paths_are_decoded_and_signed_addresses_are_not(public_url, paths)
 
 def test_the_token_is_not_in_the_config_repr():
     assert TOKEN not in repr(load_config(GOOD))
+
+
+@pytest.mark.parametrize("menu_path", [None, ""])
+def test_no_menu_path_refuses_to_start(menu_path):
+    with pytest.raises(ConfigError, match="PHONE_QUOTE_MENU_PATH"):
+        load_config(_env(PHONE_QUOTE_MENU_PATH=menu_path))
+
+
+@pytest.mark.parametrize(
+    ("changes", "timing"),
+    [
+        ({"PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "0.5"}, Timing(0.5, 5.0, 0.1)),
+        ({"PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4.0"}, Timing(4.0, 5.0, 0.1)),
+        ({"PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "0.0001"}, Timing(0.0001, 5.0, 0.1)),
+        ({"PHONE_QUOTE_WATCHDOG_BASE_SECONDS": "7"}, Timing(4.0, 7.0, 0.1)),
+        ({"PHONE_QUOTE_WATCHDOG_BASE_SECONDS": ""}, Timing(4.0, 5.0, 0.1)),
+        ({"PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER": "0.05"}, Timing(4.0, 5.0, 0.05)),
+        ({"PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER": "0"}, Timing(4.0, 5.0, 0.0)),
+        ({"PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER": ""}, Timing(4.0, 5.0, 0.1)),
+    ],
+)
+def test_timing_settings_are_used(changes, timing):
+    assert load_config(_env(**changes)).timing == timing
+
+
+BAD_SECONDS = [
+    "0",
+    "0.0",
+    "-1",
+    "+4",
+    "4.",
+    ".5",
+    "1e3",
+    "inf",
+    "nan",
+    " 4",
+    "4 ",
+    "4_0",
+    "٤",
+    "4s",
+    "x",
+]
+
+
+@pytest.mark.parametrize("raw", [None, "", *BAD_SECONDS])
+def test_a_reply_deadline_that_is_missing_or_not_positive_seconds_refuses_to_start(raw):
+    name = "PHONE_QUOTE_REPLY_DEADLINE_SECONDS"
+    with pytest.raises(ConfigError) as raised:
+        load_config(_env(**{name: raw}))
+    # One of the fixed messages, so the configured value is never repeated (11).
+    assert str(raised.value) in {
+        f"{name} is not set",
+        f"{name} must be a number of seconds, such as 4 or 0.5",
+        f"{name} must be more than 0",
+    }
+
+
+@pytest.mark.parametrize("raw", BAD_SECONDS)
+def test_a_watchdog_base_that_is_not_positive_seconds_refuses_to_start(raw):
+    with pytest.raises(ConfigError, match="PHONE_QUOTE_WATCHDOG_BASE_SECONDS"):
+        load_config(_env(PHONE_QUOTE_WATCHDOG_BASE_SECONDS=raw))
+
+
+@pytest.mark.parametrize("raw", [r for r in BAD_SECONDS if r not in ("0", "0.0")])
+def test_a_watchdog_rate_that_is_not_seconds_refuses_to_start(raw):
+    with pytest.raises(ConfigError, match="PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER"):
+        load_config(_env(PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER=raw))

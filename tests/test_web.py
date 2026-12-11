@@ -29,7 +29,14 @@ FORM = {
 
 
 def _client(public_url=PUBLIC_URL) -> TestClient:
-    config = load_config({"TWILIO_AUTH_TOKEN": TOKEN, "PHONE_QUOTE_PUBLIC_URL": public_url})
+    config = load_config(
+        {
+            "TWILIO_AUTH_TOKEN": TOKEN,
+            "PHONE_QUOTE_PUBLIC_URL": public_url,
+            "PHONE_QUOTE_MENU_PATH": "config/menu.json",
+            "PHONE_QUOTE_REPLY_DEADLINE_SECONDS": "4",
+        }
+    )
     return TestClient(create_app(config))
 
 

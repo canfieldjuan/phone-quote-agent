@@ -312,3 +312,42 @@ def test_events_posted_while_one_is_handled_wait_their_turn(menu):
     rig.final("A sedan.")
     assert rig.session.version == 1
     assert [type(e).__name__ for e in seen] == ["RequestModel", "ProposalResult", "Say"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError, OSError, ValueError])
+def test_a_failing_send_does_not_stop_the_effects_after_it(menu, caplog, error):
+    """6.2c: the effects of one event are carried out in order, and a send that
+    fails does not stop the ones after it: a timer set by the same event is
+    still set, and later effects still reach the sink."""
+    rig = Rig(menu)
+    reached = []
+
+    def sink(effect):
+        reached.append(effect)
+        raise error("the caller said A sedan.")  # content that must not be logged
+
+    rig.loop = CallLoop(rig.session, rig.clock, sink)
+    rig.hear(OPENING)
+    before = len(rig.clock.timers)
+    with caplog.at_level("WARNING", logger="phone_quote_agent.call_loop"):
+        rig.final("A sedan.")
+        # The request failed to send; its reply deadline is still set.
+        assert reached == [RequestModel(1, 1, "A sedan.")]
+        assert len(rig.clock.timers) == before + 1
+        rig.result(1, 1, [SetVehicleClass("sedan"), SetPackage("full")])
+    # Every effect of the result was attempted, the read-back's watchdog included.
+    assert [type(e) for e in reached[1:]] == [type(e) for e in rig_effects_after_result(menu)]
+    assert len(rig.clock.timers) == before + 2
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages[0] == f"RequestModel not carried out: {error.__name__}"
+    assert all("sedan" not in m for m in messages)
+
+
+def rig_effects_after_result(menu):
+    """The effects the same script sends when every send succeeds."""
+    rig = Rig(menu)
+    rig.hear(OPENING)
+    rig.final("A sedan.")
+    start = len(rig.out)
+    rig.result(1, 1, [SetVehicleClass("sedan"), SetPackage("full")])
+    return rig.out[start:]
