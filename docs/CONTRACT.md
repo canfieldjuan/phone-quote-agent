@@ -8,8 +8,11 @@ two things the recorded model run showed a caller would hear (issues 45 and
 - 6.3 and 6.4: when a response holds an accepted `decline_off_menu`, its
   reply text is not spoken. The off-menu line is that response's answer.
 - Section 10 gains a row for each, and section 12 item 5 gains (i) and (j).
-Nothing else changes. Neither rule changes what is sent to the model, so the
-recorded model run stays valid.
+Nothing else changes. Neither rule changes how a request to the model is
+built. No request in the recorded model run holds a reply that either rule
+removes, so that recording stays valid. In a call where a rule removes text,
+later requests show the model only what was spoken, as the view already does
+for text the backstop held back.
 Revision 12 made the model API key and the two models startup configuration
 (section 7, section 13 D1).
 Revision 11 returned an outcome with no recorded name to the model as one
