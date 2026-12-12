@@ -1,25 +1,28 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 12 was accepted by the operator at `3b70d76` (merged as
-`a2e4c59`). Revision 13, this text, is PROPOSED and not accepted. It answers
-what the recorded model run showed a caller would hear: issues 45 and 46 of
-the repository, and the oversight review of the first draft.
-- 6.3: text in parentheses in a model reply is a note and is never spoken.
-- 6.3 and 6.4: when `decline_off_menu` is the only accepted proposal of a
-  response, its reply text is not spoken. The off-menu line is that
-  response's decline.
-- 6.3: when no reply text of a response is spoken and the quote is not
-  complete, the call session asks for the first missing part: the vehicle,
-  or the package with a new fixed package question.
-- 6.3 and section 7: a response that leaves nothing to speak starts the first
-  silence interval when it is applied.
-- Section 10 changes to match, and section 12 gains items 5 (i) to (k) and
-  a script in item 6.
-Nothing else changes. None of these rules changes how a request to the model
-is built. The next question does change the model view of a call in which it
-is spoken. One situation of the recorded model run,
-`unversioned_confirm_history`, has such a turn in its history, so the run is
-made again for slice 5d. That needs the operator's go for those requests.
+Status: revision 13 was accepted by the operator at `5112a3b` (merged as
+`b79ad62`). Revision 14, this text, is PROPOSED and not accepted. It answers
+what the model run made again for slice 5d showed. Below, the first recorded
+model run is the one revision 13 cites; the second is the one made for slice
+5d, whose files are the ones committed now.
+- 6.3: the next question is also owed when the reply text that is spoken
+  asks the caller nothing, that is when none of its spoken sentences ends
+  with a question mark. In the second run, one answer to a price question was
+  "I'll look up that price for you." beside `say_price`. Under revision 13
+  the caller would hear that, the price, and then nothing.
+- 6.3 and 6.4: each fact taken from a recorded run names the run. The second
+  run has no reply that is only a note, and one of its ten production
+  off-menu answers wrote no reply.
+- Section 10 gains a row for how a question is recognized, and section 12
+  item 5 (i) to (k) changes to match.
+Nothing else changes. Neither change alters how a request to the model is
+built, or the history of any situation the recording tool drives: its one
+scripted reply, "Got it, an SUV. Which package would you like?", ends with a
+question mark. So the second run's recordings stay valid.
+Revision 13 made text in parentheses in a model reply a note that is never
+spoken, dropped the reply of a decline-only response, had the call session
+ask the next question when no reply text is spoken, and started the silence
+clock for a response that leaves nothing to speak (6.3, 6.4, section 7).
 Revision 12 made the model API key and the two models startup configuration
 (section 7, section 13 D1).
 Revision 11 returned an outcome with no recorded name to the model as one
@@ -622,15 +625,22 @@ read-back that becomes due is sent after all of them (6.2 rule 2).
   it is acknowledged.
 
 **The next question.** The model's reply is normally where the next question
-to the caller is, and a response can leave it out. In the recorded model run,
-all fourteen answers to the caller's first turn set the vehicle class and
-wrote no reply. Thirteen of the fourteen answers to a price question wrote no
-reply beside `say_price`, and the fourteenth wrote only a note. So when a
-response is applied in `COLLECTING`, the quote is not complete, and none of
-its reply text is spoken, the call session asks for the first missing part
-after the response's other speech. "None spoken" covers a response with no
-reply text, one whose notes and backstop left nothing, and one a decline
-replaced.
+to the caller is, and a response can leave it out. In the first recorded
+model run, all fourteen answers to the caller's first turn set the vehicle
+class and wrote no reply. Thirteen of the fourteen answers to a price question
+wrote no reply beside `say_price`, and the fourteenth wrote only a note. In
+the second run every first-turn answer again wrote no reply, and one price
+answer wrote only "I'll look up that price for you.", which asks nothing.
+
+So when a response is applied in `COLLECTING`, the quote is not complete, and
+no reply text that is spoken asks the caller anything, the call session asks
+for the first missing part after the response's other speech. Spoken reply
+text asks the caller something when one of its spoken sentences, after notes
+and the backstop, ends with a question mark. It asks nothing in four cases:
+- the response has no reply text;
+- notes and the backstop left none of it;
+- a decline replaced it;
+- each of its spoken sentences ends with some other mark.
 
 - No vehicle class: the fixed line of price questions that asks what vehicle
   the caller has, unless a proposal of this response already produced it.
@@ -651,7 +661,7 @@ moment the response is applied.
 
 **Notes.** The model's input shows what the agent said as notes in
 parentheses. The model adapter renders them from the markers above. A model
-reply can copy that form: in the recorded model run, one reply was only
+reply can copy that form: in the first recorded model run, one reply was only
 "(The agent looks up the clay bar and wax price for the caller.)". Text in
 parentheses in model reply text is a note, never speech.
 
@@ -729,11 +739,11 @@ wants. It changes no state. Requests outside the menu (a boat, an RV, a second
 vehicle, a discount) never get an improvised price and never end the quote in
 progress. When `decline_off_menu` is the only accepted proposal of its
 response, the reply text of that response is not spoken and not recorded
-(6.3, order of speech), so the caller hears the decline once. In the recorded
-model run, all ten production answers to an off-menu request were
-decline-only responses that also declined in their own reply text. A
-response that also makes an accepted change keeps its reply, and may still
-decline twice.
+(6.3, order of speech), so the caller hears the decline once. In both
+recorded model runs, all ten production answers to an off-menu request were
+decline-only responses. In the first run all ten also declined in their own
+reply text; in the second, nine did and one wrote no reply. A response that
+also makes an accepted change keeps its reply, and may still decline twice.
 
 ### 6.5 SMS
 
@@ -917,8 +927,9 @@ I10. A text is sent only for a version that is confirmed and current, with
 | 10-minute call cap, concurrency cap | Rare long calls are cut off | Bounds Twilio and model spend through the judging window |
 | Model never sees prices | Price answers are templated, less conversational | I1, I9 |
 | Money-shaped model sentences are replaced | A harmless sentence using a money word is not spoken | Backstop behind I9; narrowed to money words so vehicle years pass |
-| Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (recorded model run). Narrowed to parentheses, the one form the input teaches |
-| A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every recorded production off-menu reply repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
+| Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (first recorded model run). Narrowed to parentheses, the one form the input teaches |
+| A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every production off-menu reply in both recorded runs repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
+| Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
 | English only | Other languages go to a person | V1 scope |
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
@@ -1017,8 +1028,9 @@ The contract is met when all of the following exist and pass.
    parentheses are removed whole. A `(` never closed removes the rest of the
    reply. A `)` with no `(` stays. A money word inside a note causes no
    neutral line, and a money-shaped sentence outside a note still does. The
-   recorded reply that was only a note, replayed through the call session
-   with its proposals, speaks the price answer and then the package question.
+   first recorded run's reply that was only a note, applied by the call
+   session with its proposal, speaks the price answer and then the package
+   question.
    (j) Decline. A response with reply text, including a money-shaped
    sentence, whose only accepted proposal is `decline_off_menu` speaks the
    off-menu line and nothing from the reply, with no neutral line, and
@@ -1029,16 +1041,18 @@ The contract is met when all of the following exist and pass.
    speaks the off-menu line once, no reply text, and then the package
    question.
    (k) The next question. In `COLLECTING`, with the quote not complete and no
-   reply text spoken: with no vehicle class the ask-vehicle line is spoken,
+   spoken reply text that asks anything: with no vehicle class the ask-vehicle line is spoken,
    once, even when a `say_price` of the response already asked; with a
    vehicle class and no package the package question is spoken, naming every
    package label in menu order and holding no amount. Nothing asks for an
-   add-on. With reply text spoken there is no next question. The view records
-   the marker of the line spoken. Each recorded first-turn answer, replayed
-   through the call session, speaks the package question. Each recorded price
-   answer speaks the price answer and then the package question. In
-   `READ_BACK`, a response with no reply text and no line from its proposals
-   speaks nothing.
+   add-on. Spoken reply text whose sentences all end with other marks is
+   followed by the next question; spoken reply text with a sentence ending
+   in a question mark, first or last, gets none. The view records the marker
+   of the line spoken. Each recorded first-turn answer, replayed through the
+   call session, speaks the package question. Each recorded price answer
+   speaks its spoken reply text if it has any, then the price answer, then
+   the package question. In `READ_BACK`, a response with no reply text and no
+   line from its proposals speaks nothing.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
