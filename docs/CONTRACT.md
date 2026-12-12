@@ -636,7 +636,10 @@ So when a response is applied in `COLLECTING`, the quote is not complete, and
 no reply text that is spoken asks the caller anything, the call session asks
 for the first missing part after the response's other speech. Spoken reply
 text asks the caller something when one of its spoken sentences, after notes
-and the backstop, ends with a question mark. It asks nothing in four cases:
+and the backstop, ends with a question mark, counting a question mark that
+only closing quotation marks follow. A question mark inside a removed note or
+a held-back sentence does not count, because it is not spoken. Spoken reply
+text asks nothing in four cases:
 - the response has no reply text;
 - notes and the backstop left none of it;
 - a decline replaced it;
@@ -1041,18 +1044,22 @@ The contract is met when all of the following exist and pass.
    speaks the off-menu line once, no reply text, and then the package
    question.
    (k) The next question. In `COLLECTING`, with the quote not complete and no
-   spoken reply text that asks anything: with no vehicle class the ask-vehicle line is spoken,
-   once, even when a `say_price` of the response already asked; with a
-   vehicle class and no package the package question is spoken, naming every
-   package label in menu order and holding no amount. Nothing asks for an
-   add-on. Spoken reply text whose sentences all end with other marks is
-   followed by the next question; spoken reply text with a sentence ending
-   in a question mark, first or last, gets none. The view records the marker
-   of the line spoken. Each recorded first-turn answer, replayed through the
-   call session, speaks the package question. Each recorded price answer
-   speaks its spoken reply text if it has any, then the price answer, then
-   the package question. In `READ_BACK`, a response with no reply text and no
-   line from its proposals speaks nothing.
+   spoken reply text that asks anything: with no vehicle class the ask-vehicle
+   line is spoken, once, even when a `say_price` of the response already
+   asked; with a vehicle class and no package the package question is spoken,
+   naming every package label in menu order and holding no amount. Nothing
+   asks for an add-on. Spoken reply text whose sentences all end with other
+   marks is followed by the next question; spoken reply text with a sentence
+   ending in a question mark, first or last, or in one followed only by
+   closing quotation marks, gets none. A question only inside a note does not
+   count: "Sure (want more?) okay." speaks "Sure okay." and then the next
+   question. A money-shaped question does not count: "Is fifty dollars okay?"
+   is held back, and the neutral line and then the next question are spoken.
+   The view records the marker of the line spoken. Each recorded first-turn
+   answer, replayed through the call session, speaks the package question.
+   Each recorded price answer speaks its spoken reply text if it has any, then
+   the price answer, then the package question. In `READ_BACK`, a response
+   with no reply text and no line from its proposals speaks nothing.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
