@@ -70,5 +70,16 @@ It writes three files to the output directory, which must not already exist:
 | `exchanges.jsonl` | One row per request: the situation, model, arm, timings, usage, estimated cost, outcome and the scrubbed response events |
 | `requests.jsonl` | Each distinct request body, as sent |
 
+It prints nothing while the requests run, which takes a few minutes. The
+summary appears when it finishes.
+
 The exit status is 0 when the whole plan ran, 1 when it stopped early or wrote
 nothing, and 2 when it refused to start.
+
+## The recorded run
+
+The files from the first run are committed unchanged in
+`tests/recordings/model_runs`. `tests/test_model_recordings.py` replays each
+recorded response through the adapter. A change to the adapter's request, the
+menu, the six situations or the plan makes those tests fail. To bring them up
+to date, run the tool again and replace the three files in a reviewed change.
