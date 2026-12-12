@@ -15,6 +15,7 @@ from enum import Enum
 from phone_quote_agent.menu import Menu
 from phone_quote_agent.model_view import (
     CallerSpeech,
+    CurrentQuote,
     FixedLineSpoken,
     ModelReply,
     PriceSpoken,
@@ -23,6 +24,7 @@ from phone_quote_agent.model_view import (
     QuoteRead,
     Reason,
     RecordedProposal,
+    SelectionView,
     ViewEvent,
 )
 from phone_quote_agent.opening import OPENING_LINE
@@ -275,6 +277,10 @@ class CallSession:
         self._utterance_open = False
         self._turn_text = text
         self._attempt = 0
+        # The current quote, just before the caller's words (6.3). The request
+        # is made from this view at once, and only its response can change
+        # the selection.
+        self.view.append(CurrentQuote(self._selection_view()))
         self.view.append(CallerSpeech(self.turn, text))
         self._request_model()
         return self._drain()
@@ -634,14 +640,29 @@ class CallSession:
         self, kind: SpeechKind, text: str, version: int | None, event: ViewEvent | None = None
     ) -> None:
         stretch_id = self._speech.begin(text)
-        # Recorded when sent, not when reported played (6.3).
+        # Recorded when sent, not when reported played (6.3). A read-back is
+        # sent for the current version, so the selection now is the one it states.
         if event is None:
-            event = QuoteRead(version) if version is not None else FixedLineSpoken(kind.value)
+            event = (
+                QuoteRead(version, self._selection_view())
+                if version is not None
+                else FixedLineSpoken(kind.value)
+            )
         self.view.append(event)
         self._kinds[stretch_id] = (kind, version)
         self._spoke_since_promotion = True
         self._effects.append(Say(stretch_id, kind, text))
         self._effects.append(SetWatchdog(stretch_id, self._watchdog_seconds(text)))
+
+    def _selection_view(self) -> SelectionView:
+        """The selection as the model is shown it: the quote form's menu ids,
+        add-ons in menu order (6.3, "The current quote")."""
+        selection = self._form.selection
+        return SelectionView(
+            selection.vehicle_class,
+            selection.package,
+            tuple(item.id for item in self._menu.add_ons if item.id in selection.add_ons),
+        )
 
     def _drain(self) -> list[Effect]:
         effects, self._effects = self._effects, []

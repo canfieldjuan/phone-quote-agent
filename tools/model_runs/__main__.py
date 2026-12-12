@@ -1,8 +1,9 @@
 """Measure both models on the production request path and record what they
 return. See README.md for how the operator runs it.
 
-Six call situations are built by driving a real call session through scripted
-earlier turns, exactly as the relay builds a view. Each is sent through the
+Thirteen call situations are built by driving a real call session through
+scripted earlier turns, exactly as the relay builds a view. Seven of them are
+the changes of mind of contract section 12 item 15. Each is sent through the
 production adapter, `ClaudeModel.answer`, with a client from the production
 `create_client`, to each model with its production settings and with adaptive
 thinking at low effort for comparison (the "adaptive_low" arm). Requests are
@@ -51,7 +52,7 @@ from phone_quote_agent.session import (
 )
 
 # The caps. Raising one is a reviewed change to this file, never an option.
-MAX_REQUESTS = 120
+MAX_REQUESTS = 200
 MAX_DOLLARS = 1.00
 
 # Long enough that a slow answer is measured instead of cut off. The relay's
@@ -71,9 +72,13 @@ class Turn:
     caller_text: str
     proposals: Sequence[object]
     reply: str | None = None
+    # The caller talks over what the agent says after this turn's response,
+    # before any of it is heard.
+    interrupted: bool = False
 
 
 SUV = Turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV. Which package would you like?")
+FULL = Turn("The full detail.", [SetPackage("full")])
 
 # name: (earlier turns, with the answers the model is scripted to give; what the
 # caller says next, which is the request measured)
@@ -91,6 +96,67 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     "unversioned_confirm_history": (
         (Turn("An SUV.", [SetVehicleClass("suv"), Confirm(99)]),),
         "Okay. The full package, please.",
+    ),
+    # Contract section 12 item 15 (a) to (g): changes of mind, each after a
+    # read-back heard in full except (f). The selection each must leave is
+    # tested in test_model_recordings, written from the item.
+    # (a) After the read-back of an SUV with the full detail.
+    "change_vehicle": ((SUV, FULL), "Actually, it's a pickup truck, not an SUV."),
+    # (b) After the same read-back.
+    "change_package": ((SUV, FULL), "Actually, make that just the exterior detail instead."),
+    # (c) After a read-back with two add-ons.
+    "drop_one_add_on": (
+        (
+            SUV,
+            Turn(
+                "The full detail, with pet hair removal and the clay bar and wax.",
+                [SetPackage("full"), AddAddOn("pet_hair"), AddAddOn("clay_wax")],
+            ),
+        ),
+        "Take off the clay bar and wax.",
+    ),
+    # (d) After a read-back with three add-ons.
+    "drop_all_add_ons": (
+        (
+            SUV,
+            Turn(
+                "Full detail, with pet hair removal, engine bay cleaning and odor treatment.",
+                [
+                    SetPackage("full"),
+                    AddAddOn("pet_hair"),
+                    AddAddOn("engine_bay"),
+                    AddAddOn("odor_treatment"),
+                ],
+            ),
+        ),
+        "Never mind the add-ons, just the full detail.",
+    ),
+    # (e) After a read-back, one utterance with two changes.
+    "two_changes": (
+        (SUV, Turn("The interior detail.", [SetPackage("interior")])),
+        "Actually it's a van, and add pet hair removal.",
+    ),
+    # (f) Before a package is chosen, a correction of the vehicle class set.
+    "corrected_vehicle": (
+        (
+            Turn(
+                "A sedan.",
+                [SetVehicleClass("sedan")],
+                "Got it, a sedan. Which package would you like?",
+            ),
+        ),
+        "No, not a sedan, I said an SUV.",
+    ),
+    # (g) The read-back of version 2 is heard in full; the caller changes the
+    # package, talks over the read-back of version 3 before any of it is
+    # heard, and says yes.
+    "stale_yes": (
+        (
+            SUV,
+            FULL,
+            Turn("Actually, make it the exterior detail.", [SetPackage("exterior")], None, True),
+        ),
+        "Yes, that's right.",
     ),
 }
 
@@ -129,6 +195,7 @@ class ScriptedCall:
             "CA-model-runs", menu, FIXED_LINES, Timing(REPLY_DEADLINE_SECONDS)
         )
         self.session.start()
+        self._talked_over = False
         self.hear(OPENING_LINE)
 
     def hear(self, text: str) -> None:
@@ -141,17 +208,24 @@ class ScriptedCall:
                 self.hear(effect.text)
 
     def ask(self, caller_text: str) -> RequestModel:
+        if self._talked_over:
+            # The caller began over the agent's speech: Twilio's interrupt
+            # comes before the prompt that carries their words.
+            self._talked_over = False
+            self.session.on_interrupt()
         effects = self.session.on_prompt(caller_text, last=True)
         [request] = [e for e in effects if isinstance(e, RequestModel)]
         return request
 
     def turn(self, turn: Turn) -> None:
         request = self.ask(turn.caller_text)
-        self._heard(
-            self.session.on_model_result(
-                request.turn, request.attempt, list(turn.proposals), turn.reply
-            )
+        effects = self.session.on_model_result(
+            request.turn, request.attempt, list(turn.proposals), turn.reply
         )
+        if turn.interrupted:
+            self._talked_over = True  # what was sent is never heard
+        else:
+            self._heard(effects)
 
 
 def scenario_request(menu: Menu, name: str) -> tuple[RequestModel, tuple[ViewEvent, ...]]:

@@ -13,6 +13,7 @@ from phone_quote_agent import model_view
 from phone_quote_agent.amounts import amount_words
 from phone_quote_agent.model_view import (
     CallerSpeech,
+    CurrentQuote,
     FixedLineSpoken,
     ModelReply,
     PriceSpoken,
@@ -20,6 +21,7 @@ from phone_quote_agent.model_view import (
     QuoteRead,
     Reason,
     RecordedProposal,
+    SelectionView,
     menu_view,
 )
 from phone_quote_agent.model_view import ProposalName as N
@@ -116,13 +118,20 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 6
+    assert len(event_types) == 7
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
         for field in dataclasses.fields(event_type):
             assert not any(word in field.name for word in AMOUNT_NAMES), (event_type, field.name)
-            assert field.type in ("int", "str", "bool", "Reason", "RecordedProposal"), (
+            assert field.type in (
+                "int",
+                "str",
+                "bool",
+                "Reason",
+                "RecordedProposal",
+                "SelectionView",
+            ), (
                 event_type,
                 field.name,
             )
@@ -132,6 +141,12 @@ def test_no_event_type_has_a_field_for_an_amount():
     # whose int is a version number (5 (g) checks each value against its set).
     hints = typing.get_type_hints(model_view.RecordedProposal)
     assert hints == {"name": model_view.ProposalName | None, "argument": str | int | None}
+    # 6.3, "The current quote": a selection is menu ids only, with no number.
+    assert typing.get_type_hints(model_view.SelectionView) == {
+        "vehicle_class": str | None,
+        "package": str | None,
+        "add_ons": tuple[str, ...],
+    }
 
 
 def test_a_proposal_reason_is_a_closed_type_not_free_text():
@@ -222,6 +237,10 @@ def test_view_of_a_full_scripted_call_holds_no_amount(call, menu):
         values = [getattr(event, field.name) for field in dataclasses.fields(event)]
         if isinstance(event, ProposalOutcome):
             values.append(event.proposal.argument)  # (g): the recorded argument too
+        if isinstance(event, CurrentQuote | QuoteRead):
+            # (l): a selection's ids too
+            chosen = event.selection
+            values += [chosen.vehicle_class, chosen.package, *chosen.add_ons]
         for value in values:
             if isinstance(value, str):
                 assert not is_money_shaped(value), event
@@ -237,9 +256,10 @@ def test_templated_money_appears_in_the_view_only_as_its_marker(call):
     assert view[0] == FixedLineSpoken("opening")
     assert PriceSpoken("pet_hair", "suv") in view
     read_backs = [s for s in call.sent if s.kind is SpeechKind.READ_BACK]
-    assert [e for e in view if isinstance(e, QuoteRead)] == [QuoteRead(call.session.version)] * len(
-        read_backs
-    )
+    read = SelectionView("suv", "full", ("pet_hair",))
+    assert [e for e in view if isinstance(e, QuoteRead)] == [
+        QuoteRead(call.session.version, read)
+    ] * len(read_backs)
     prices = [s for s in call.sent if s.kind is SpeechKind.PRICE]
     assert len([e for e in view if isinstance(e, PriceSpoken)]) == len(prices) == 1
     assert [e.line for e in view if isinstance(e, FixedLineSpoken)] == [
@@ -280,7 +300,8 @@ def test_events_are_recorded_when_sent_not_when_played(call):
     assert not any(isinstance(e, QuoteRead) for e in call.session.view)
     call.session.on_tokens_played("Okay.")
     call.session.on_agent_speaking_off()
-    assert call.session.view[-1] == QuoteRead(2)  # two changes, so version 2
+    # Two changes, so version 2, stating what it reads.
+    assert call.session.view[-1] == QuoteRead(2, SelectionView("suv", "full", ()))
     assert call.session.state is State.COLLECTING  # sent, not yet heard
 
 

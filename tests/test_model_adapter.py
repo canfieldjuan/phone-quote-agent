@@ -189,7 +189,7 @@ def test_each_attempt_goes_to_its_model_with_that_models_settings(
             "thinking": {"type": thinking},
             "output_config": {"effort": effort},
             "cache_control": {"type": "ephemeral"},
-            "messages": render(VIEW),
+            "messages": render(VIEW, view),
             "stream": True,
         }
     ]
