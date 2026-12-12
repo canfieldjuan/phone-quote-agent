@@ -466,16 +466,14 @@ def _replies(scenario, arm=None):
 
 
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
-    """The second recorded run as contract 6.3 and 6.4 state it, so the rows
-    above exercise the rules: no first-turn answer wrote a reply; one price
-    answer wrote only a reply that asks nothing, which the next question
-    follows; nine of the ten production off-menu answers wrote reply text,
-    which the decline replaces, and one wrote none. The first run's reply that
-    was only a note is tested in test_money_channel."""
+    """The third recorded run, the one row 5e made, so the rows above exercise
+    the rules of 6.3 and 6.4: no first-turn or price answer wrote a reply, so
+    the next question follows each; five of the ten production off-menu
+    answers wrote reply text, which the decline replaces, and five wrote none.
+    The second run's price reply that asks nothing and the first run's reply
+    that was only a note are tested in test_money_channel."""
     assert _replies("first_turn") == [None] * 14
-    price = _replies("price_question")
-    assert len(price) == 14
-    assert [reply for reply in price if reply is not None] == ["I'll look up that price for you."]
+    assert _replies("price_question") == [None] * 14
     off_menu = _replies("off_menu", "production")
     assert len(off_menu) == 10
-    assert sum(reply is not None for reply in off_menu) == 9
+    assert sum(reply is not None for reply in off_menu) == 5
