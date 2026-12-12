@@ -302,6 +302,8 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
 # An accepted change beside the decline keeps the reply (contract 6.3), so the
 # off-menu line goes out behind it.
 REPLY_THEN_OFF_MENU = [SetVehicleClass("sedan"), DeclineOffMenu()]
+# The next question once a vehicle class is set and no package is (contract 6.3).
+PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
 
 
 def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):
@@ -462,7 +464,9 @@ def test_after_a_send_fails_later_messages_are_dropped_and_the_call_goes_on(menu
         await settle()
         socket.push(played("Sure thing."), AGENT_OFF)  # the off-menu line follows
         await settle()
-        socket.push(played(FIXED_LINES.off_menu), AGENT_OFF, prompt("A truck."))
+        socket.push(played(FIXED_LINES.off_menu), AGENT_OFF)  # then the package question
+        await settle()
+        socket.push(played(PACKAGE_QUESTION), AGENT_OFF, prompt("A truck."))
         await settle()
         # The session still handles events: the next turn reached the model.
         assert [r for r, _ in model.requests][-1] == RequestModel(2, 1, "A truck.")
@@ -471,8 +475,11 @@ def test_after_a_send_fails_later_messages_are_dropped_and_the_call_goes_on(menu
 
     with caplog.at_level(logging.WARNING, logger="phone_quote_agent.relay"):
         run(script())
+    # One line for each message after the failed send: the off-menu line and
+    # the package question.
     assert about_the_call(caplog) == [
         "send failed: ConnectionError",
+        "message for a closed socket dropped",
         "message for a closed socket dropped",
     ]
 
@@ -595,7 +602,7 @@ def test_a_request_answered_before_its_deadline_is_applied_and_not_cancelled(men
         await ask(socket)
         model.pending[0].set_result(ModelAnswer([SetVehicleClass("sedan")], "A sedan."))
         await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)  # past the deadline
-        assert socket.texts() == ["A sedan."]
+        assert socket.texts() == ["A sedan.", PACKAGE_QUESTION]
         assert len(model.requests) == 1
         socket.hang_up()
         await task

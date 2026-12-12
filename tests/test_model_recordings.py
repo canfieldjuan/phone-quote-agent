@@ -294,11 +294,14 @@ def test_the_recordings_hold_no_value_the_api_assigned():
 HEARD = {
     # No reply text beside set_vehicle_class: the package question.
     "first_turn": [SpeechKind.ASK_PACKAGE],
-    # No reply text, or only a note, beside say_price: the price, then the package question.
+    # After the spoken reply text, if there is any: the price, then the package
+    # question, because no recorded price reply asks anything.
     "price_question": [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE],
     # A decline-only response: the off-menu line once, no reply text, then the package question.
     "off_menu": [SpeechKind.OFF_MENU, SpeechKind.ASK_PACKAGE],
 }
+# The scenarios whose recorded reply text, when there is any, is spoken first.
+REPLY_SPOKEN = {"first_turn", "price_question"}
 
 
 def heard(menu, row):
@@ -325,17 +328,35 @@ def heard(menu, row):
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     said = heard(menu, row)
-    assert [s.kind for s in said] == HEARD[row["scenario"]]
+    expected = HEARD[row["scenario"]]
+    reply = row["outcome"]["reply"]
+    if reply is not None and row["scenario"] in REPLY_SPOKEN:
+        expected = [SpeechKind.MODEL_REPLY, *expected]
+    assert [s.kind for s in said] == expected
+    if expected[0] is SpeechKind.MODEL_REPLY:
+        assert said[0].text == reply
     assert not any("(" in s.text or ")" in s.text for s in said)
 
 
-def test_the_recorded_note_and_the_recorded_declines_are_in_those_rows():
-    """The rows above include the reply that was only a note and the declines
-    that came with their own reply text, so the rules are exercised on them."""
-    replies = {
-        r["scenario"]: [x["outcome"]["reply"] for x in EXCHANGES if x["scenario"] == r["scenario"]]
+def _replies(scenario, arm=None):
+    return [
+        r["outcome"]["reply"]
         for r in EXCHANGES
-    }
-    assert any(reply and reply.startswith("(") for reply in replies["price_question"])
-    assert sum(reply is not None for reply in replies["off_menu"]) >= 10
-    assert all(reply is None for reply in replies["first_turn"])
+        if r["scenario"] == scenario and arm in (None, r["arm"])
+    ]
+
+
+def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
+    """The second recorded run as contract 6.3 and 6.4 state it, so the rows
+    above exercise the rules: no first-turn answer wrote a reply; one price
+    answer wrote only a reply that asks nothing, which the next question
+    follows; nine of the ten production off-menu answers wrote reply text,
+    which the decline replaces, and one wrote none. The first run's reply that
+    was only a note is tested in test_money_channel."""
+    assert _replies("first_turn") == [None] * 14
+    price = _replies("price_question")
+    assert len(price) == 14
+    assert [reply for reply in price if reply is not None] == ["I'll look up that price for you."]
+    off_menu = _replies("off_menu", "production")
+    assert len(off_menu) == 10
+    assert sum(reply is not None for reply in off_menu) == 9

@@ -349,13 +349,14 @@ class CallSession:
         if self.state is not State.HANDOFF:
             # Order of speech from one response (6.3): reply text, the neutral
             # line if the backstop held anything back, the proposals' lines, then
-            # the next question if one is owed. A response whose only accepted
-            # proposal is decline_off_menu answers with the off-menu line alone:
-            # its reply text is not spoken, screened or recorded.
+            # the next question if the spoken reply text asks nothing. A response
+            # whose only accepted proposal is decline_off_menu answers with the
+            # off-menu line alone: its reply text is not spoken, screened or
+            # recorded.
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
-            screened = ScreenedReply("", held_back=False)
+            screened = ScreenedReply("", held_back=False, asks=False)
             if not declined_only:
                 screened = screen_reply(reply_text or "")
             if screened.text:
@@ -365,15 +366,16 @@ class CallSession:
             if screened.held_back:
                 self._queue.append((SpeechKind.NEUTRAL, self._lines.neutral, None))
             self._queue.extend(lines)
-            if not screened.text:
+            if not screened.asks:
                 self._ask_next_question(lines)
         self._pump()
         return self._drain()
 
     def _ask_next_question(self, lines: Sequence[Queued]) -> None:
-        """6.3 "The next question": no reply text of the response is spoken, so
-        ask for the first missing part of an incomplete quote while collecting.
-        Add-ons are optional, and a complete quote gets its read-back instead."""
+        """6.3 "The next question": no spoken reply text of the response asks the
+        caller anything, so ask for the first missing part of an incomplete
+        quote while collecting. Add-ons are optional, and a complete quote gets
+        its read-back instead."""
         selection = self._form.selection
         if self.state is not State.COLLECTING or selection.is_complete:
             return
