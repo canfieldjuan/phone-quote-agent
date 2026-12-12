@@ -546,7 +546,9 @@ def test_a_second_result_for_the_same_turn_is_discarded(call):
 def test_interrupt_abandons_the_model_request_and_queued_speech(call):
     call.hear(OPENING)
     call.say("A sedan.")
-    call.model([DeclineOffMenu()], reply="One moment.")
+    # An accepted change beside the decline keeps the reply (6.3), so the
+    # off-menu line waits behind it.
+    call.model([SetVehicleClass("sedan"), DeclineOffMenu()], reply="One moment.")
     assert call.last_say().kind is SpeechKind.MODEL_REPLY
     turn = call.session.turn
     call.talk_over("Full detail.")
@@ -677,7 +679,9 @@ def test_model_result_after_the_connection_closed_is_ignored(call):
 def test_a_blank_model_reply_is_not_spoken(call, reply):
     call.hear(OPENING)
     call.say("Hmm.")
-    assert call.model([], reply=reply) == []
+    out = call.model([], reply=reply)
+    # Only the next question (6.3): no vehicle class yet.
+    assert [s.kind for s in out if isinstance(s, Say)] == [SpeechKind.ASK_VEHICLE]
 
 
 @pytest.mark.parametrize("reason", [["caller_asked"], {"caller_asked": 1}])

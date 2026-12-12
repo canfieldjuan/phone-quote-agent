@@ -67,6 +67,10 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
         "The agent asked the caller what kind of vehicle they have, because no vehicle class "
         "is set yet."
     ),
+    SpeechKind.ASK_PACKAGE.value: (
+        "The agent asked the caller which package they want, naming each package on the menu, "
+        "because a vehicle class is set and no package is."
+    ),
     SpeechKind.NEUTRAL.value: (
         "A sentence of your reply spoke about money, so it was not said. The agent told the "
         "caller instead that it can only give prices from the menu."

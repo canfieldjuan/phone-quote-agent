@@ -32,7 +32,15 @@ import httpx2
 import pytest
 from test_model_adapter import FAKE_KEY, Transport, sse
 
-from model_runs.__main__ import ARMS, REPLY_DEADLINE_SECONDS, plan, scenario_request, summarize
+from model_runs.__main__ import (
+    ARMS,
+    REPLY_DEADLINE_SECONDS,
+    SCENARIOS,
+    ScriptedCall,
+    plan,
+    scenario_request,
+    summarize,
+)
 from phone_quote_agent.model_adapter import create_client
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.relay import ModelAnswer
@@ -42,9 +50,11 @@ from phone_quote_agent.session import (
     DeclineOffMenu,
     RemoveAddOn,
     RequestHandoff,
+    Say,
     SayPrice,
     SetPackage,
     SetVehicleClass,
+    SpeechKind,
 )
 
 RECORDINGS = Path(__file__).resolve().parent / "recordings" / "model_runs"
@@ -202,9 +212,43 @@ def test_every_production_answer_fit_the_reply_deadline():
     assert max(r["answer_seconds"] for r in production) <= deadline
 
 
+def _summary_matches(summary, exchanges):
+    """The summary is the tool's summary of these exchanges. Its estimated
+    total is the exact cost of every request rounded to four places, while each
+    row records its own cost rounded to six, so the total rebuilt from the rows
+    may differ by at most the two roundings: half a unit in the fourth place,
+    plus half a unit in the sixth for each row."""
+    recorded = sum(r["dollars"] for r in exchanges)
+    rebuilt = summarize(exchanges, SimpleNamespace(sent=len(exchanges), dollars=recorded), None)
+    bound = 0.5e-4 + len(exchanges) * 0.5e-6
+    exact = abs(summary["estimated_dollars"] - recorded) <= bound
+    rest = {k: v for k, v in summary.items() if k != "estimated_dollars"}
+    return exact and rest == {k: v for k, v in rebuilt.items() if k != "estimated_dollars"}
+
+
 def test_the_summary_is_computed_from_the_exchanges():
-    transport = SimpleNamespace(sent=len(EXCHANGES), dollars=sum(r["dollars"] for r in EXCHANGES))
-    assert summarize(EXCHANGES, transport, None) == SUMMARY
+    assert _summary_matches(SUMMARY, EXCHANGES)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + 0.0002, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - 0.0002, 4)},
+        {"requests_sent": SUMMARY["requests_sent"] - 1},
+        {"stopped_early": "the request cap"},
+    ],
+    ids=["total-high", "total-low", "requests", "stopped"],
+)
+def test_a_summary_that_is_not_the_exchanges_is_refused(change):
+    assert not _summary_matches({**SUMMARY, **change}, EXCHANGES)
+
+
+def test_a_summary_whose_group_differs_is_refused():
+    groups = json.loads(json.dumps(SUMMARY["groups"]))
+    first = next(iter(groups.values()))
+    first["usable"] -= 1
+    assert not _summary_matches({**SUMMARY, "groups": groups}, EXCHANGES)
 
 
 API_ID_PREFIXES = ("msg_", "req_", "toolu_", "srvtoolu_", "sk-ant-")
@@ -242,3 +286,77 @@ def test_the_recordings_hold_no_value_the_api_assigned():
     for name in ("requests.jsonl", "exchanges.jsonl", "summary.json"):
         text = (RECORDINGS / name).read_text(encoding="utf-8")
         assert not [prefix for prefix in API_ID_PREFIXES if prefix in text], name
+
+
+# What the caller hears (contract 6.3, section 12 item 5 (i) to (k)): each
+# recorded answer applied by the real call session at the point of its
+# situation, every line heard in full.
+HEARD = {
+    # No reply text beside set_vehicle_class: the package question.
+    "first_turn": [SpeechKind.ASK_PACKAGE],
+    # After the spoken reply text, if there is any: the price, then the package
+    # question, because no recorded price reply asks anything.
+    "price_question": [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE],
+    # A decline-only response: the off-menu line once, no reply text, then the package question.
+    "off_menu": [SpeechKind.OFF_MENU, SpeechKind.ASK_PACKAGE],
+}
+# The scenarios whose recorded reply text, when there is any, is spoken first.
+REPLY_SPOKEN = {"first_turn", "price_question"}
+
+
+def heard(menu, row):
+    """The lines the caller hears for the row's recorded answer."""
+    earlier, caller_text = SCENARIOS[row["scenario"]]
+    call = ScriptedCall(menu)
+    for turn in earlier:
+        call.turn(turn)
+    request = call.ask(caller_text)
+    answer = recorded_answer(row)
+    pending = call.session.on_model_result(
+        request.turn, request.attempt, list(answer.proposals), answer.reply_text
+    )
+    said = []
+    while pending:
+        effect, *pending = pending
+        if isinstance(effect, Say):
+            said.append(effect)
+            pending += call.session.on_tokens_played(effect.text)
+            pending += call.session.on_agent_speaking_off()
+    return said
+
+
+@pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
+def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
+    said = heard(menu, row)
+    expected = HEARD[row["scenario"]]
+    reply = row["outcome"]["reply"]
+    if reply is not None and row["scenario"] in REPLY_SPOKEN:
+        expected = [SpeechKind.MODEL_REPLY, *expected]
+    assert [s.kind for s in said] == expected
+    if expected[0] is SpeechKind.MODEL_REPLY:
+        assert said[0].text == reply
+    assert not any("(" in s.text or ")" in s.text for s in said)
+
+
+def _replies(scenario, arm=None):
+    return [
+        r["outcome"]["reply"]
+        for r in EXCHANGES
+        if r["scenario"] == scenario and arm in (None, r["arm"])
+    ]
+
+
+def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
+    """The second recorded run as contract 6.3 and 6.4 state it, so the rows
+    above exercise the rules: no first-turn answer wrote a reply; one price
+    answer wrote only a reply that asks nothing, which the next question
+    follows; nine of the ten production off-menu answers wrote reply text,
+    which the decline replaces, and one wrote none. The first run's reply that
+    was only a note is tested in test_money_channel."""
+    assert _replies("first_turn") == [None] * 14
+    price = _replies("price_question")
+    assert len(price) == 14
+    assert [reply for reply in price if reply is not None] == ["I'll look up that price for you."]
+    off_menu = _replies("off_menu", "production")
+    assert len(off_menu) == 10
+    assert sum(reply is not None for reply in off_menu) == 9
