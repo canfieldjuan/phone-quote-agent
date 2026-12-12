@@ -117,6 +117,7 @@ class ClaudeModel:
             {"type": "text", "text": system_prompt(menu), "cache_control": {"type": "ephemeral"}}
         ]
         self._tools = tool_definitions(menu)
+        self._menu = menu
 
     def request_body(self, request: RequestModel, view: Sequence[ViewEvent]) -> dict[str, Any]:
         """The parameters of one request: attempt 1 to the primary, attempt 2 to
@@ -134,7 +135,7 @@ class ClaudeModel:
             "output_config": {"effort": settings.effort},
             # Automatic caching of the conversation, which only grows.
             "cache_control": {"type": "ephemeral"},
-            "messages": render(view),
+            "messages": render(view, self._menu),
         }
 
     async def answer(self, request: RequestModel, view: tuple[ViewEvent, ...]) -> ModelAnswer:

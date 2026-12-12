@@ -2,9 +2,10 @@
 
 `system_prompt` is built once per menu from the menu view: the instructions
 and the menu's ids, labels and descriptions, with no price. `render` turns the
-call's view events into the Messages API `messages` list. Both read only the
-model view, the adapter's one input (section 2), so nothing here can show the
-model an amount: no event and no menu view field holds one.
+call's view events into the Messages API `messages` list, with labels from the
+menu view. Both read only the model view, the adapter's one input (section 2),
+so nothing here can show the model an amount: no event and no menu view field
+holds one.
 
 How the view is shown:
 
@@ -19,8 +20,11 @@ How the view is shown:
   revision 11).
 - What the call session said, its fixed lines, read-backs and price answers,
   are notes in parentheses in the user message, never the model's own words.
-  A note names a read-back's version and a price answer's ids, never an
-  amount.
+  A note names a read-back's version and what it read, and a price answer's
+  ids, never an amount.
+- The current quote is a note just before the caller's words: each part by
+  label and id, add-ons in menu order (6.3, "The current quote"). Every one
+  stays where it was recorded, so the input only grows.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from typing import Any
 from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
     CallerSpeech,
+    CurrentQuote,
     FixedLineSpoken,
     ItemView,
     MenuView,
@@ -39,6 +44,7 @@ from phone_quote_agent.model_view import (
     ProposalName,
     ProposalOutcome,
     QuoteRead,
+    SelectionView,
     ViewEvent,
 )
 from phone_quote_agent.session import SpeechKind
@@ -121,17 +127,23 @@ progress with the caller, call request_handoff with cannot_understand.
 
 Lines that begin "Caller:" are the caller's speech as transcribed, which can \
 contain errors. Lines in parentheses are notes about what the agent said or \
-what happened in the call; they are not the caller's words. A tool result \
-tells you whether your call was accepted; a rejected call changed nothing.
+what happened in the call; they are not the caller's words. The note just \
+before the caller's words says what the quote holds now, and only your tool \
+calls change the quote. A tool result tells you whether your call was \
+accepted; a rejected call changed nothing.
 
 Menu
 
 {menu}"""
 
 
-def render(events: Iterable[ViewEvent]) -> list[Message]:
-    """The `messages` list for one request, from the view in recorded order."""
+def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
+    """The `messages` list for one request, from the view in recorded order.
+    The menu view gives the labels the quote notes name."""
     events = list(events)
+    labels = {
+        item.id: item.label for item in (*menu.vehicle_classes, *menu.packages, *menu.add_ons)
+    }
     replies = {e.turn: e.text for e in events if isinstance(e, ModelReply)}
     outcomes: dict[int, list[ProposalOutcome]] = {}
     for event in events:
@@ -163,10 +175,12 @@ def render(events: Iterable[ViewEvent]) -> list[Message]:
             case FixedLineSpoken(line=line):
                 note = FIXED_LINE_NOTES.get(line, f"The agent said its fixed {line} line.")
                 add("user", [_text(f"({note})")])
-            case QuoteRead(version=version):
+            case CurrentQuote(selection=selection):
+                add("user", [_text(f"(The quote now holds: {_parts(selection, labels)}.)")])
+            case QuoteRead(version=version, selection=selection):
                 note = (
-                    f"(The agent read the quote back to the caller as version {version} "
-                    "and asked them to confirm it.)"
+                    f"(The agent read the quote back to the caller as version {version}: "
+                    f"{_parts(selection, labels)}. It asked them to confirm it.)"
                 )
                 add("user", [_text(note)])
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
@@ -207,6 +221,25 @@ def _response(
             result["is_error"] = True
         results.append(result)
     return calls, results + unnamed
+
+
+def _parts(selection: SelectionView, labels: Mapping[str, str]) -> str:
+    """Each part of a selection by label and menu id. Built from ids and menu
+    labels only, and a money-shaped label is refused at menu load (6.3)."""
+
+    def named(item_id: str) -> str:
+        return f"{labels[item_id]} (id {item_id})"
+
+    vehicle = selection.vehicle_class
+    package = selection.package
+    add_ons = ", ".join(named(item_id) for item_id in selection.add_ons) or "none"
+    return "; ".join(
+        [
+            f"vehicle class {named(vehicle) if vehicle is not None else 'not set'}",
+            f"package {named(package) if package is not None else 'not set'}",
+            f"add-ons {add_ons}",
+        ]
+    )
 
 
 def _text(text: str) -> Block:

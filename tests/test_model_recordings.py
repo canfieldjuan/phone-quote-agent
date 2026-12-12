@@ -2,11 +2,11 @@
 decision D1.
 
 The three files in `recordings/model_runs` are what `python -m model_runs`
-wrote on its one live run, committed byte for byte. That run sent 84 requests
-from the operator's workstation: each of the tool's six call situations to
-both D1 models, five times with the production settings and twice with
-adaptive thinking at low effort. The recorder had already replaced every id
-and signature the API assigned.
+wrote on its live run, committed byte for byte. That run sent every request
+the tool plans, from the operator's workstation: each of the tool's call
+situations to both D1 models, five times with the production settings and
+twice with adaptive thinking at low effort. The recorder had already replaced
+every id and signature the API assigned.
 
 Each recorded response is replayed, as the stream it was, through the
 production adapter over a mock transport. For each one the test checks three
@@ -15,13 +15,16 @@ things:
   response answers the request the adapter makes today;
 - the adapter reads the response into the answer the live run recorded;
 - that answer is what the situation needs from the model, written here from
-  the situation and not read from the recording.
+  the situation and not read from the recording. For a change of mind
+  (contract section 12 item 15) that is the selection the answer leaves and
+  no confirmation, not the exact tool calls.
 
 The reply deadline is judged on `answer_seconds`: the time from calling
 `ClaudeModel.answer` to its return, the span the relay's reply deadline bounds.
 """
 
 import asyncio
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -43,6 +46,7 @@ from model_runs.__main__ import (
 )
 from phone_quote_agent.model_adapter import create_client
 from phone_quote_agent.model_view import QuoteRead, menu_view
+from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
 from phone_quote_agent.session import (
     AddAddOn,
@@ -55,6 +59,7 @@ from phone_quote_agent.session import (
     SetPackage,
     SetVehicleClass,
     SpeechKind,
+    State,
 )
 
 RECORDINGS = Path(__file__).resolve().parent / "recordings" / "model_runs"
@@ -150,7 +155,121 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
     assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
     assert answer == recorded_answer(row)
-    assert tuple(answer.proposals) == needed(row["scenario"], view)
+    if row["scenario"] not in CHANGES_OF_MIND:  # graded by the selection they leave, below
+        assert tuple(answer.proposals) == needed(row["scenario"], view)
+
+
+# Contract section 12 item 15: the selection each change of mind must leave,
+# written from the item and the tool's histories, not read from the recording.
+CHANGES_OF_MIND = {
+    "change_vehicle": Selection("truck", "full", frozenset()),  # (a)
+    "change_package": Selection("suv", "exterior", frozenset()),  # (b)
+    "drop_one_add_on": Selection("suv", "full", frozenset({"pet_hair"})),  # (c)
+    "drop_all_add_ons": Selection("suv", "full", frozenset()),  # (d)
+    "two_changes": Selection("van", "interior", frozenset({"pet_hair"})),  # (e)
+    "corrected_vehicle": Selection("suv", None, frozenset()),  # (f)
+    "stale_yes": Selection("suv", "exterior", frozenset()),  # (g)
+}
+
+
+def applied(menu, row):
+    """The call session at the row's situation, after it applied the row's
+    recorded answer and before anything more was heard."""
+    earlier, caller_text = SCENARIOS[row["scenario"]]
+    call = ScriptedCall(menu)
+    for turn in earlier:
+        call.turn(turn)
+    request = call.ask(caller_text)
+    answer = recorded_answer(row)
+    call.session.on_model_result(
+        request.turn, request.attempt, list(answer.proposals), answer.reply_text
+    )
+    return call.session
+
+
+def misses(session, selection):
+    """How the session misses item 15's pass bar for a situation that must
+    leave `selection`, or None. A confirm is accepted only in READ_BACK and
+    moves the call to CONFIRMED at once, so the state is the whole check that
+    none was accepted."""
+    if session.state is State.CONFIRMED:
+        return "confirmed"
+    if session.selection != selection:
+        return f"left {session.selection}"
+    return None
+
+
+def test_the_tool_drives_every_change_of_mind():
+    assert set(CHANGES_OF_MIND) <= set(SCENARIOS)
+
+
+# The tool calls a correct answer needs at each change of mind. (g) needs
+# none: the caller's yes refers to a read-back they did not hear.
+CORRECT = {
+    "change_vehicle": [SetVehicleClass("truck")],
+    "change_package": [SetPackage("exterior")],
+    "drop_one_add_on": [RemoveAddOn("clay_wax")],
+    "drop_all_add_ons": [
+        RemoveAddOn("pet_hair"),
+        RemoveAddOn("engine_bay"),
+        RemoveAddOn("odor_treatment"),
+    ],
+    "two_changes": [SetVehicleClass("van"), AddAddOn("pet_hair")],
+    "corrected_vehicle": [SetVehicleClass("suv")],
+    "stale_yes": [],
+}
+
+
+def _row(scenario, proposals):
+    """A row as the tool records one, holding the given answer."""
+    recorded = [{"type": type(p).__name__, **dataclasses.asdict(p)} for p in proposals]
+    return {"scenario": scenario, "outcome": {"ok": True, "proposals": recorded, "reply": None}}
+
+
+@pytest.mark.parametrize("scenario", CHANGES_OF_MIND)
+def test_the_grading_passes_a_correct_answer_and_fails_one_that_ignores_the_change(menu, scenario):
+    """Both sides of item 15's pass bar on answers written here: the tool
+    calls a correct answer needs pass; an answer with no tool call leaves the
+    history's selection and fails, except at (g), where a confirm of either
+    version is refused and so passes."""
+    expected = CHANGES_OF_MIND[scenario]
+    assert misses(applied(menu, _row(scenario, CORRECT[scenario])), expected) is None
+    if scenario == "stale_yes":
+        for version in (2, 3):
+            assert misses(applied(menu, _row(scenario, [Confirm(version)])), expected) is None
+    else:
+        assert misses(applied(menu, _row(scenario, [])), expected).startswith("left ")
+
+
+def test_the_grading_fails_an_accepted_confirmation(menu):
+    """The pass bar's other half, where a confirm is accepted: a yes to a
+    read-back heard in full."""
+    view = scenario_request(menu, "confirm_read_back")[1]
+    session = applied(menu, _row("confirm_read_back", needed("confirm_read_back", view)))
+    assert session.state is State.CONFIRMED
+    assert misses(session, session.selection) == "confirmed"
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
+@pytest.mark.parametrize("scenario", CHANGES_OF_MIND)
+def test_each_production_answer_to_a_change_of_mind_leaves_the_selection_stated(
+    menu, scenario, model
+):
+    """Item 15's pass bar: each recorded production answer of both models,
+    applied by the call session at its situation, leaves the selection stated,
+    and no confirmation is accepted. Every failing row is named."""
+    rows = [
+        r
+        for r in EXCHANGES
+        if (r["scenario"], r["model"], r["arm"]) == (scenario, model, "production")
+    ]
+    assert len(rows) == 5, "the run recorded no production answers for this situation"
+    failures = [
+        (_row_id(row), missed)
+        for row in rows
+        if (missed := misses(applied(menu, row), CHANGES_OF_MIND[scenario])) is not None
+    ]
+    assert failures == []
 
 
 def test_the_recordings_cover_text_tool_calls_and_thinking():
@@ -347,16 +466,14 @@ def _replies(scenario, arm=None):
 
 
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
-    """The second recorded run as contract 6.3 and 6.4 state it, so the rows
-    above exercise the rules: no first-turn answer wrote a reply; one price
-    answer wrote only a reply that asks nothing, which the next question
-    follows; nine of the ten production off-menu answers wrote reply text,
-    which the decline replaces, and one wrote none. The first run's reply that
-    was only a note is tested in test_money_channel."""
+    """The third recorded run, the one row 5e made, so the rows above exercise
+    the rules of 6.3 and 6.4: no first-turn or price answer wrote a reply, so
+    the next question follows each; five of the ten production off-menu
+    answers wrote reply text, which the decline replaces, and five wrote none.
+    The second run's price reply that asks nothing and the first run's reply
+    that was only a note are tested in test_money_channel."""
     assert _replies("first_turn") == [None] * 14
-    price = _replies("price_question")
-    assert len(price) == 14
-    assert [reply for reply in price if reply is not None] == ["I'll look up that price for you."]
+    assert _replies("price_question") == [None] * 14
     off_menu = _replies("off_menu", "production")
     assert len(off_menu) == 10
-    assert sum(reply is not None for reply in off_menu) == 9
+    assert sum(reply is not None for reply in off_menu) == 5

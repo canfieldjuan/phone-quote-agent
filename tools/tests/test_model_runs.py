@@ -23,7 +23,17 @@ from model_runs.guard import (
 from model_runs.record import LeakError, Scrubber, build, check
 from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_adapter import ClaudeModel, create_client
-from phone_quote_agent.model_view import menu_view
+from phone_quote_agent.model_view import (
+    CallerSpeech,
+    CurrentQuote,
+    ProposalOutcome,
+    QuoteRead,
+    Reason,
+    SelectionView,
+    menu_view,
+)
+from phone_quote_agent.quote_form import Selection
+from phone_quote_agent.session import Confirm, Say, SpeechKind, State
 
 FAKE_KEY = "sk-ant-test-model-key-not-a-real-secret"
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
@@ -331,8 +341,8 @@ def lines(path):
 
 
 def test_the_plan_fits_the_caps_fixed_in_code():
-    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (120, 1.00)
-    assert len(entry.plan()) == 84 <= entry.MAX_REQUESTS
+    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (200, 1.00)
+    assert len(entry.plan()) == 182 <= entry.MAX_REQUESTS
 
 
 def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
@@ -350,10 +360,10 @@ def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
         for raw in ("req_header", "msg_test", "toolu_test", "Sig", "Red"):
             assert f"{raw}{n:04d}" not in everything
     rows = lines(out / "exchanges.jsonl")
-    assert len(rows) == 84 and all(row["outcome"]["ok"] for row in rows)
+    assert len(rows) == 182 and all(row["outcome"]["ok"] for row in rows)
     summary = json.loads(written["summary.json"])
-    assert summary["requests_sent"] == 84 and summary["stopped_early"] is None
-    assert summary["groups"][f"{SONNET} production"]["sent"] == 30
+    assert summary["requests_sent"] == 182 and summary["stopped_early"] is None
+    assert summary["groups"][f"{SONNET} production"]["sent"] == 65
 
 
 def test_the_production_arm_sends_the_adapters_own_request(tmp_path, capsys):
@@ -394,7 +404,82 @@ def test_the_situations_are_the_ones_named():
     request, view = entry.scenario_request(menu, "confirm_read_back")
     last = ClaudeModel(client, menu_view(menu)).request_body(request, view)["messages"][-1]
     texts = [b["text"] for b in last["content"] if b["type"] == "text"]
-    assert "read the quote back" in texts[-2] and texts[-1] == "Caller: Yes, that's right."
+    assert "read the quote back" in texts[-3] and texts[-1] == "Caller: Yes, that's right."
+    assert texts[-2].startswith("(The quote now holds: ")
+
+
+# Contract section 12 item 15: the state each change-of-mind history reaches
+# through the real call session, just before the caller's measured words. A
+# call in READ_BACK has heard its read-back in full and said nothing since
+# (rule 2).
+HISTORIES = {
+    "change_vehicle": (State.READ_BACK, Selection("suv", "full", frozenset())),
+    "change_package": (State.READ_BACK, Selection("suv", "full", frozenset())),
+    "drop_one_add_on": (
+        State.READ_BACK,
+        Selection("suv", "full", frozenset({"pet_hair", "clay_wax"})),
+    ),
+    "drop_all_add_ons": (
+        State.READ_BACK,
+        Selection("suv", "full", frozenset({"pet_hair", "engine_bay", "odor_treatment"})),
+    ),
+    "two_changes": (State.READ_BACK, Selection("suv", "interior", frozenset())),
+    "corrected_vehicle": (State.COLLECTING, Selection("sedan", None, frozenset())),
+}
+
+
+def history(name):
+    earlier, caller_text = entry.SCENARIOS[name]
+    call = entry.ScriptedCall(load_menu(entry.MENU_PATH))
+    for turn in earlier:
+        call.turn(turn)
+    return call, caller_text
+
+
+@pytest.mark.parametrize("name", HISTORIES)
+def test_each_change_of_mind_history_reaches_its_stated_state(name):
+    call, caller_text = history(name)
+    state, selection = HISTORIES[name]
+    assert (call.session.state, call.session.selection) == (state, selection)
+    reads = [e for e in call.session.view if isinstance(e, QuoteRead)]
+    if state is State.READ_BACK:
+        assert reads[-1].version == call.session.version
+    else:
+        assert reads == []  # (f): no package yet, so nothing was read back
+    call.ask(caller_text)
+    assert call.session.selection == selection
+
+
+def test_the_stale_yes_follows_a_read_back_heard_in_full_and_one_talked_over():
+    """(g): the read-back of version 2 is heard in full, a change makes
+    version 3, and the caller talks over its read-back before any of it is
+    played, then says yes. Neither version can be confirmed."""
+    earlier, caller_text = entry.SCENARIOS["stale_yes"]
+    for version in (2, 3):
+        call = entry.ScriptedCall(load_menu(entry.MENU_PATH))
+        *heard, talked_over = earlier
+        for turn in heard:
+            call.turn(turn)
+        assert (call.session.state, call.session.version) == (State.READ_BACK, 2)
+        call.turn(talked_over)
+        assert talked_over.interrupted
+        # Version 3's read-back was sent, then ended by the interrupt unheard.
+        assert isinstance(call.session.view[-1], QuoteRead) and call.session.view[-1].version == 3
+        assert (call.session.state, call.session.pending_read_back) == (State.COLLECTING, None)
+        request = call.ask(caller_text)
+        assert call.session.selection == Selection("suv", "exterior", frozenset())
+        view = call.session.view
+        assert [type(e) for e in view[-3:]] == [QuoteRead, CurrentQuote, CallerSpeech]
+        assert view[-3].version == 3
+        effects = call.session.on_model_result(
+            request.turn, request.attempt, [Confirm(version)], None
+        )
+        outcome = [e for e in call.session.view if isinstance(e, ProposalOutcome)][-1]
+        assert (outcome.accepted, outcome.reason) == (False, Reason.NOTHING_HEARD)
+        assert call.session.state is State.COLLECTING
+        # The read-back talked over ended unheard, so version 3 is read again.
+        assert [e.kind for e in effects if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+        assert call.session.view[-1] == QuoteRead(3, SelectionView("suv", "exterior", ()))
 
 
 def test_an_http_error_skips_the_rest_of_that_situation_and_the_run_goes_on(tmp_path, capsys):
@@ -410,7 +495,7 @@ def test_an_http_error_skips_the_rest_of_that_situation_and_the_run_goes_on(tmp_
     assert code == 0
     rows = lines(out / "exchanges.jsonl")
     failed = [r for r in rows if r["status"] == 400]
-    assert len(failed) == 1 and len(rows) == 84 - 4
+    assert len(failed) == 1 and len(rows) == 182 - 4
     assert failed[0]["outcome"] == {"ok": False, "error": "BadRequestError"}
     assert failed[0]["response"]["request_id"].startswith("scrubbed_request_id_")
     assert "req_body" not in (out / "exchanges.jsonl").read_text()
@@ -503,7 +588,7 @@ def test_a_body_lost_mid_run_is_recorded_and_the_run_goes_on(tmp_path, capsys):
     assert entry.main([str(out)], {"ANTHROPIC_API_KEY": FAKE_KEY}, inner) == 0
     capsys.readouterr()
     rows = lines(out / "exchanges.jsonl")
-    assert len(rows) == len(inner.requests) == 84
+    assert len(rows) == len(inner.requests) == 182
     lost = rows[2]
     assert (lost["status"], lost["outcome"]) == (0, {"ok": False, "error": "APIConnectionError"})
     assert lost["response"] == {"unparsed_bytes": 0}

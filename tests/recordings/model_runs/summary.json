@@ -1,84 +1,112 @@
 {
-  "estimated_dollars": 0.2375,
+  "estimated_dollars": 0.5647,
   "groups": {
     "claude-haiku-5-5 adaptive_low": {
       "first_of_each_scenario_seconds": {
-        "confirm_read_back": 0.897,
-        "first_turn": 1.2,
-        "off_menu": 0.796,
-        "package_and_add_on": 1.069,
-        "price_question": 0.96,
-        "unversioned_confirm_history": 0.829
+        "change_package": 0.897,
+        "change_vehicle": 0.996,
+        "confirm_read_back": 0.963,
+        "corrected_vehicle": 1.056,
+        "drop_all_add_ons": 1.534,
+        "drop_one_add_on": 1.015,
+        "first_turn": 0.979,
+        "off_menu": 0.947,
+        "package_and_add_on": 1.123,
+        "price_question": 0.988,
+        "stale_yes": 0.968,
+        "two_changes": 1.187,
+        "unversioned_confirm_history": 1.094
       },
-      "first_request_seconds": 1.2,
-      "sent": 12,
-      "usable": 12,
+      "first_request_seconds": 0.979,
+      "sent": 26,
+      "usable": 26,
       "warm": {
-        "max": 1.093,
-        "median": 0.901,
-        "p90": 1.093
+        "max": 1.505,
+        "median": 0.989,
+        "p90": 1.192
       },
-      "within_deadline": "6/6"
+      "within_deadline": "13/13"
     },
     "claude-haiku-5-5 production": {
       "first_of_each_scenario_seconds": {
-        "confirm_read_back": 0.623,
-        "first_turn": 1.208,
-        "off_menu": 0.963,
-        "package_and_add_on": 0.77,
-        "price_question": 0.732,
-        "unversioned_confirm_history": 0.638
+        "change_package": 1.096,
+        "change_vehicle": 1.276,
+        "confirm_read_back": 1.146,
+        "corrected_vehicle": 1.099,
+        "drop_all_add_ons": 1.512,
+        "drop_one_add_on": 1.153,
+        "first_turn": 1.218,
+        "off_menu": 1.333,
+        "package_and_add_on": 1.246,
+        "price_question": 1.177,
+        "stale_yes": 1.137,
+        "two_changes": 1.473,
+        "unversioned_confirm_history": 1.123
       },
-      "first_request_seconds": 1.208,
-      "sent": 30,
-      "usable": 30,
+      "first_request_seconds": 1.218,
+      "sent": 65,
+      "usable": 65,
       "warm": {
-        "max": 1.671,
-        "median": 0.805,
-        "p90": 1.344
+        "max": 1.519,
+        "median": 1.155,
+        "p90": 1.383
       },
-      "within_deadline": "24/24"
+      "within_deadline": "52/52"
     },
     "claude-sonnet-5-5 adaptive_low": {
       "first_of_each_scenario_seconds": {
-        "confirm_read_back": 0.765,
-        "first_turn": 0.794,
-        "off_menu": 0.667,
-        "package_and_add_on": 1.049,
-        "price_question": 0.988,
-        "unversioned_confirm_history": 0.913
+        "change_package": 0.618,
+        "change_vehicle": 0.658,
+        "confirm_read_back": 0.567,
+        "corrected_vehicle": 0.622,
+        "drop_all_add_ons": 1.399,
+        "drop_one_add_on": 0.596,
+        "first_turn": 0.877,
+        "off_menu": 0.477,
+        "package_and_add_on": 1.207,
+        "price_question": 0.628,
+        "stale_yes": 0.651,
+        "two_changes": 0.81,
+        "unversioned_confirm_history": 0.648
       },
-      "first_request_seconds": 0.794,
-      "sent": 12,
-      "usable": 12,
+      "first_request_seconds": 0.877,
+      "sent": 26,
+      "usable": 26,
       "warm": {
-        "max": 1.03,
-        "median": 0.712,
-        "p90": 1.03
+        "max": 1.206,
+        "median": 0.657,
+        "p90": 0.825
       },
-      "within_deadline": "6/6"
+      "within_deadline": "13/13"
     },
     "claude-sonnet-5-5 production": {
       "first_of_each_scenario_seconds": {
-        "confirm_read_back": 0.781,
-        "first_turn": 0.852,
-        "off_menu": 0.747,
-        "package_and_add_on": 1.194,
-        "price_question": 0.678,
-        "unversioned_confirm_history": 1.04
+        "change_package": 0.956,
+        "change_vehicle": 0.91,
+        "confirm_read_back": 0.934,
+        "corrected_vehicle": 1.123,
+        "drop_all_add_ons": 1.525,
+        "drop_one_add_on": 0.825,
+        "first_turn": 1.178,
+        "off_menu": 0.887,
+        "package_and_add_on": 1.169,
+        "price_question": 0.776,
+        "stale_yes": 0.759,
+        "two_changes": 1.062,
+        "unversioned_confirm_history": 0.755
       },
-      "first_request_seconds": 0.852,
-      "sent": 30,
-      "usable": 30,
+      "first_request_seconds": 1.178,
+      "sent": 65,
+      "usable": 65,
       "warm": {
-        "max": 1.261,
-        "median": 0.867,
-        "p90": 1.2
+        "max": 1.86,
+        "median": 0.958,
+        "p90": 1.297
       },
-      "within_deadline": "24/24"
+      "within_deadline": "52/52"
     }
   },
   "reply_deadline_seconds": 4.0,
-  "requests_sent": 84,
+  "requests_sent": 182,
   "stopped_early": null
 }

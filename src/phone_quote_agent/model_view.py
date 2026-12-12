@@ -99,8 +99,29 @@ class FixedLineSpoken:
 
 
 @dataclass(frozen=True, slots=True)
+class SelectionView:
+    """A selection as the model is shown it (6.3, "The current quote"): menu ids
+    only, taken from the quote form, with add-ons in menu order. No version and
+    no amount."""
+
+    vehicle_class: str | None
+    package: str | None
+    add_ons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentQuote:
+    """What the quote holds, recorded just before each caller speech event."""
+
+    selection: SelectionView
+
+
+@dataclass(frozen=True, slots=True)
 class QuoteRead:
+    """A read-back was sent: the version read and the selection it states."""
+
     version: int
+    selection: SelectionView
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +130,15 @@ class PriceSpoken:
     vehicle_class: str
 
 
-ViewEvent = CallerSpeech | ModelReply | ProposalOutcome | FixedLineSpoken | QuoteRead | PriceSpoken
+ViewEvent = (
+    CallerSpeech
+    | CurrentQuote
+    | ModelReply
+    | ProposalOutcome
+    | FixedLineSpoken
+    | QuoteRead
+    | PriceSpoken
+)
 
 
 @dataclass(frozen=True, slots=True)

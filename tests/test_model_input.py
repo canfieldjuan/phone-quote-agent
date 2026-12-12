@@ -21,16 +21,20 @@ from phone_quote_agent.model_input import (
 from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
     CallerSpeech,
+    CurrentQuote,
     FixedLineSpoken,
     ModelReply,
     ProposalName,
     ProposalOutcome,
     Reason,
     RecordedProposal,
+    SelectionView,
     menu_view,
 )
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.pricing import item_price, quote
+from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.session import (
     AddAddOn,
     CallSession,
@@ -47,12 +51,15 @@ from phone_quote_agent.session import (
 )
 
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+EMPTY_QUOTE = "(The quote now holds: vehicle class not set; package not set; add-ons none.)"
 
 
 class Call:
     """A real call session, driven turn by turn; every line it says is heard."""
 
     def __init__(self, menu):
+        self.menu_view = menu_view(menu)
+        self.sent = []
         self.session = CallSession("CA-test", menu, FIXED_LINES, Timing(reply_deadline_seconds=4))
         self.session.start()
         self.hear(OPENING_LINE)
@@ -65,6 +72,7 @@ class Call:
     def _heard(self, effects):
         for effect in effects:
             if isinstance(effect, Say):
+                self.sent.append(effect)
                 self.hear(effect.text)
 
     def ask(self, caller_text):
@@ -79,7 +87,7 @@ class Call:
         return request
 
     def messages(self):
-        return render(self.session.view)
+        return render(self.session.view, self.menu_view)
 
 
 @pytest.fixture
@@ -159,6 +167,7 @@ def test_the_first_request_is_the_opening_note_and_the_caller(call):
             "role": "user",
             "content": [
                 {"type": "text", "text": f"({FIXED_LINE_NOTES['opening']})"},
+                {"type": "text", "text": EMPTY_QUOTE},
                 {"type": "text", "text": "Caller: Hi, an SUV please."},
             ],
         }
@@ -184,9 +193,12 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
         {"type": "tool_result", "tool_use_id": "turn1_call0", "content": "accepted: changed"},
         {"type": "tool_result", "tool_use_id": "turn1_call1", "content": "accepted: changed"},
     ]
-    # Then what the session said after the response, then the caller.
+    # Then what the session said after the response, the current quote, then the caller.
     assert _texts(messages[2]) == [
-        "(The agent read the quote back to the caller as version 2 and asked them to confirm it.)",
+        "(The agent read the quote back to the caller as version 2: vehicle class SUV (id suv); "
+        "package full detail (id full); add-ons none. It asked them to confirm it.)",
+        "(The quote now holds: vehicle class SUV (id suv); package full detail (id full); "
+        "add-ons none.)",
         "Caller: Yes, that's right.",
     ]
 
@@ -284,7 +296,7 @@ def test_words_of_an_abandoned_turn_stay_and_the_next_turn_follows_them(call):
     call.session.on_interrupt()
     call.ask("No, a truck.")
     [message] = call.messages()
-    assert _texts(message)[-2:] == ["Caller: An SUV.", "Caller: No, a truck."]
+    assert _texts(message)[-3:] == ["Caller: An SUV.", EMPTY_QUOTE, "Caller: No, a truck."]
 
 
 def test_a_confirm_for_a_version_not_read_shows_no_version(call):
@@ -332,7 +344,7 @@ def test_each_request_extends_the_one_before_it(call):
     for before, after in zip(rendered, rendered[1:], strict=False):
         assert_well_formed(after)
         assert flat(after)[: len(flat(before))] == flat(before)
-    assert render(call.session.view) == render(list(call.session.view))
+    assert call.messages() == render(list(call.session.view), call.menu_view)
 
 
 def test_a_reply_dropped_by_an_interrupt_is_never_shown(call):
@@ -348,6 +360,95 @@ def test_a_reply_dropped_by_an_interrupt_is_never_shown(call):
     texts = [t for m in messages for t in _texts(m)]
     assert "Okay, an SUV." not in texts
     assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+
+
+# --- evidence 5 (l): the current quote ----------------------------------------------
+
+SUV_FULL = (
+    "vehicle class SUV (id suv); package full detail (id full); "
+    "add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment)"
+)
+READ_SUV = f"(The agent read the quote back to the caller as version 4: {SUV_FULL}. "
+READ_SUV += "It asked them to confirm it.)"
+
+
+def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_the_next(call, menu):
+    """(l): the caller changes the vehicle class after a read-back."""
+    turns = [
+        ("Hi, I need a quote.", [SetVehicleClass("suv")], None),
+        # Added out of menu order, with a price answer, so the call produces amounts.
+        ("Full detail, odor treatment and pet hair. What's odor treatment?",
+         [SetPackage("full"), AddAddOn("odor_treatment"), AddAddOn("pet_hair"),
+          SayPrice("odor_treatment")], None),
+        ("Actually it's a pickup truck.", [SetVehicleClass("truck")], None),
+        ("Yes, that's right.", [Confirm(5)], "Great."),
+    ]  # fmt: skip
+    selections, rendered = [], []
+    for text, proposals, reply in turns:
+        selections.append(call.session.selection)
+        request = call.ask(text)
+        rendered.append(call.messages())  # the request as sent
+        call._heard(call.session.on_model_result(request.turn, request.attempt, proposals, reply))
+    assert call.session.state is State.CONFIRMED
+
+    # One current quote just before each caller speech event, equal to the
+    # selection then, and nowhere else.
+    view = call.session.view
+    callers = [i for i, e in enumerate(view) if isinstance(e, CallerSpeech)]
+    assert [i - 1 for i in callers] == [
+        i for i, e in enumerate(view) if isinstance(e, CurrentQuote)
+    ]
+    order = [item.id for item in menu.add_ons]
+    assert [view[i - 1].selection for i in callers] == [
+        SelectionView(s.vehicle_class, s.package, tuple(a for a in order if a in s.add_ons))
+        for s in selections
+    ]
+
+    notes = [
+        "(The quote now holds: vehicle class not set; package not set; add-ons none.)",
+        "(The quote now holds: vehicle class SUV (id suv); package not set; add-ons none.)",
+        f"(The quote now holds: {SUV_FULL}.)",
+        "(The quote now holds: vehicle class pickup truck (id truck); package full detail "
+        "(id full); add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment).)",
+    ]
+    for messages, note, (text, _, _) in zip(rendered, notes, turns, strict=True):
+        assert_well_formed(messages)
+        assert _texts(messages[-1])[-2:] == [note, f"Caller: {text}"]
+    for before, after in zip(rendered, rendered[1:], strict=False):
+        assert flat(after)[: len(flat(before))] == flat(before)
+
+    # The read-back of the SUV still says what was read once the truck is on the quote.
+    texts = [t for m in rendered[-1] if m["role"] == "user" for t in _texts(m)]
+    assert READ_SUV in texts
+    assert texts.index(READ_SUV) < texts.index(notes[-1])
+    assert any("version 5: vehicle class pickup truck (id truck)" in t for t in texts)
+
+    # No amount the price functions produced in this call reaches the model.
+    produced = {item_price("odor_treatment", "suv", menu)}
+    for chosen in (
+        Selection("suv", "full", frozenset({"pet_hair", "odor_treatment"})),
+        Selection("truck", "full", frozenset({"pet_hair", "odor_treatment"})),
+    ):
+        priced = quote(chosen, menu)
+        produced |= {line.cents for line in priced.lines} | {priced.total_cents}  # fmt: skip
+    said = [s.text for s in call.sent if s.kind in (SpeechKind.READ_BACK, SpeechKind.PRICE)]
+    assert len(said) == 3
+    words = {amount_words(cents) for cents in produced}
+    assert all(any(w in text for w in words) for text in said)
+    for messages in rendered:
+        for block in (b for m in messages for b in m["content"]):
+            text = block.get("text") or block.get("content") or json.dumps(block.get("input"))
+            if text.startswith("Caller: "):
+                continue
+            assert not is_money_shaped(text) and not any(w in text for w in words), text
+
+
+def test_the_system_prompt_says_what_the_note_before_the_caller_is(menu):
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    assert (
+        "The note just before the caller's words says what the quote holds now, and only "
+        "your tool calls change the quote." in prompt
+    )
 
 
 # --- evidence 5 (h): an outcome with no recorded name --------------------------------
@@ -367,7 +468,7 @@ def test_an_unnamed_outcome_has_no_tool_call_and_one_line_after_the_results(call
     assert answer[2]["text"] == line
 
 
-def test_a_response_of_only_unnamed_calls_adds_no_assistant_message():
+def test_a_response_of_only_unnamed_calls_adds_no_assistant_message(menu):
     """Rendered from the view alone: no tool call, no reply, one line each."""
     view = [
         FixedLineSpoken("opening"),
@@ -376,7 +477,7 @@ def test_a_response_of_only_unnamed_calls_adds_no_assistant_message():
         ProposalOutcome(1, 1, RecordedProposal(None, None), False, Reason.HANDING_OFF),
         CallerSpeech(2, "Hello?"),
     ]
-    [message] = render(view)
+    [message] = render(view, menu_view(menu))
     assert message["role"] == "user"
     assert _texts(message)[2:4] == [
         UNNAMED_CALL_NOTE.format(Reason.UNKNOWN_PROPOSAL.value),
@@ -399,13 +500,13 @@ def test_every_fixed_line_marker_has_a_note():
         assert not is_money_shaped(note) and not any(ch.isdigit() for ch in note)
 
 
-def test_a_view_that_ends_with_the_models_own_turn_is_refused():
+def test_a_view_that_ends_with_the_models_own_turn_is_refused(menu):
     view = [FixedLineSpoken("opening"), CallerSpeech(1, "Hi."), ModelReply(1, "Hello.")]
     with pytest.raises(ValueError):
-        render(view)
+        render(view, menu_view(menu))
 
 
-def test_outcomes_render_in_proposal_order_whatever_their_order_in_the_view():
+def test_outcomes_render_in_proposal_order_whatever_their_order_in_the_view(menu):
     view = [
         CallerSpeech(1, "Hi."),
         ProposalOutcome(
@@ -416,6 +517,6 @@ def test_outcomes_render_in_proposal_order_whatever_their_order_in_the_view():
         ),
         CallerSpeech(2, "Yes."),
     ]
-    messages = render(view)
+    messages = render(view, menu_view(menu))
     assert_well_formed(messages)
     assert [b["id"] for b in _blocks(messages, "tool_use")] == ["turn1_call0", "turn1_call1"]
