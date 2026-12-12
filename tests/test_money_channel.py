@@ -897,6 +897,8 @@ def test_a_complete_quote_gets_its_read_back_and_no_question_for_an_add_on(call)
         "Got it, \u201cwhich package?\u201d",
         "Got it, \u2018which package?\u2019",
         "Got it, \u00abwhich package?\u00bb",
+        # Two closing marks after the question mark.
+        'Got it, \u201cwhich package?\u2019"',
         "Got it.\nWhich package?",
     ],
     ids=[
@@ -907,6 +909,7 @@ def test_a_complete_quote_gets_its_read_back_and_no_question_for_an_add_on(call)
         "curly-double",
         "curly-single",
         "guillemet",
+        "two-closing",
         "line",
     ],
 )
@@ -954,6 +957,24 @@ def test_a_question_only_inside_a_note_does_not_count(call):
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.MODEL_REPLY, "Sure okay."),
         (SpeechKind.ASK_VEHICLE, ASK_VEHICLE),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "spoken"),
+    [
+        # Left in, the note would split into sentences that end with "?".
+        ("Got it (which package? the full one?) sure.", "Got it sure."),
+        # Left in, the unclosed note would end the reply with "?".
+        ("Okay, an SUV (which package?", "Okay, an SUV"),
+    ],
+    ids=["note-with-sentences", "unclosed-note"],
+)
+def test_a_note_is_removed_before_the_question_mark_is_read(call, menu, reply, spoken):
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.MODEL_REPLY, spoken),
+        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
     ]
 
 
