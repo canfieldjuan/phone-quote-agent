@@ -28,7 +28,7 @@ from phone_quote_agent.model_view import (
 from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.pricing import QuoteLine, item_price, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
-from phone_quote_agent.reply_screen import screen_reply
+from phone_quote_agent.reply_screen import ScreenedReply, screen_reply
 from phone_quote_agent.speech import (
     WATCHDOG_BASE_SECONDS,
     WATCHDOG_SECONDS_PER_CHARACTER,
@@ -37,7 +37,7 @@ from phone_quote_agent.speech import (
     StretchEnded,
     watchdog_seconds,
 )
-from phone_quote_agent.spoken_lines import price_text, read_back_text
+from phone_quote_agent.spoken_lines import package_question, price_text, read_back_text
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -67,6 +67,7 @@ class SpeechKind(Enum):
     READ_BACK_FAILED = "read_back_failed"
     PRICE = "price"
     ASK_VEHICLE = "ask_vehicle"
+    ASK_PACKAGE = "ask_package"
     NEUTRAL = "neutral"
 
 
@@ -199,6 +200,7 @@ class CallSession:
         self._menu = menu
         self._menu_ids = menu.vehicle_class_ids() | menu.package_ids() | menu.add_on_ids()
         self._lines = lines
+        self._package_question = package_question([item.label for item in menu.packages])
         self._timing = timing
         self._form = QuoteForm(menu)
         self._speech = SpeechTracker(OPENING_LINE)
@@ -334,6 +336,7 @@ class CallSession:
             return self._drain()
         self._awaiting_model = False
         lines: list[Queued] = []
+        accepted_names: list[ProposalName | None] = []
         for index, proposal in enumerate(proposals):
             # Recorded against the state this proposal is applied to, after the
             # ones before it in the response.
@@ -341,10 +344,20 @@ class CallSession:
             accepted, reason = self._apply(proposal, lines)
             self._effects.append(ProposalResult(turn, index, accepted, reason))
             self.view.append(ProposalOutcome(turn, index, recorded, accepted, reason))
+            if accepted:
+                accepted_names.append(recorded.name)
         if self.state is not State.HANDOFF:
             # Order of speech from one response (6.3): reply text, the neutral
-            # line if the backstop held anything back, then the proposals' lines.
-            screened = screen_reply(reply_text or "")
+            # line if the backstop held anything back, the proposals' lines, then
+            # the next question if one is owed. A response whose only accepted
+            # proposal is decline_off_menu answers with the off-menu line alone:
+            # its reply text is not spoken, screened or recorded.
+            declined_only = bool(accepted_names) and all(
+                name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
+            )
+            screened = ScreenedReply("", held_back=False)
+            if not declined_only:
+                screened = screen_reply(reply_text or "")
             if screened.text:
                 self._queue.append(
                     (SpeechKind.MODEL_REPLY, screened.text, ModelReply(turn, screened.text))
@@ -352,8 +365,23 @@ class CallSession:
             if screened.held_back:
                 self._queue.append((SpeechKind.NEUTRAL, self._lines.neutral, None))
             self._queue.extend(lines)
+            if not screened.text:
+                self._ask_next_question(lines)
         self._pump()
         return self._drain()
+
+    def _ask_next_question(self, lines: Sequence[Queued]) -> None:
+        """6.3 "The next question": no reply text of the response is spoken, so
+        ask for the first missing part of an incomplete quote while collecting.
+        Add-ons are optional, and a complete quote gets its read-back instead."""
+        selection = self._form.selection
+        if self.state is not State.COLLECTING or selection.is_complete:
+            return
+        if selection.vehicle_class is not None:
+            self._queue.append((SpeechKind.ASK_PACKAGE, self._package_question, None))
+        elif SpeechKind.ASK_VEHICLE not in (kind for kind, _, _ in lines):
+            # A say_price of this response may already have asked.
+            self._queue.append((SpeechKind.ASK_VEHICLE, self._lines.ask_vehicle, None))
 
     def on_model_failure(self, turn: int, attempt: int) -> list[Effect]:
         """The model returned nothing usable, errored or refused."""

@@ -299,6 +299,11 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
     assert not any(SAID in line for line in logged(caplog))
 
 
+# An accepted change beside the decline keeps the reply (contract 6.3), so the
+# off-menu line goes out behind it.
+REPLY_THEN_OFF_MENU = [SetVehicleClass("sedan"), DeclineOffMenu()]
+
+
 def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):
     async def script():
         model = ScriptedModel()
@@ -306,7 +311,7 @@ def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):
         task = await connect(relay, socket)
         await ask(socket)
         socket.gate = asyncio.Event()  # the next send waits
-        model.pending[0].set_result(ModelAnswer([DeclineOffMenu()], "Sure thing."))
+        model.pending[0].set_result(ModelAnswer(REPLY_THEN_OFF_MENU, "Sure thing."))
         await settle()
         assert socket.sent == []  # the reply is waiting in send
         # Its speech ends, so the session sends the off-menu line behind it.
@@ -329,7 +334,7 @@ def test_a_close_during_a_send_drops_what_is_queued(menu, caplog):
         task = await connect(relay, socket)
         await ask(socket)
         socket.gate = asyncio.Event()
-        model.pending[0].set_result(ModelAnswer([DeclineOffMenu()], "Sure thing."))
+        model.pending[0].set_result(ModelAnswer(REPLY_THEN_OFF_MENU, "Sure thing."))
         await settle()
         socket.push(played("Sure thing."), AGENT_OFF)  # queues the off-menu line
         await settle()
@@ -453,7 +458,7 @@ def test_after_a_send_fails_later_messages_are_dropped_and_the_call_goes_on(menu
         task = await connect(relay, socket)
         await ask(socket)
         socket.fail = ConnectionError
-        model.pending[0].set_result(ModelAnswer([DeclineOffMenu()], "Sure thing."))
+        model.pending[0].set_result(ModelAnswer(REPLY_THEN_OFF_MENU, "Sure thing."))
         await settle()
         socket.push(played("Sure thing."), AGENT_OFF)  # the off-menu line follows
         await settle()

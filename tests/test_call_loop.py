@@ -237,6 +237,7 @@ def test_a_failure_does_not_count_against_the_next_turn(rig):
     rig.clock.advance(DEADLINE)
     rig.hear(ONE_MOMENT)
     rig.result(1, 2, [SetVehicleClass("sedan")])
+    rig.hear(rig.says(SpeechKind.ASK_PACKAGE)[-1].text)  # the next question (6.3)
     rig.final("Full detail.")
     rig.clock.advance(DEADLINE)
     assert rig.session.state is State.COLLECTING
@@ -248,6 +249,7 @@ def test_read_back_waits_for_the_retry(rig):
     rig.hear(OPENING)
     rig.final("A sedan, full detail.")
     rig.result(1, 1, [SetVehicleClass("sedan")])
+    rig.hear(rig.says(SpeechKind.ASK_PACKAGE)[-1].text)  # the next question (6.3)
     rig.final("Full detail.")
     rig.clock.advance(DEADLINE)
     rig.hear(ONE_MOMENT)
