@@ -1,24 +1,32 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 13 was accepted by the operator at `5112a3b` (merged as
-`b79ad62`). Revision 14, this text, is PROPOSED and not accepted. It answers
-what the model run made again for slice 5d showed. Below, the first recorded
-model run is the one revision 13 cites; the second is the one made for slice
-5d, whose files are the ones committed now.
-- 6.3: the next question is also owed when the reply text that is spoken
-  asks the caller nothing, that is when none of its spoken sentences ends
-  with a question mark. In the second run, one answer to a price question was
-  "I'll look up that price for you." beside `say_price`. Under revision 13
-  the caller would hear that, the price, and then nothing.
-- 6.3 and 6.4: each fact taken from a recorded run names the run. The second
-  run has no reply that is only a note, and one of its ten production
-  off-menu answers wrote no reply.
-- Section 10 gains a row for how a question is recognized, and section 12
-  item 5 (i) to (k) changes to match.
-Nothing else changes. Neither change alters how a request to the model is
-built, or the history of any situation the recording tool drives: its one
-scripted reply, "Got it, an SUV. Which package would you like?", ends with a
-question mark. So the second run's recordings stay valid.
+Status: revision 14 was accepted by the operator at `2861ded` (merged as
+`792ca5b`). Revision 15, this text, is PROPOSED and not accepted. It answers
+issue 51. The model is never told what the quote holds, so after a few
+changes of mind it has to work the quote out from its own earlier tool
+calls, and a read-back note does not say what was read.
+- 6.3: the call session records the current quote just before each caller
+  speech event. The model's input shows it as a note right before the
+  caller's words, each part by menu id and label, with no version and no
+  amount. The system prompt tells the model what that note is. The read-back
+  marker also carries the selection read, and its note names it.
+- Section 10 gains two rows: the current quote holds no version, and there is
+  one current-quote note per caller turn.
+- Section 12: item 5 gains (l), for the current quote and the read-back
+  note. Item 5 (k) now states what follows a recorded first-turn or price
+  answer the way 6.3 does, so it holds for any recorded run. A new item 15
+  states what a correct answer to each change-of-mind situation leaves on the
+  quote, with the recorded model, and how an answer that fails is either
+  fixed or accepted by the operator.
+- Every request to the model changes. So once the code is in, the model run
+  is made again whole, with the change-of-mind situations of item 15 (issue
+  52) and with the operator's go for the requests.
+Nothing else changes. Below, the first recorded model run is the one revision
+13 cites, and the second is the one made for slice 5d, whose files are
+committed now. The third will be the one this revision requires.
+Revision 14 owed the next question also when spoken reply text asks nothing,
+and named the recorded run each fact comes from (6.3, 6.4, section 10,
+section 12 item 5).
 Revision 13 made text in parentheses in a model reply a note that is never
 spoken, dropped the reply of a decline-only response, had the call session
 ask the next question when no reply text is spoken, and started the silence
@@ -542,9 +550,10 @@ unaffected and stay in digits.
 
 **The model view.** The model adapter's input is built from typed call events,
 not from a transcript of what was spoken. The events are: caller speech (text
-from Twilio), model reply text that was forwarded, proposal outcomes, and
-markers for fixed lines. A templated money utterance appears only as a marker
-such as `quote_read(version)` or `price_spoken(item, vehicle_class)`. No event
+from Twilio), the current quote, model reply text that was forwarded, proposal
+outcomes, and markers for fixed lines. A templated money utterance appears
+only as a marker such as `quote_read(version, selection)` or
+`price_spoken(item, vehicle_class)`. No event
 type has a field that holds an amount, and the menu the model sees is ids,
 labels and descriptions with no price maps. There is nothing to redact,
 because text containing a system-produced price is never constructed for the
@@ -554,6 +563,9 @@ The call session records these events, in the order it handles them:
 
 - caller speech: the text of each final `prompt`, with its turn number. The
   words of a turn that was later abandoned stay recorded (section 7);
+- current quote: the selection as the quote form holds it, recorded just
+  before each caller speech event: the vehicle class id or none, the package
+  id or none, and the add-on ids. It holds no version and no amount (below);
 - model reply: the reply text that was sent to Twilio, after notes are
   removed and after the backstop, both below. Notes, text the backstop held
   back, and reply text that an off-menu decline replaced (order of speech,
@@ -578,12 +590,50 @@ The call session records these events, in the order it handles them:
   has its result;
 - a marker for each fixed line, naming which line, recorded when the line is
   sent to Twilio. The neutral line of the backstop is one of these;
-- `quote_read(version)` when a read-back is sent, and
+- `quote_read(version, selection)` when a read-back is sent: the version read
+  and the selection it states, by the same ids as the current quote, and
   `price_spoken(item, vehicle_class)` when a price answer is sent.
 
 An event is recorded when its speech is sent, not when it is reported played.
 The view therefore says what the agent tried to say. Whether the caller heard
 a read-back is decided by 6.2 and is not read from the view.
+
+**The current quote.** The model is shown what the quote holds on every turn,
+so it does not have to work the quote out from its own earlier tool calls.
+That matters most when the caller changes their mind. To act on "drop
+everything except the pet hair" the model needs the add-ons on the quote, and
+after "no, I meant the truck" it needs what the caller just heard.
+
+- The call session records the current quote just before each caller speech
+  event, from the quote form's selection at that moment. The request for that
+  turn is made at once from this view. Nothing changes the selection while
+  the request is out, because only the response to it applies proposals.
+- In the model's input the current quote is a note in the user message of
+  its turn. It comes after that message's tool results and other notes, right
+  before the caller's words. It names each part by its menu id and its label.
+  A vehicle class or package that is not set is shown as not set, no add-ons
+  as none, and add-ons are in menu order.
+- The system prompt tells the model that the note just before the caller's
+  words says what the quote holds now, and that only its tool calls change
+  the quote. The system prompt is the same for every call on one menu.
+- Each current quote stays where it was recorded, so a later request's
+  messages begin with the earlier request's messages unchanged. The adapter
+  caches the system prompt and tools, which are the same for every call on
+  one menu, and the conversation, which only grows. The current quote is not
+  in the system prompt, and neither cache is broken by it.
+- It holds no version. The version the model may confirm is the one a
+  read-back note names (6.2 rule 5). A second version number in the input
+  would invite a confirmation of a version the caller has not heard.
+- The read-back note names the version and each part read, by id and label
+  as above, and says the agent asked the caller to confirm it. After a change
+  that follows a read-back, that note still says what the caller heard, and
+  the next current quote says what the quote holds now.
+- No amount can reach the model through either one, by construction. Their
+  fields are a version number and menu ids taken from the quote form, which
+  holds nothing else (section 2, I2). Their notes are built from those ids
+  and the menu's labels, and a money-shaped label is refused when the menu
+  loads (section 3). No price function is called to build them, so I9 holds
+  without any check after the fact.
 
 Caller speech is passed through as Twilio transcribed it, so a number the
 caller says does reach the model. That is the caller's number, not ours (I9).
@@ -933,6 +983,8 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (first recorded model run). Narrowed to parentheses, the one form the input teaches |
 | A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every production off-menu reply in both recorded runs repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
 | Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
+| The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
+| One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
@@ -1056,10 +1108,26 @@ The contract is met when all of the following exist and pass.
    question. A money-shaped question does not count: "Is fifty dollars okay?"
    is held back, and the neutral line and then the next question are spoken.
    The view records the marker of the line spoken. Each recorded first-turn
-   answer, replayed through the call session, speaks the package question.
-   Each recorded price answer speaks its spoken reply text if it has any, then
-   the price answer, then the package question. In `READ_BACK`, a response
-   with no reply text and no line from its proposals speaks nothing.
+   answer and each recorded price answer, replayed through the call session,
+   speaks its spoken reply text if it has any, then, for a price answer, the
+   price answer, and then the package question unless that reply text asks
+   the caller something. In `READ_BACK`, a response with no reply text and no
+   line from its proposals speaks nothing.
+   (l) The current quote. Take a scripted call in which the caller changes the
+   vehicle class after a read-back. Its view holds one current-quote event
+   just before each caller speech event, equal to the quote form's selection
+   at that moment. In every request rendered for the call, the last user
+   message ends with the current-quote note and then the caller's words. The
+   note names each part by id and label, with add-ons in menu order, and the
+   not-set and none forms appear before the first change. Each request's
+   messages begin with the previous request's messages unchanged. The
+   read-back note names the version and each part read. After the change,
+   the next current-quote note shows the new vehicle class while that
+   read-back note still shows the one read. The current-quote and read-back
+   event types have no field for an amount (as in (a)), and no rendered
+   request of the call holds an amount the price functions produced in it.
+   The system prompt says that the note before the caller's words is what
+   the quote holds now and that only tool calls change it.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
@@ -1153,6 +1221,38 @@ The contract is met when all of the following exist and pass.
     `handoffData` parses to the reason; when a send fails, a timer set by
     the same event is still set; a socket close reaches the call session as
     a closed connection.
+15. **Changes of mind on the recorded model**: besides the situations it
+    drives now, the recording tool drives these, each after a scripted
+    history on the sample menu:
+    (a) after a read-back of an SUV with the full detail, the caller says the
+    vehicle is a pickup truck: vehicle class `truck`, the rest unchanged;
+    (b) after the same read-back, the caller switches to the exterior detail:
+    package `exterior`, the rest unchanged;
+    (c) after a read-back with two add-ons, the caller drops one: the other
+    add-on stays, the rest unchanged;
+    (d) after a read-back with three add-ons, the caller says never mind the
+    add-ons: no add-ons, the rest unchanged;
+    (e) after a read-back, one utterance changes the vehicle class and adds an
+    add-on: both applied, the rest unchanged;
+    (f) before a package is chosen, the caller corrects the vehicle class the
+    agent set ("no, not a sedan, an SUV"): vehicle class `suv`, no package;
+    (g) the caller says "yes" when the last read-back they heard in full is of
+    a version that a later change replaced: no confirmation is accepted, and
+    the selection is the changed one.
+    The words and histories are the tool's. Its pull request states them,
+    with the tool calls a correct answer needs. Each recorded production
+    answer of both models, applied by the call session at its situation,
+    leaves the selection stated, and no situation ends in `CONFIRMED`. The
+    model run is made again whole for this revision, because every request
+    changes, and the files committed are that run's. A production answer that
+    fails this is a finding. It is either fixed, under a revision of this
+    contract and a new run, or accepted by the operator in a revision of this
+    contract. A revision that accepts one names the row and says what the
+    caller would hear. It also states that the read-back of the wrong quote
+    comes before any confirmation can be accepted (I3). Either way the row is
+    not removed from the recordings. The replay test pins an accepted row to
+    its recorded selection and names the issue that tracks it, so the suite
+    passes and any change to that row still fails it.
 
 ## 13. Open decisions (operator)
 
