@@ -212,9 +212,43 @@ def test_every_production_answer_fit_the_reply_deadline():
     assert max(r["answer_seconds"] for r in production) <= deadline
 
 
+def _summary_matches(summary, exchanges):
+    """The summary is the tool's summary of these exchanges. Its estimated
+    total is the exact cost of every request rounded to four places, while each
+    row records its own cost rounded to six, so the total rebuilt from the rows
+    may differ by at most the two roundings: half a unit in the fourth place,
+    plus half a unit in the sixth for each row."""
+    recorded = sum(r["dollars"] for r in exchanges)
+    rebuilt = summarize(exchanges, SimpleNamespace(sent=len(exchanges), dollars=recorded), None)
+    bound = 0.5e-4 + len(exchanges) * 0.5e-6
+    exact = abs(summary["estimated_dollars"] - recorded) <= bound
+    rest = {k: v for k, v in summary.items() if k != "estimated_dollars"}
+    return exact and rest == {k: v for k, v in rebuilt.items() if k != "estimated_dollars"}
+
+
 def test_the_summary_is_computed_from_the_exchanges():
-    transport = SimpleNamespace(sent=len(EXCHANGES), dollars=sum(r["dollars"] for r in EXCHANGES))
-    assert summarize(EXCHANGES, transport, None) == SUMMARY
+    assert _summary_matches(SUMMARY, EXCHANGES)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + 0.0002, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - 0.0002, 4)},
+        {"requests_sent": SUMMARY["requests_sent"] - 1},
+        {"stopped_early": "the request cap"},
+    ],
+    ids=["total-high", "total-low", "requests", "stopped"],
+)
+def test_a_summary_that_is_not_the_exchanges_is_refused(change):
+    assert not _summary_matches({**SUMMARY, **change}, EXCHANGES)
+
+
+def test_a_summary_whose_group_differs_is_refused():
+    groups = json.loads(json.dumps(SUMMARY["groups"]))
+    first = next(iter(groups.values()))
+    first["usable"] -= 1
+    assert not _summary_matches({**SUMMARY, "groups": groups}, EXCHANGES)
 
 
 API_ID_PREFIXES = ("msg_", "req_", "toolu_", "srvtoolu_", "sk-ant-")
