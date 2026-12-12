@@ -1,0 +1,84 @@
+{
+  "estimated_dollars": 0.2372,
+  "groups": {
+    "claude-haiku-5-5 adaptive_low": {
+      "first_of_each_scenario_seconds": {
+        "confirm_read_back": 0.974,
+        "first_turn": 1.503,
+        "off_menu": 0.975,
+        "package_and_add_on": 1.119,
+        "price_question": 0.977,
+        "unversioned_confirm_history": 0.958
+      },
+      "first_request_seconds": 1.503,
+      "sent": 12,
+      "usable": 12,
+      "warm": {
+        "max": 1.006,
+        "median": 0.954,
+        "p90": 1.006
+      },
+      "within_deadline": "6/6"
+    },
+    "claude-haiku-5-5 production": {
+      "first_of_each_scenario_seconds": {
+        "confirm_read_back": 0.686,
+        "first_turn": 1.594,
+        "off_menu": 1.449,
+        "package_and_add_on": 1.384,
+        "price_question": 0.764,
+        "unversioned_confirm_history": 0.799
+      },
+      "first_request_seconds": 1.594,
+      "sent": 30,
+      "usable": 30,
+      "warm": {
+        "max": 0.998,
+        "median": 0.807,
+        "p90": 0.923
+      },
+      "within_deadline": "24/24"
+    },
+    "claude-sonnet-5-5 adaptive_low": {
+      "first_of_each_scenario_seconds": {
+        "confirm_read_back": 0.748,
+        "first_turn": 0.892,
+        "off_menu": 0.645,
+        "package_and_add_on": 1.01,
+        "price_question": 0.756,
+        "unversioned_confirm_history": 1.085
+      },
+      "first_request_seconds": 0.892,
+      "sent": 12,
+      "usable": 12,
+      "warm": {
+        "max": 1.004,
+        "median": 0.788,
+        "p90": 1.004
+      },
+      "within_deadline": "6/6"
+    },
+    "claude-sonnet-5-5 production": {
+      "first_of_each_scenario_seconds": {
+        "confirm_read_back": 0.821,
+        "first_turn": 1.009,
+        "off_menu": 0.816,
+        "package_and_add_on": 1.11,
+        "price_question": 0.73,
+        "unversioned_confirm_history": 0.66
+      },
+      "first_request_seconds": 1.009,
+      "sent": 30,
+      "usable": 30,
+      "warm": {
+        "max": 1.027,
+        "median": 0.79,
+        "p90": 0.99
+      },
+      "within_deadline": "24/24"
+    }
+  },
+  "reply_deadline_seconds": 4.0,
+  "requests_sent": 84,
+  "stopped_early": null
+}

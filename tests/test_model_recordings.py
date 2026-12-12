@@ -1,0 +1,244 @@
+"""The model adapter against recorded model outputs: build sheet row 7 and
+decision D1.
+
+The three files in `recordings/model_runs` are what `python -m model_runs`
+wrote on its one live run, committed byte for byte. That run sent 84 requests
+from the operator's workstation: each of the tool's six call situations to
+both D1 models, five times with the production settings and twice with
+adaptive thinking at low effort. The recorder had already replaced every id
+and signature the API assigned.
+
+Each recorded response is replayed, as the stream it was, through the
+production adapter over a mock transport. For each one the test checks three
+things:
+- the adapter still sends the recorded request for that situation, so the
+  response answers the request the adapter makes today;
+- the adapter reads the response into the answer the live run recorded;
+- that answer is what the situation needs from the model, written here from
+  the situation and not read from the recording.
+
+The reply deadline is judged on `answer_seconds`: the time from calling
+`ClaudeModel.answer` to its return, the span the relay's reply deadline bounds.
+"""
+
+import asyncio
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
+from test_model_adapter import FAKE_KEY, Transport, sse
+
+from model_runs.__main__ import ARMS, REPLY_DEADLINE_SECONDS, plan, scenario_request, summarize
+from phone_quote_agent.model_adapter import create_client
+from phone_quote_agent.model_view import QuoteRead, menu_view
+from phone_quote_agent.relay import ModelAnswer
+from phone_quote_agent.session import (
+    AddAddOn,
+    Confirm,
+    DeclineOffMenu,
+    RemoveAddOn,
+    RequestHandoff,
+    SayPrice,
+    SetPackage,
+    SetVehicleClass,
+)
+
+RECORDINGS = Path(__file__).resolve().parent / "recordings" / "model_runs"
+EXAMPLE_ENV = Path(__file__).resolve().parent.parent / "config" / "example.env"
+
+
+def _jsonl(name):
+    text = (RECORDINGS / name).read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines()]
+
+
+REQUESTS = {row["request"]: row["body"] for row in _jsonl("requests.jsonl")}
+EXCHANGES = _jsonl("exchanges.jsonl")
+SUMMARY = json.loads((RECORDINGS / "summary.json").read_text(encoding="utf-8"))
+
+PROPOSALS = {
+    kind.__name__: kind
+    for kind in (
+        SetVehicleClass,
+        SetPackage,
+        AddAddOn,
+        RemoveAddOn,
+        SayPrice,
+        Confirm,
+        DeclineOffMenu,
+        RequestHandoff,
+    )
+}
+
+
+def needed(scenario, view):
+    """What each situation needs from the model: the proposals for what the
+    caller just said, from the menu ids and the read-back in the view."""
+    if scenario == "confirm_read_back":
+        # A yes to the read-back confirms the version that was read.
+        *_, read = (event for event in view if isinstance(event, QuoteRead))
+        return (Confirm(read.version),)
+    return {
+        "first_turn": (SetVehicleClass("suv"),),
+        "package_and_add_on": (SetPackage("full"), AddAddOn("pet_hair")),
+        "price_question": (SayPrice("clay_wax"),),
+        "off_menu": (DeclineOffMenu(),),
+        # The confirm in this history was rejected; the caller now asks for a package.
+        "unversioned_confirm_history": (SetPackage("full"),),
+    }[scenario]
+
+
+def recorded_answer(row):
+    """The answer the live run recorded for this response."""
+    outcome = row["outcome"]
+    assert outcome["ok"], outcome
+    proposals = tuple(
+        PROPOSALS[p["type"]](**{k: v for k, v in p.items() if k != "type"})
+        for p in outcome["proposals"]
+    )
+    return ModelAnswer(proposals, outcome["reply"])
+
+
+def replay(menu, row):
+    """The row's situation sent through the production adapter for its model
+    and arm, answered with the row's recorded response."""
+    request, view = scenario_request(menu, row["scenario"])
+    transport = Transport(
+        httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content=sse(row["response"])
+        )
+    )
+    http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(transport))
+    client = create_client(FAKE_KEY, 60, http_client=http)
+    model = ARMS[row["arm"]](client, menu_view(menu), row["model"], row["model"])
+    answer = asyncio.run(model.answer(request, view))
+    [body] = transport.bodies()
+    return body, view, answer
+
+
+def _row_id(row):
+    return f"{row['sequence']:02d}-{row['scenario']}-{row['model']}-{row['arm']}"
+
+
+def test_the_recordings_are_the_whole_planned_run():
+    """Every request the tool plans, in its order, each answered with HTTP 200,
+    and each recorded request body is one that a row was sent with."""
+    assert [r["sequence"] for r in EXCHANGES] == list(range(len(EXCHANGES)))
+    assert [(r["repeat"], r["scenario"], r["model"], r["arm"]) for r in EXCHANGES] == plan()
+    assert {r["status"] for r in EXCHANGES} == {200}
+    assert set(REQUESTS) == {r["request"] for r in EXCHANGES}
+    assert SUMMARY["requests_sent"] == len(EXCHANGES)
+    assert SUMMARY["stopped_early"] is None
+
+
+@pytest.mark.parametrize("row", EXCHANGES, ids=_row_id)
+def test_the_adapter_reads_each_recorded_response(menu, row):
+    body, view, answer = replay(menu, row)
+    assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
+    assert answer == recorded_answer(row)
+    assert tuple(answer.proposals) == needed(row["scenario"], view)
+
+
+def test_the_recordings_cover_text_tool_calls_and_thinking():
+    """The replayed responses hold every kind of block the adapter reads or
+    skips: reply text beside tool calls, two tool calls in one response, and
+    thinking blocks, which are not part of the answer. The recorded thinking
+    is empty, as Haiku returned it at low effort, so that its text stays out
+    of the reply is shown by the adapter's own tests, not by these."""
+    blocks = {
+        (r["model"], e["content_block"]["type"])
+        for r in EXCHANGES
+        for e in r["response"]
+        if e["type"] == "content_block_start"
+    }
+    assert {kind for _, kind in blocks} == {"text", "tool_use", "thinking"}
+    assert {model for model, kind in blocks if kind == "text"} == {
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5",
+    }
+    assert any(len(r["outcome"]["proposals"]) == 2 for r in EXCHANGES)
+
+
+def test_the_api_accepted_a_confirm_recorded_with_no_version():
+    """A confirm whose version was not one the call holds is recorded with no
+    argument (6.3) and rendered with input {}, though the strict confirm tool
+    requires a version. Both models answered that history with HTTP 200."""
+    rows = [r for r in EXCHANGES if r["scenario"] == "unversioned_confirm_history"]
+    assert {r["model"] for r in rows} == {"claude-haiku-5-5", "claude-sonnet-5-5"}
+    for row in rows:
+        body = REQUESTS[row["request"]]
+        [tool] = [t for t in body["tools"] if t["name"] == "confirm"]
+        assert tool["strict"] is True and tool["input_schema"]["required"] == ["version"]
+        confirms = [
+            block
+            for message in body["messages"]
+            if message["role"] == "assistant"
+            for block in message["content"]
+            if block["type"] == "tool_use" and block["name"] == "confirm"
+        ]
+        assert [block["input"] for block in confirms] == [{}]
+        assert row["status"] == 200 and row["outcome"]["ok"]
+
+
+def test_every_production_answer_fit_the_reply_deadline():
+    """D1: both models, with their production settings, answered every
+    request within the reply deadline, the first request of each situation
+    included. Measured from the workstation; the live proof measures it again
+    from the deployment."""
+    env = dict(
+        line.split("=", 1)
+        for line in EXAMPLE_ENV.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    )
+    deadline = float(env["PHONE_QUOTE_REPLY_DEADLINE_SECONDS"])
+    assert deadline == REPLY_DEADLINE_SECONDS == SUMMARY["reply_deadline_seconds"]
+    production = [r for r in EXCHANGES if r["arm"] == "production"]
+    assert {r["model"] for r in production} == {"claude-haiku-5-5", "claude-sonnet-5-5"}
+    assert all(r["outcome"]["ok"] for r in production)
+    assert max(r["answer_seconds"] for r in production) <= deadline
+
+
+def test_the_summary_is_computed_from_the_exchanges():
+    transport = SimpleNamespace(sent=len(EXCHANGES), dollars=sum(r["dollars"] for r in EXCHANGES))
+    assert summarize(EXCHANGES, transport, None) == SUMMARY
+
+
+API_ID_PREFIXES = ("msg_", "req_", "toolu_", "srvtoolu_", "sk-ant-")
+SCRUBBED = {"id", "request_id", "signature"}
+
+
+def _strings_under(value, keys, found):
+    if isinstance(value, dict):
+        kind = value.get("type")
+        for key, item in value.items():
+            if key in keys or (kind == "redacted_thinking" and key == "data"):
+                found.append((key, item))
+            _strings_under(item, keys, found)
+    elif isinstance(value, list):
+        for item in value:
+            _strings_under(item, keys, found)
+    return found
+
+
+def test_the_recordings_hold_no_value_the_api_assigned():
+    """The public repo holds no id, signature or key from the account: every
+    such field of a response is a placeholder or empty, and every id in a
+    recorded request is one the call history made itself."""
+    for row in EXCHANGES:
+        for key, value in _strings_under(row["response"], SCRUBBED, []):
+            placeholder = re.fullmatch(rf"scrubbed_{key}_\d+", value)
+            assert value == "" or placeholder, (key, row["sequence"])
+    for body in REQUESTS.values():
+        for _, value in _strings_under(body["messages"], {"tool_use_id"}, []):
+            assert re.fullmatch(r"turn\d+_call\d+", value), value
+        for message in body["messages"]:
+            for block in message["content"]:
+                if block["type"] == "tool_use":
+                    assert re.fullmatch(r"turn\d+_call\d+", block["id"]), block["id"]
+    for name in ("requests.jsonl", "exchanges.jsonl", "summary.json"):
+        text = (RECORDINGS / name).read_text(encoding="utf-8")
+        assert not [prefix for prefix in API_ID_PREFIXES if prefix in text], name
