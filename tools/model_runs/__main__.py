@@ -72,8 +72,8 @@ class Turn:
     caller_text: str
     proposals: Sequence[object]
     reply: str | None = None
-    # The caller talks over what the agent says after this turn's response,
-    # before any of it is heard.
+    # The caller starts talking over what the agent says after this turn's
+    # response, before any of it is played.
     interrupted: bool = False
 
 
@@ -195,7 +195,6 @@ class ScriptedCall:
             "CA-model-runs", menu, FIXED_LINES, Timing(REPLY_DEADLINE_SECONDS)
         )
         self.session.start()
-        self._talked_over = False
         self.hear(OPENING_LINE)
 
     def hear(self, text: str) -> None:
@@ -208,11 +207,6 @@ class ScriptedCall:
                 self.hear(effect.text)
 
     def ask(self, caller_text: str) -> RequestModel:
-        if self._talked_over:
-            # The caller began over the agent's speech: Twilio's interrupt
-            # comes before the prompt that carries their words.
-            self._talked_over = False
-            self.session.on_interrupt()
         effects = self.session.on_prompt(caller_text, last=True)
         [request] = [e for e in effects if isinstance(e, RequestModel)]
         return request
@@ -223,7 +217,9 @@ class ScriptedCall:
             request.turn, request.attempt, list(turn.proposals), turn.reply
         )
         if turn.interrupted:
-            self._talked_over = True  # what was sent is never heard
+            # Twilio's interrupt, sent when the caller starts; the prompt with
+            # their words comes when they finish. What was sent is never heard.
+            self.session.on_interrupt()
         else:
             self._heard(effects)
 

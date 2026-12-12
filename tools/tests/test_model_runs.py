@@ -29,10 +29,11 @@ from phone_quote_agent.model_view import (
     ProposalOutcome,
     QuoteRead,
     Reason,
+    SelectionView,
     menu_view,
 )
 from phone_quote_agent.quote_form import Selection
-from phone_quote_agent.session import Confirm, State
+from phone_quote_agent.session import Confirm, Say, SpeechKind, State
 
 FAKE_KEY = "sk-ant-test-model-key-not-a-real-secret"
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
@@ -462,16 +463,23 @@ def test_the_stale_yes_follows_a_read_back_heard_in_full_and_one_talked_over():
         assert (call.session.state, call.session.version) == (State.READ_BACK, 2)
         call.turn(talked_over)
         assert talked_over.interrupted
-        assert (call.session.state, call.session.pending_read_back) == (State.COLLECTING, 3)
+        # Version 3's read-back was sent, then ended by the interrupt unheard.
+        assert isinstance(call.session.view[-1], QuoteRead) and call.session.view[-1].version == 3
+        assert (call.session.state, call.session.pending_read_back) == (State.COLLECTING, None)
         request = call.ask(caller_text)
         assert call.session.selection == Selection("suv", "exterior", frozenset())
         view = call.session.view
         assert [type(e) for e in view[-3:]] == [QuoteRead, CurrentQuote, CallerSpeech]
         assert view[-3].version == 3
-        call.session.on_model_result(request.turn, request.attempt, [Confirm(version)], None)
+        effects = call.session.on_model_result(
+            request.turn, request.attempt, [Confirm(version)], None
+        )
         outcome = [e for e in call.session.view if isinstance(e, ProposalOutcome)][-1]
         assert (outcome.accepted, outcome.reason) == (False, Reason.NOTHING_HEARD)
         assert call.session.state is State.COLLECTING
+        # The read-back talked over ended unheard, so version 3 is read again.
+        assert [e.kind for e in effects if isinstance(e, Say)] == [SpeechKind.READ_BACK]
+        assert call.session.view[-1] == QuoteRead(3, SelectionView("suv", "exterior", ()))
 
 
 def test_an_http_error_skips_the_rest_of_that_situation_and_the_run_goes_on(tmp_path, capsys):
