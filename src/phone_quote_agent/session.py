@@ -280,7 +280,7 @@ class CallSession:
         # The current quote, just before the caller's words (6.3). The request
         # is made from this view at once, and only its response can change
         # the selection.
-        self.view.append(CurrentQuote(self._selection_view()))
+        self.view.append(CurrentQuote(self._selection_view(self._form.selection)))
         self.view.append(CallerSpeech(self.turn, text))
         self._request_model()
         return self._drain()
@@ -612,7 +612,7 @@ class CallSession:
             return
         if self._queue:
             kind, text, event = self._queue.popleft()
-            self._say(kind, text, None, event)
+            self._say(kind, text, event)
         elif self.state is State.HANDOFF:
             if not self._end_sent:
                 self._end_sent = True
@@ -624,7 +624,10 @@ class CallSession:
             text = read_back_text(
                 quote(selection, self._menu), self._menu.label(selection.vehicle_class)
             )
-            self._say(SpeechKind.READ_BACK, text, version)
+            # The note states the selection the spoken read-back was priced from.
+            self._say(
+                SpeechKind.READ_BACK, text, QuoteRead(version, self._selection_view(selection))
+            )
             self.pending_read_back = version  # rule 2
 
     def _read_back_due(self) -> bool:
@@ -636,28 +639,22 @@ class CallSession:
             and not self._utterance_open
         )
 
-    def _say(
-        self, kind: SpeechKind, text: str, version: int | None, event: ViewEvent | None = None
-    ) -> None:
+    def _say(self, kind: SpeechKind, text: str, event: ViewEvent | None = None) -> None:
         stretch_id = self._speech.begin(text)
-        # Recorded when sent, not when reported played (6.3). A read-back is
-        # sent for the current version, so the selection now is the one it states.
+        # Recorded when sent, not when reported played (6.3). A read-back's
+        # version is the one its event records.
         if event is None:
-            event = (
-                QuoteRead(version, self._selection_view())
-                if version is not None
-                else FixedLineSpoken(kind.value)
-            )
+            event = FixedLineSpoken(kind.value)
+        version = event.version if isinstance(event, QuoteRead) else None
         self.view.append(event)
         self._kinds[stretch_id] = (kind, version)
         self._spoke_since_promotion = True
         self._effects.append(Say(stretch_id, kind, text))
         self._effects.append(SetWatchdog(stretch_id, self._watchdog_seconds(text)))
 
-    def _selection_view(self) -> SelectionView:
-        """The selection as the model is shown it: the quote form's menu ids,
+    def _selection_view(self, selection: Selection) -> SelectionView:
+        """A selection of the quote form as the model is shown it: menu ids,
         add-ons in menu order (6.3, "The current quote")."""
-        selection = self._form.selection
         return SelectionView(
             selection.vehicle_class,
             selection.package,
