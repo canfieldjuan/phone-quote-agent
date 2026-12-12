@@ -1,13 +1,17 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 11 was accepted by the operator at `4ece38f` (merged as
-`240d35a`). Revision 12, this text, is PROPOSED and not accepted. Starting the
-server with the model adapter (build sheet slice 7) needs these answers:
-- Section 7: the process refuses to start without the model API key, and
-  with a primary or fallback model the adapter has no request settings for.
-- Section 13, D1: the two models are configuration, and when not set they are
-  the two D1 names.
-Nothing else changes.
+Status: revision 12 was accepted by the operator at `3b70d76` (merged as
+`a2e4c59`). Revision 13, this text, is PROPOSED and not accepted. It answers
+two things the recorded model run showed a caller would hear (issues 45 and
+46 of the repository):
+- 6.3: text in parentheses in a model reply is a note and is never spoken.
+- 6.3 and 6.4: when a response holds an accepted `decline_off_menu`, its
+  reply text is not spoken. The off-menu line is that response's answer.
+- Section 10 gains a row for each, and section 12 item 5 gains (i) and (j).
+Nothing else changes. Neither rule changes what is sent to the model, so the
+recorded model run stays valid.
+Revision 12 made the model API key and the two models startup configuration
+(section 7, section 13 D1).
 Revision 11 returned an outcome with no recorded name to the model as one
 fixed line (6.3, 6.4) and added its evidence (section 12 item 5 (h)).
 Revision 10 recorded the proposal in its outcome (6.3), the model request
@@ -537,8 +541,10 @@ The call session records these events, in the order it handles them:
 
 - caller speech: the text of each final `prompt`, with its turn number. The
   words of a turn that was later abandoned stay recorded (section 7);
-- model reply: the reply text that was sent to Twilio, after the backstop
-  below. Text the backstop held back is not recorded;
+- model reply: the reply text that was sent to Twilio, after notes are
+  removed and after the backstop, both below. Notes, text the backstop held
+  back, and reply text that an accepted `decline_off_menu` replaced (6.4) are
+  not recorded;
 - proposal outcome: the turn, the proposal's place in the response, the
   proposal itself, whether it was accepted, and a reason taken from a fixed
   list written in the code. A reason is never built from menu data or from
@@ -594,7 +600,26 @@ unset it asks for the vehicle instead.
 **Order of speech from one model response.** The reply text is spoken first,
 then the fixed lines and price answers that its proposals produced, in the
 order of the proposals. A read-back that becomes due is sent after all of
-them (6.2 rule 2).
+them (6.2 rule 2). When the response holds an accepted `decline_off_menu`,
+its reply text is not spoken at all, so neither the notes rule nor the
+backstop applies to it and no neutral line is spoken for it: the off-menu
+line is that response's answer to the caller (6.4).
+
+**Notes.** The model's input shows what the agent said as notes in
+parentheses. The model adapter renders them from the markers above. A model
+reply can copy that form: in the recorded model run, one reply was only
+"(The agent looks up the clay bar and wax price for the caller.)". Text in
+parentheses in model reply text is a note, never speech.
+
+- Every span from a `(` to the `)` that closes it is removed, together with
+  any parentheses nested inside it. A `(` that is never closed removes the
+  rest of the reply. A `)` with no `(` before it stays. Whitespace just
+  before a removed span is removed with it.
+- Notes are removed first. The backstop then checks what is left, as below.
+- A removed note does not cause the neutral line. It reaches neither Twilio
+  nor the model view.
+- Only parentheses mark a note, because they are the form the model's input
+  uses. Other brackets and symbols in a reply are not notes.
 
 **Amounts the caller states.** The model is instructed never to agree with,
 deny, or repeat an amount a caller says ("so that's a hundred bucks, right?").
@@ -618,8 +643,9 @@ model has no prices.
   number ("1.50") ends nothing, so a money word cannot be cut off from the
   sentence it is in. Text with none of these is one sentence.
 - The sentences that are not money-shaped are spoken in their order, joined
-  by single spaces. A reply with nothing left to speak after the check, or
-  that was empty or only whitespace to begin with, speaks no reply text.
+  by single spaces. A reply with nothing left to speak after its notes are
+  removed and the check is done, or that was empty or only whitespace to
+  begin with, speaks no reply text.
 - The neutral line is spoken once for a model reply that had at least one
   sentence held back, however many were held back. It is spoken after the
   reply's remaining text and before the lines from the proposals. It holds
@@ -657,7 +683,11 @@ rejected one does not stop later ones.
 that, the current quote is unchanged, and a person can help if the caller
 wants. It changes no state. Requests outside the menu (a boat, an RV, a second
 vehicle, a discount) never get an improvised price and never end the quote in
-progress.
+progress. When `decline_off_menu` is accepted, the reply text of the same
+response is not spoken and not recorded (6.3, order of speech), so the caller
+hears the decline once. In the recorded model run, all ten production answers
+to an off-menu request carried their own decline as reply text beside the
+call.
 
 ### 6.5 SMS
 
@@ -841,6 +871,8 @@ I10. A text is sent only for a version that is confirmed and current, with
 | 10-minute call cap, concurrency cap | Rare long calls are cut off | Bounds Twilio and model spend through the judging window |
 | Model never sees prices | Price answers are templated, less conversational | I1, I9 |
 | Money-shaped model sentences are replaced | A harmless sentence using a money word is not spoken | Backstop behind I9; narrowed to money words so vehicle years pass |
+| Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (recorded model run). Narrowed to parentheses, the one form the input teaches |
+| A model reply beside an accepted `decline_off_menu` is not spoken | Anything else the model wrote in that response is lost; a read-back that becomes due still states the quote | The off-menu line already says what 6.4 requires, and every recorded production off-menu reply repeated it |
 | English only | Other languages go to a person | V1 scope |
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
@@ -932,6 +964,19 @@ The contract is met when all of the following exist and pass.
    recorded name has no tool call for it and exactly one fixed line for it,
    after that input's tool results and carrying its reason; every tool call
    in the rendered input has its result.
+   (i) Notes. A reply that is only a note speaks no reply text and records no
+   model reply, and the lines from its proposals are still spoken. A note
+   between two sentences is removed and both sentences are spoken. Nested
+   parentheses are removed whole. A `(` never closed removes the rest of the
+   reply. A `)` with no `(` stays. A money word inside a note causes no
+   neutral line, and a money-shaped sentence outside a note still does. The
+   recorded reply that was only a note, replayed through the call session
+   with its proposals, speaks only the price answer.
+   (j) Decline. A response with reply text, including a money-shaped
+   sentence, and an accepted `decline_off_menu` speaks the off-menu line and
+   nothing from the reply, with no neutral line, and records no model reply.
+   Every recorded production off-menu answer, replayed through the call
+   session, speaks the off-menu line once and no reply text.
 6. **Concurrency**: a late model result for an older turn is discarded; a
    silence timer set before caller activity is discarded, including the
    ordering "goodbye timer due, partial prompt already arrived" (I7); a long
