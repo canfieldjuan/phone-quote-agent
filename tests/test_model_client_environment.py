@@ -173,14 +173,29 @@ def child(mode: str, removed: bool, **variables: str) -> subprocess.CompletedPro
     return done
 
 
-def test_the_log_level_variable_writes_no_caller_words():
+def logger_roots(stderr: str) -> set[str]:
+    """The top-level logger names in the library's log format,
+    `[time - name:line - LEVEL] message`."""
+    return {
+        line.split(" - ")[1].split(":")[0].split(".")[0]
+        for line in stderr.splitlines()
+        if line.startswith("[") and line.count(" - ") >= 2
+    }
+
+
+def test_the_log_level_variable_writes_nothing_below_a_warning():
+    """Section 11: the two loggers ANTHROPIC_LOG sets write nothing below a
+    warning, so nothing at all for a request that succeeds. The child prints
+    only to stdout, so its stderr holds only what the loggers write."""
     kept = child("log", removed=False, ANTHROPIC_LOG="debug")
-    assert MARKER not in kept.stdout + kept.stderr
-    # The control: without the server's logger setting, the library's debug
-    # log holds the caller's words.
+    assert kept.stderr == ""
+    assert MARKER not in kept.stdout
+    # The control: without the server's logger setting, both loggers write,
+    # and the library's debug log holds the caller's words.
     dropped = child("log", removed=True, ANTHROPIC_LOG="debug")
+    assert logger_roots(dropped.stderr) == {"anthropic", "httpx2"}
     assert MARKER in dropped.stderr
-    assert FAKE_KEY not in kept.stderr + dropped.stderr
+    assert FAKE_KEY not in dropped.stderr
 
 
 def test_the_tracing_variables_start_no_span():
