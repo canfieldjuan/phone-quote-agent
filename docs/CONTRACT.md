@@ -989,7 +989,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
 | `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
-| The model host is fixed in code (11) | Sending model requests through a proxy or to another host is a code change | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
+| The model host is fixed in code (11) | Sending model requests to another host is a code change. The host's own proxy variables, read by the HTTP library, still route the connection; TLS to the model host stays end to end | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
 | With `ANTHROPIC_CUSTOM_HEADERS` set, with any value, the process does not start (7) | A deployment that sets it, even empty, does not start until it is removed | The library adds the variable's headers to every model request, and the client cannot be told not to. Refusing any value means the check never parses the variable, so a library update that changes how the library parses it cannot let a header through |
 | The model client library writes no log line below a warning and records no trace (11) | Its request-level logs and traces are not available, even for debugging | At its debug log level, and with traces set to hold content, it records each request's content, the caller's words among it. Section 11 allows the caller's words in logs only under the server's own debug setting. Letting that setting turn the library's logs on too would add the whole of every request, the system prompt and the tools included, to logs that need only the speech |
 
@@ -1020,8 +1020,15 @@ I10. A text is sent only for a version that is confirmed and current, with
     on and set to hold content, a trace holds the caller's words. The server
     installs no tracer today, so no trace is kept anywhere yet; tracing off
     keeps it that way if a later dependency installs one.
-  - The library's own credential variables are never read, because the
-    server gives it the key.
+  - The library's own credential variables are not used: the server gives
+    the key, so the library reads none of the variables that put a
+    credential on a request.
+
+  The HTTP library the client sends with also reads the host's proxy and
+  certificate variables, such as `HTTPS_PROXY` and `SSL_CERT_FILE`. They are
+  host network settings, outside the list above: a proxy routes the
+  connection, and TLS to the model host still runs end to end through it,
+  checked against the host's trust store.
 
 ## 12. Settling evidence
 
