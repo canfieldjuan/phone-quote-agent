@@ -1,29 +1,28 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 14 was accepted by the operator at `2861ded` (merged as
-`792ca5b`). Revision 15, this text, is PROPOSED and not accepted. It answers
-issue 51. The model is never told what the quote holds, so after a few
-changes of mind it has to work the quote out from its own earlier tool
-calls, and a read-back note does not say what was read.
-- 6.3: the call session records the current quote just before each caller
-  speech event. The model's input shows it as a note right before the
-  caller's words, each part by menu id and label, with no version and no
-  amount. The system prompt tells the model what that note is. The read-back
-  marker also carries the selection read, and its note names it.
-- Section 10 gains two rows: the current quote holds no version, and there is
-  one current-quote note per caller turn.
-- Section 12: item 5 gains (l), for the current quote and the read-back
-  note. Item 5 (k) now states what follows a recorded first-turn or price
-  answer the way 6.3 does, so it holds for any recorded run. A new item 15
-  states what a correct answer to each change-of-mind situation leaves on the
-  quote, with the recorded model, and how an answer that fails is either
-  fixed or accepted by the operator.
-- Every request to the model changes. So once the code is in, the model run
-  is made again whole, with the change-of-mind situations of item 15 (issue
-  52) and with the operator's go for the requests.
-Nothing else changes. Below, the first recorded model run is the one revision
-13 cites, and the second is the one made for slice 5d, whose files are
-committed now. The third will be the one this revision requires.
+Status: revision 15 was accepted by the operator at `af98ab7` (merged as
+`65b7de7`). Revision 16, this text, is PROPOSED and not accepted. It answers
+issue 44. The model client library reads environment variables of its own,
+and the configuration check (section 7) never sees them. One sends every
+model request, with the model key, to another address. One adds headers to
+every request. One writes each request's content, the caller's words among
+it, to the logs. Others set the library's traces to hold that content.
+- Section 7 gains a row: with `ANTHROPIC_CUSTOM_HEADERS` set, the process
+  refuses to start.
+- Section 11 gains the model client: the model host is fixed in code, and
+  the library's address, log level and tracing variables have no effect.
+- Section 10 gains three rows: the fixed host, the refusal, and the
+  library's logs and traces.
+- Section 12 gains item 16, the evidence for each. Item 15 now names
+  revision 15 where it said "this revision".
+The requests the server sends today do not change, so the recorded model
+runs stand and no new run is needed. Nothing else changes.
+Revision 15 put the current quote in the model's input before each caller
+turn, had the read-back note name what was read, and added the
+change-of-mind situations of section 12 item 15 (6.3, sections 10 and 12).
+Below, the first recorded model run is the one revision 13 cites, the second
+is the one made for slice 5d, and the third is the one revision 15 required,
+made for slice 5e. The files committed are the third run's.
 Revision 14 owed the next question also when spoken reply text asks nothing,
 and named the recorded run each fact comes from (6.3, 6.4, section 10,
 section 12 item 5).
@@ -877,6 +876,7 @@ I give are samples for a demo. What kind of vehicle do you have?"
 | Twilio auth token not configured | Process refuses to start |
 | Model API key not configured | Process refuses to start. Without it every model request fails, so every call would hear "one moment" and be handed off |
 | Primary or fallback model is one the model adapter has no request settings for | Process refuses to start. Each model takes its own request settings: Claude Haiku 5.5 turns thinking off with a setting that Claude Sonnet 5.5 refuses, and the reverse. A request with settings the model refuses fails every time, so every call would be handed off. Adding a model is a change to the adapter |
+| `ANTHROPIC_CUSTOM_HEADERS` is set in the server's environment, with any value, empty included | Process refuses to start. The error names the variable and holds no part of its value. The model client library adds the headers that variable lists to every model request, and the client takes no setting that turns that off: a header the server sets itself replaces one of the same name, but the others stay. The server could remove them only by parsing the variable the way the library does, which a library update can change. A listed header could carry a credential to the model provider, or turn on a feature that changes what the model returns, and then the recorded model runs (section 12 item 5) would no longer show what the deployed model does (11) |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. Attempt 1 goes to the primary model and attempt 2 to the fallback model (D1, section 13), so one model being unavailable or slow does not fail the turn by itself. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
@@ -989,6 +989,9 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
 | Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
 | `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
+| The model host is fixed in code (11) | Sending model requests through a proxy or to another host is a code change | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
+| With `ANTHROPIC_CUSTOM_HEADERS` set, with any value, the process does not start (7) | A deployment that sets it, even empty, does not start until it is removed | The library adds the variable's headers to every model request, and the client cannot be told not to. Refusing any value means the check never parses the variable, so a library update that changes how the library parses it cannot let a header through |
+| The model client library writes no log line below a warning and records no trace (11) | Its request-level logs and traces are not available, even for debugging | At its debug log level, and with traces set to hold content, it records each request's content, the caller's words among it. Section 11 allows the caller's words in logs only under the server's own debug setting. Letting that setting turn the library's logs on too would add the whole of every request, the system prompt and the tools included, to logs that need only the speech |
 
 ## 11. Privacy and the public repository
 
@@ -999,6 +1002,26 @@ I10. A text is sent only for a version that is confirmed and current, with
 - Nothing is persisted after a call beyond logs.
 - No credentials, real phone numbers, or real prices are committed. Secrets
   come from the environment.
+- **The model client.** Every model request goes to
+  `https://api.anthropic.com`, which is fixed in code, and carries the key the
+  server read (section 7). The model client library also reads environment
+  variables of its own. None of them changes where a model request goes, what
+  it carries, or what is logged or traced of it:
+  - `ANTHROPIC_BASE_URL`, the library's address, has no effect, because the
+    server gives the address itself.
+  - With `ANTHROPIC_CUSTOM_HEADERS` set, the process refuses to start
+    (section 7).
+  - `ANTHROPIC_LOG`, the library's log level, has no effect: the server sets
+    the two loggers that variable controls to write nothing below a warning.
+    At the variable's `debug` level the library logs each request's content,
+    the caller's words among it, with the debug setting above off.
+  - The library's tracing is off, set by the server, so the variables whose
+    names start with `ANTHROPIC_OPEN_TELEMETRY` have no effect. With tracing
+    on and set to hold content, a trace holds the caller's words. The server
+    installs no tracer today, so no trace is kept anywhere yet; tracing off
+    keeps it that way if a later dependency installs one.
+  - The library's own credential variables are never read, because the
+    server gives it the key.
 
 ## 12. Settling evidence
 
@@ -1243,7 +1266,7 @@ The contract is met when all of the following exist and pass.
     with the tool calls a correct answer needs. Each recorded production
     answer of both models, applied by the call session at its situation,
     leaves the selection stated, and no situation ends in `CONFIRMED`. The
-    model run is made again whole for this revision, because every request
+    model run is made again whole for revision 15, because every request
     changes, and the files committed are that run's. A production answer that
     fails this is a finding. It is either fixed, under a revision of this
     contract and a new run, or accepted by the operator in a revision of this
@@ -1253,6 +1276,30 @@ The contract is met when all of the following exist and pass.
     not removed from the recordings. The replay test pins an accepted row to
     its recorded selection and names the issue that tracks it, so the suite
     passes and any change to that row still fails it.
+16. **The model client's environment** (7, 11). Each test sets the variable
+    in the environment the model client library reads, not only in the
+    values handed to the configuration check. Each also has a control in the
+    same harness, showing that the variable takes effect when the server's
+    setting it tests is removed:
+    - with `ANTHROPIC_BASE_URL` set to another address, a request from the
+      server's client goes to `https://api.anthropic.com`. Without the
+      server's address, it goes to the other one;
+    - with `ANTHROPIC_CUSTOM_HEADERS` set to a value that lists a header, to
+      an empty value, and to a value with no colon, the process refuses to
+      start. The error names the variable and holds no part of the value.
+      With it unset, the same configuration starts. Without the refusal, a
+      request from the server's client carries the listed header;
+    - with `ANTHROPIC_LOG` set to `debug` before the library is loaded, a
+      request whose caller text holds a marker writes no log record that
+      holds the marker. Without the server's logger setting, it does;
+    - with the tracing variables set to hold content, and a tracer installed
+      by the test, a request starts no span. Without the server's tracing
+      setting, it starts one;
+    - with the library's own credential variables set, a request carries the
+      key the server read and no other credential.
+    Removing any one of the server's settings, or the refusal, makes at least
+    one of these tests fail. No model request changes: the adapter replay of
+    item 5 passes against the committed recordings as they are.
 
 ## 13. Open decisions (operator)
 
