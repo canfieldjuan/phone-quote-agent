@@ -41,7 +41,12 @@ HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
 
 @pytest.fixture(autouse=True)
 def no_sdk_environment(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", *entry.SDK_ENVIRONMENT):
+    for name in (
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CUSTOM_HEADERS",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -160,9 +165,10 @@ def test_a_request_with_no_priced_model_is_not_sent(body):
     assert inner.requests == []
 
 
-def test_a_base_url_from_the_environment_sends_nothing(monkeypatch):
-    """The SDK reads ANTHROPIC_BASE_URL on its own; the guard is what stops the
-    request, even past the runner's own check."""
+def test_a_base_url_from_the_environment_does_not_move_the_requests(monkeypatch):
+    """Contract section 11: the production client gives the host itself, so the
+    library's ANTHROPIC_BASE_URL has no effect, and the run measures the API.
+    A request to any other address is still stopped by the guard (above)."""
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example.test")
     inner = Inner()
     transport = GuardedTransport(inner, 10, 1.0)
@@ -171,9 +177,8 @@ def test_a_base_url_from_the_environment_sends_nothing(monkeypatch):
     )
     menu = load_menu(entry.MENU_PATH)
     request, view = entry.scenario_request(menu, "first_turn")
-    with pytest.raises(anthropic.APIConnectionError):
-        asyncio.run(ClaudeModel(client, menu_view(menu)).answer(request, view))
-    assert (inner.requests, transport.sent) == ([], 0)
+    asyncio.run(ClaudeModel(client, menu_view(menu)).answer(request, view))
+    assert ([str(r.url) for r in inner.requests], transport.sent) == ([MESSAGES_URL], 1)
 
 
 @pytest.mark.parametrize("cap", [0, 1, 2])
@@ -530,8 +535,6 @@ def test_the_spend_cap_in_code_is_the_one_enforced(tmp_path, capsys, monkeypatch
         ({"ANTHROPIC_API_KEY": f" {FAKE_KEY}"}, "whitespace"),
         ({"ANTHROPIC_API_KEY": f"{FAKE_KEY}\n"}, "whitespace"),
         ({"ANTHROPIC_AUTH_TOKEN": FAKE_KEY}, "ANTHROPIC_API_KEY is not set"),
-        ({"ANTHROPIC_API_KEY": FAKE_KEY, "ANTHROPIC_BASE_URL": "https://x.test"}, "BASE_URL"),
-        ({"ANTHROPIC_API_KEY": FAKE_KEY, "ANTHROPIC_CUSTOM_HEADERS": "a: b"}, "CUSTOM_HEADERS"),
     ],
     ids=[
         "missing",
@@ -539,14 +542,23 @@ def test_the_spend_cap_in_code_is_the_one_enforced(tmp_path, capsys, monkeypatch
         "leading-space",
         "trailing-newline",
         "auth-token-only",
-        "base-url",
-        "custom-headers",
     ],  # fmt: skip
 )
 def test_it_refuses_to_start_and_sends_nothing(tmp_path, capsys, env, named):
     code, inner, out, printed = run(tmp_path, capsys, env=env)
     assert (code, inner.requests, out.exists()) == (2, [], False)
     assert named in printed and FAKE_KEY not in printed
+
+
+def test_custom_headers_in_the_environment_refuse_the_run(tmp_path, capsys, monkeypatch):
+    """The production client's refusal (contract section 7) stops the run before
+    anything is sent or written. The library reads the process environment, so
+    the variable is set there; its value is never printed."""
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Probe: probe-value")
+    code, inner, out, printed = run(tmp_path, capsys)
+    assert (code, inner.requests, out.exists()) == (2, [], False)
+    assert "ANTHROPIC_CUSTOM_HEADERS" in printed
+    assert "probe-value" not in printed and FAKE_KEY not in printed
 
 
 @pytest.mark.parametrize("argv", [[], ["a", "b"]], ids=["none", "two"])
