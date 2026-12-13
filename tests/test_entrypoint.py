@@ -1,7 +1,7 @@
 """Contract section 12 item 8: a missing auth token refuses to start. So do a
-missing model API key, a model the adapter does not support and a missing
-reply deadline (section 7), and a missing or invalid menu (section 3). Run as
-the real process, `python -m phone_quote_agent`.
+missing model API key, a model the adapter does not support, a missing reply
+deadline and ANTHROPIC_CUSTOM_HEADERS set (section 7), and a missing or
+invalid menu (section 3). Run as the real process, `python -m phone_quote_agent`.
 
 The child gets a minimal environment built here, never this process's own, so
 a token set in the developer's shell cannot make the refusal test start a
@@ -68,6 +68,23 @@ def test_bad_configuration_exits_before_listening(changes, named):
     done = subprocess.run(COMMAND, env=_env(**changes), capture_output=True, text=True, timeout=30)
     assert done.returncode == 2
     assert named in done.stderr
+    assert STARTED not in done.stderr + done.stdout
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["X-Probe-7f: probe-value-7f", "", "no colon probe-value-7f"],
+    ids=["lists-a-header", "empty", "no-colon"],
+)
+def test_custom_headers_in_the_environment_exit_before_listening(value):
+    """Section 7 and evidence 16: with ANTHROPIC_CUSTOM_HEADERS set, with any
+    value, the process does not start, and the error never repeats the value.
+    The control is the good configuration below, which starts."""
+    env = _env(ANTHROPIC_CUSTOM_HEADERS=value)
+    done = subprocess.run(COMMAND, env=env, capture_output=True, text=True, timeout=30)
+    assert done.returncode == 2
+    assert "ANTHROPIC_CUSTOM_HEADERS" in done.stderr
+    assert "probe-value-7f" not in done.stderr and "X-Probe-7f" not in done.stderr
     assert STARTED not in done.stderr + done.stdout
 
 

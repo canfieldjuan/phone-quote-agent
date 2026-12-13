@@ -37,7 +37,7 @@ from model_runs.guard import PRICES, GuardedTransport
 from model_runs.record import LeakError, build, check, write
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import Menu, load_menu
-from phone_quote_agent.model_adapter import ClaudeModel, create_client
+from phone_quote_agent.model_adapter import ClaudeModel, ClientEnvironmentError, create_client
 from phone_quote_agent.model_view import ViewEvent, menu_view
 from phone_quote_agent.opening import OPENING_LINE
 from phone_quote_agent.session import (
@@ -61,9 +61,6 @@ CLIENT_TIMEOUT_SECONDS = 60.0
 REPLY_DEADLINE_SECONDS = 4.0
 
 MENU_PATH = Path(__file__).resolve().parents[2] / "config" / "menu.json"
-# Variables the SDK reads from the environment on its own, which would change
-# where requests go or what they carry.
-SDK_ENVIRONMENT = ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS")
 AUTH_STATUSES = frozenset({401, 403})
 
 
@@ -351,8 +348,6 @@ def main(
         refusal = "ANTHROPIC_API_KEY is not set"
     elif key != key.strip():
         refusal = "ANTHROPIC_API_KEY has leading or trailing whitespace"
-    elif present := [name for name in SDK_ENVIRONMENT if name in env]:
-        refusal = f"unset {', '.join(present)}: the SDK would change the requests"
     elif out_dir.exists():
         refusal = "OUT_DIR already exists"
     if refusal is not None:
@@ -361,11 +356,17 @@ def main(
 
     menu = load_menu(MENU_PATH)
     transport = GuardedTransport(inner or httpx2.AsyncHTTPTransport(), MAX_REQUESTS, MAX_DOLLARS)
-    client = create_client(
-        key,
-        CLIENT_TIMEOUT_SECONDS,
-        http_client=anthropic.DefaultAsyncHttpxClient(transport=transport),
-    )
+    try:
+        # The production client: the same fixed host, refusal and settings
+        # (contract sections 7 and 11), so the run measures what is deployed.
+        client = create_client(
+            key,
+            CLIENT_TIMEOUT_SECONDS,
+            http_client=anthropic.DefaultAsyncHttpxClient(transport=transport),
+        )
+    except ClientEnvironmentError as exc:
+        print(f"model_runs: not starting: {exc}", file=sys.stderr)
+        return 2
 
     async def run() -> tuple[list[dict[str, Any]], str | None]:
         try:

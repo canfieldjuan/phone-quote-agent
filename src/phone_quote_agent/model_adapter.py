@@ -16,6 +16,8 @@ and the second goes to the other model.
 
 from __future__ import annotations
 
+import logging
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -75,6 +77,32 @@ class UnsupportedModelError(ValueError):
     """A model the adapter has no request settings for (section 7)."""
 
 
+class ClientEnvironmentError(ValueError):
+    """The environment holds a library setting the server cannot override (section 7)."""
+
+
+# Section 11: the one host model requests go to. Given to the client, so the
+# library's own ANTHROPIC_BASE_URL has no effect.
+MODEL_HOST = "https://api.anthropic.com"
+
+# Section 7: the library adds the headers this variable lists to every request
+# and takes no setting that turns that off. Its presence, with any value, is
+# refused, so the check never parses it the way the library does.
+CUSTOM_HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS"
+
+# Section 11: the two loggers ANTHROPIC_LOG sets when the library is imported.
+# At its debug level they log each request's content, the caller's words among
+# it, so they are held at warnings whatever it says.
+LIBRARY_LOGGERS: tuple[str, ...] = ("anthropic", "httpx2")
+
+# Section 11: the library's tracing off. Its ANTHROPIC_OPEN_TELEMETRY variables
+# are read only when the client is given no tracing option.
+NO_TRACING: anthropic.OpenTelemetryOptions = {
+    "traces": {"enabled": False},
+    "propagation": False,
+}
+
+
 def create_client(
     api_key: str,
     timeout_seconds: float,
@@ -86,12 +114,27 @@ def create_client(
     The key is passed explicitly so the client never reads another credential
     from the environment or a profile. The timeout bounds a request that the
     relay's own cancellation at the reply deadline somehow missed.
+
+    The library reads environment variables of its own (sections 7 and 11).
+    The refusal reads `os.environ`, the mapping the library reads, here where
+    the library reads it; a mapping handed to the configuration check could
+    differ from it.
     """
+    if CUSTOM_HEADERS_VARIABLE in os.environ:
+        # The value is never repeated: a header can carry a credential.
+        raise ClientEnvironmentError(
+            f"{CUSTOM_HEADERS_VARIABLE} is set: the model client would add its "
+            "headers to every model request"
+        )
+    for name in LIBRARY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
     return anthropic.AsyncAnthropic(
         api_key=api_key,
+        base_url=MODEL_HOST,
         max_retries=0,
         timeout=timeout_seconds,
         http_client=http_client,
+        open_telemetry=NO_TRACING,
     )
 
 
