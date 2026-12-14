@@ -1,20 +1,17 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 16 was accepted by the operator at `17c732d` (merged as
-`5d7fd16`). Revision 17, this text, is PROPOSED and not accepted. It answers
-issue 55. In the third recorded model run, two production answers described
-the call in the third person, and the caller would hear them. The model's
-input is written in that voice: its notes and its system prompt name the
-speaker "the agent", as someone other than the model.
-- Section 6.3 gains whose voice the model writes in. The system prompt tells
-  the model that it is the voice the caller hears, and every note that
-  reports speech to the caller names the model as the speaker. The
-  descriptions of the notes and of the read-back note follow.
-- Section 12 gains item 17, its evidence: the input's wording, a new model
-  run, and a read of every spoken production reply in it.
-Every request changes, so the model run is made again whole, with the
-operator's go. That fourth run is the one this revision requires. Nothing
-else changes.
+Status: revision 17 was accepted by the operator at `0f8c1fc` (merged as
+`7806255`). Revision 18, this text, is PROPOSED and not accepted. It answers
+section 12 item 17 (d) for the fourth recorded model run, the one revision
+17 required, made for slice 5f. Of its 18 production answers that speak
+reply text, one narrates. Section 12 item 17 gains (e): the operator
+accepts that answer by name, and the replay pins the spoken production
+replies to the list that was read. No request changes, so the fourth run
+stands and no new run is needed. The line below that says which run's files
+are committed now names the fourth. Nothing else changes.
+Revision 17 gave the model one voice, the one the caller hears: the system
+prompt tells it so, and every note that reports speech to the caller names
+the model as the speaker (6.3, section 12 item 17).
 Revision 16 fixed the model host in code, refused to start with
 `ANTHROPIC_CUSTOM_HEADERS` set, and held the model client library's logs to
 warnings with its tracing off (sections 7, 10, 11 and 12 item 16).
@@ -23,7 +20,8 @@ turn, had the read-back note name what was read, and added the
 change-of-mind situations of section 12 item 15 (6.3, sections 10 and 12).
 Below, the first recorded model run is the one revision 13 cites, the second
 is the one made for slice 5d, and the third is the one revision 15 required,
-made for slice 5e. The files committed are the third run's.
+made for slice 5e. The fourth is the one revision 17 required, made for
+slice 5f, and the files committed are the fourth run's.
 Revision 14 owed the next question also when spoken reply text asks nothing,
 and named the recorded run each fact comes from (6.3, 6.4, section 10,
 section 12 item 5).
@@ -1386,6 +1384,19 @@ The contract is met when all of the following exist and pass.
     row. Either it is fixed under a new revision and run, or the operator
     accepts it in a revision that names the row and quotes what the caller
     would hear. The row is not removed from the recordings.
+    (e) The fourth run's read (revision 18). Of its 130 production answers,
+    18 speak reply text, and 17 of them speak to the caller. One narrates:
+    sequence 40, the primary model at `two_changes`, repeat 0. The caller
+    would hear "The vehicle class changes to a van and I'll add pet hair
+    removal." Its first clause reports the quote as an onlooker; its second
+    speaks to the caller. Its tool calls are correct and leave the selection
+    item 15 (e) states, and it speaks no amount. The operator accepts it:
+    narration breaks no invariant, the sentence states the change the
+    caller asked for, and the run halved the narrating answers, from two to
+    one. A test holds the spoken production replies of the committed run,
+    each by sequence and text, equal to the list read for (d). A new run
+    changes them, so that test fails until the new run's own list is read
+    and the list is updated in the same change.
 
 ## 13. Open decisions (operator)
 
