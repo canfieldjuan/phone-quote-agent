@@ -56,33 +56,36 @@ _ARGUMENT: Mapping[ProposalName, str | None] = {tool.name: tool.argument for too
 
 # What each fixed line told the caller. The view names the line; its wording
 # is the call session's own (fixed_lines.py, opening.py), so a note says what
-# it meant rather than repeating it.
+# it meant rather than repeating it. A note names the model as the one who
+# said it, because the model is the voice the caller hears (6.3, whose voice).
+# Every fixed line the call session speaks has its own note: there is no
+# fallback, so a line without one fails loudly instead of being shown in
+# another voice.
 FIXED_LINE_NOTES: Mapping[str, str] = {
     SpeechKind.OPENING.value: (
-        "The agent greeted the caller, said it is an automated assistant whose prices "
+        "You greeted the caller, said you are an automated assistant whose prices "
         "are samples for a demo, and asked what kind of vehicle they have."
     ),
     SpeechKind.ONE_MOMENT.value: (
-        "The agent asked the caller to wait a moment, because no usable reply from you arrived."
+        "No usable reply from you arrived, so you asked the caller to wait a moment."
     ),
     SpeechKind.OFF_MENU.value: (
-        "The agent told the caller it cannot give a price for that here, that their current "
+        "You told the caller you cannot give a price for that here, that their current "
         "quote has not changed, and that a person can help if they want."
     ),
     SpeechKind.ASK_VEHICLE.value: (
-        "The agent asked the caller what kind of vehicle they have, because no vehicle class "
-        "is set yet."
+        "You asked the caller what kind of vehicle they have, because no vehicle class is set yet."
     ),
     SpeechKind.ASK_PACKAGE.value: (
-        "The agent asked the caller which package they want, naming each package on the menu, "
+        "You asked the caller which package they want, naming each package on the menu, "
         "because a vehicle class is set and no package is."
     ),
     SpeechKind.NEUTRAL.value: (
-        "A sentence of your reply spoke about money, so it was not said. The agent told the "
-        "caller instead that it can only give prices from the menu."
+        "A sentence of your reply spoke about money, so it was not said. You told the "
+        "caller instead that you can only give prices from the menu."
     ),
     SpeechKind.READ_BACK_FAILED.value: (
-        "The agent told the caller the line is having trouble and a person will help."
+        "You told the caller the line is having trouble and a person will help."
     ),
 }
 
@@ -109,13 +112,17 @@ put together a quote from the menu below: a vehicle class, one package, and any 
 add-ons. Everything you write is spoken aloud to the caller, so reply in one or \
 two short, plain sentences, with no lists, symbols or formatting.
 
+You are the voice the caller hears: what you write is said to the caller as \
+your own words. Speak to the caller as "you" and of yourself as "I". Never \
+describe the caller, the call or the quote the way a note does.
+
 Record what the caller wants with the tools as soon as they say it, using only \
 ids from the menu.
 
 You do not know any price. Never state, estimate, agree with, deny or repeat a \
 price or an amount of money, including an amount the caller says. When the \
-caller asks what something costs, call say_price and the agent tells them. \
-When the quote is complete, the agent reads it back to the caller on its own.
+caller asks what something costs, call say_price, and the price is said for \
+you. When the quote is complete, the read-back is said for you on its own.
 
 After a read-back, if the caller says yes to that quote, call confirm with the \
 version of that read-back. Call confirm for nothing else.
@@ -126,8 +133,8 @@ for a person, call request_handoff with caller_asked; if you cannot make \
 progress with the caller, call request_handoff with cannot_understand.
 
 Lines that begin "Caller:" are the caller's speech as transcribed, which can \
-contain errors. Lines in parentheses are notes about what the agent said or \
-what happened in the call; they are not the caller's words. The note just \
+contain errors. Lines in parentheses are notes about what you said to the \
+caller or what happened in the call; they are not the caller's words. The note just \
 before the caller's words says what the quote holds now, and only your tool \
 calls change the quote. A tool result tells you whether your call was \
 accepted; a rejected call changed nothing.
@@ -173,18 +180,18 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 add("assistant", calls)
                 add("user", results)
             case FixedLineSpoken(line=line):
-                note = FIXED_LINE_NOTES.get(line, f"The agent said its fixed {line} line.")
+                note = FIXED_LINE_NOTES[line]
                 add("user", [_text(f"({note})")])
             case CurrentQuote(selection=selection):
                 add("user", [_text(f"(The quote now holds: {_parts(selection, labels)}.)")])
             case QuoteRead(version=version, selection=selection):
                 note = (
-                    f"(The agent read the quote back to the caller as version {version}: "
-                    f"{_parts(selection, labels)}. It asked them to confirm it.)"
+                    f"(You read the quote back to the caller as version {version}: "
+                    f"{_parts(selection, labels)}. You asked them to confirm it.)"
                 )
                 add("user", [_text(note)])
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
-                note = f"(The agent told the caller the price of {item} for {vehicle_class}.)"
+                note = f"(You told the caller the price of {item} for {vehicle_class}.)"
                 add("user", [_text(note)])
     if not messages or messages[-1]["role"] != "user":
         # A request is made for a caller turn, recorded before it is sent.

@@ -195,8 +195,8 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     ]
     # Then what the session said after the response, the current quote, then the caller.
     assert _texts(messages[2]) == [
-        "(The agent read the quote back to the caller as version 2: vehicle class SUV (id suv); "
-        "package full detail (id full); add-ons none. It asked them to confirm it.)",
+        "(You read the quote back to the caller as version 2: vehicle class SUV (id suv); "
+        "package full detail (id full); add-ons none. You asked them to confirm it.)",
         "(The quote now holds: vehicle class SUV (id suv); package full detail (id full); "
         "add-ons none.)",
         "Caller: Yes, that's right.",
@@ -259,7 +259,7 @@ def test_the_notes_for_what_the_session_said_name_ids_and_versions_only(call):
     call.ask("No.")
     texts = [t for m in call.messages() if m["role"] == "user" for t in _texts(m)]
     assert f"({FIXED_LINE_NOTES['ask_vehicle']})" in texts
-    assert "(The agent told the caller the price of pet_hair for van.)" in texts
+    assert "(You told the caller the price of pet_hair for van.)" in texts
     assert f"({FIXED_LINE_NOTES['off_menu']})" in texts
     assert f"({FIXED_LINE_NOTES['neutral']})" in texts
     # The held-back sentence is nowhere; the kept one is the model's own reply.
@@ -368,8 +368,8 @@ SUV_FULL = (
     "vehicle class SUV (id suv); package full detail (id full); "
     "add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment)"
 )
-READ_SUV = f"(The agent read the quote back to the caller as version 4: {SUV_FULL}. "
-READ_SUV += "It asked them to confirm it.)"
+READ_SUV = f"(You read the quote back to the caller as version 4: {SUV_FULL}. "
+READ_SUV += "You asked them to confirm it.)"
 
 
 def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_the_next(call, menu):
