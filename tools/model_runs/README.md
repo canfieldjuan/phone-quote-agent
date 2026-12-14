@@ -14,9 +14,10 @@ includes compiling the strict tool schemas.
 
 ## What it sends
 
-- **The requests:** 84 in all. There are six call situations, built by driving
-  a real call session. Each is sent to both models, five times with the
-  production settings and twice with adaptive thinking at low effort.
+- **The requests:** every call situation in `SCENARIOS` (`__main__.py`),
+  each built by driving a real call session, is sent to both models, five
+  times with the production settings and twice with adaptive thinking at low
+  effort. That is 14 requests a situation.
 - **The path:** every request goes through `ClaudeModel.answer` and
   `create_client`, as the server sends them.
 
@@ -25,9 +26,9 @@ includes compiling the strict tool schemas.
 `guard.py` is the only transport the client has. It enforces these limits:
 
 - **One endpoint:** it sends nothing but `POST https://api.anthropic.com/v1/messages`.
-- **The request cap:** it stops at 120 requests.
+- **The request cap:** it stops at `MAX_REQUESTS` requests.
 - **The spend cap:** it stops before a request that could take the estimated
-  spend past $1.00.
+  spend past `MAX_DOLLARS`, $1.00.
   - The estimate overstates the cost. Cache reads are counted at the full
     input price, and any stream that didn't finish is charged the most output
     a request can produce.
@@ -39,9 +40,10 @@ Both caps are constants in `__main__.py`, not options.
 
 - **The key** is read from `ANTHROPIC_API_KEY` only.
   - It's never printed or written.
-  - The tool refuses to start if `ANTHROPIC_BASE_URL` or
-    `ANTHROPIC_CUSTOM_HEADERS` is set, since the SDK would read either on its
-    own.
+  - The tool refuses to start if `ANTHROPIC_CUSTOM_HEADERS` is set, as the
+    server does (contract section 7): the SDK would add its headers to every
+    request. `ANTHROPIC_BASE_URL` has no effect, because the model host is
+    fixed in code (contract section 11).
 - **The files** keep no headers. Every value the API ties to the account or
   the request is replaced by a placeholder that copies no part of it:
   - each string under an `id`, `request_id` or `signature` key (thinking
@@ -78,8 +80,8 @@ nothing, and 2 when it refused to start.
 
 ## The recorded run
 
-The files from the first run are committed unchanged in
+The files from the latest run are committed unchanged in
 `tests/recordings/model_runs`. `tests/test_model_recordings.py` replays each
 recorded response through the adapter. A change to the adapter's request, the
-menu, the six situations or the plan makes those tests fail. To bring them up
+menu, the situations or the plan makes those tests fail. To bring them up
 to date, run the tool again and replace the three files in a reviewed change.
