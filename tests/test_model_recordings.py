@@ -483,3 +483,43 @@ def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
     off_menu = _replies("off_menu", "production")
     assert len(off_menu) == 10
     assert sum(reply is not None for reply in off_menu) == 9
+
+
+# Contract section 12 item 17 (d) and (e): the spoken production replies of
+# the committed run, by sequence and text, as they were read. The fourth run's
+# list, read for revision 17; sequence 40 narrates and the operator accepted it
+# in revision 18. A new run changes these, so this test fails until the new
+# run's own list is read and put here in the same change.
+SPOKEN_PRODUCTION_REPLIES = {
+    2: "Sure, I can help with that.",
+    24: "No problem, I'll change that to a pickup truck.",
+    40: "The vehicle class changes to a van and I'll add pet hair removal.",
+    44: "Sorry about that, I'll change it to an SUV.",
+    46: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    76: "Thanks for correcting that, I'll change it to a pickup truck.",
+    96: "Sorry about that, I'll correct it to an SUV.",
+    98: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    116: "No problem, I'll change that to a pickup truck.",
+    126: "Sorry about that, I'll change it to an SUV.",
+    127: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    131: "I'd be happy to help with that.",
+    142: "No problem, I'll change that to a pickup truck.",
+    152: "Sorry about that, I'll change it to an SUV.",
+    153: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    168: "No problem, I'll change that to a pickup truck.",
+    178: "Sorry about that, I'll change it to an SUV.",
+    179: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+}
+ACCEPTED_NARRATION = {40}  # revision 18, item 17 (e)
+
+
+def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
+    spoken = {}
+    for row in EXCHANGES:
+        if row["arm"] != "production":
+            continue
+        said = [s.text for s in heard(menu, row) if s.kind is SpeechKind.MODEL_REPLY]
+        if said:
+            spoken[row["sequence"]] = " ".join(said)
+    assert spoken == SPOKEN_PRODUCTION_REPLIES
+    assert ACCEPTED_NARRATION.issubset(SPOKEN_PRODUCTION_REPLIES)
