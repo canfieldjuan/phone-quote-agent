@@ -1,22 +1,23 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 15 was accepted by the operator at `af98ab7` (merged as
-`65b7de7`). Revision 16, this text, is PROPOSED and not accepted. It answers
-issue 44. The model client library reads environment variables of its own,
-and the configuration check (section 7) never sees them. One sends every
-model request, with the model key, to another address. One adds headers to
-every request. One writes each request's content, the caller's words among
-it, to the logs. Others set the library's traces to hold that content.
-- Section 7 gains a row: with `ANTHROPIC_CUSTOM_HEADERS` set, the process
-  refuses to start.
-- Section 11 gains the model client: the model host is fixed in code, and
-  the library's address, log level and tracing variables have no effect.
-- Section 10 gains three rows: the fixed host, the refusal, and the
-  library's logs and traces.
-- Section 12 gains item 16, the evidence for each. Item 15 now names
-  revision 15 where it said "this revision".
-The requests the server sends today do not change, so the recorded model
-runs stand and no new run is needed. Nothing else changes.
+Status: revision 16 was accepted by the operator at `17c732d` (merged as
+`5d7fd16`). Revision 17, this text, is PROPOSED and not accepted. It answers
+issue 55. In the third recorded model run, two production answers described
+the call in the third person, and the caller would hear them. The model's
+input is written in that voice: its notes and its system prompt name the
+speaker "the agent", as someone other than the model.
+- Section 6.3 gains whose voice the model writes in. The system prompt tells
+  the model that it is the voice the caller hears, and every note that
+  reports speech to the caller names the model as the speaker. The
+  descriptions of the notes and of the read-back note follow.
+- Section 12 gains item 17, its evidence: the input's wording, a new model
+  run, and a read of every spoken production reply in it.
+Every request changes, so the model run is made again whole, with the
+operator's go. That fourth run is the one this revision requires. Nothing
+else changes.
+Revision 16 fixed the model host in code, refused to start with
+`ANTHROPIC_CUSTOM_HEADERS` set, and held the model client library's logs to
+warnings with its tracing off (sections 7, 10, 11 and 12 item 16).
 Revision 15 put the current quote in the model's input before each caller
 turn, had the read-back note name what was read, and added the
 change-of-mind situations of section 12 item 15 (6.3, sections 10 and 12).
@@ -624,7 +625,8 @@ after "no, I meant the truck" it needs what the caller just heard.
   read-back note names (6.2 rule 5). A second version number in the input
   would invite a confirmation of a version the caller has not heard.
 - The read-back note names the version and each part read, by id and label
-  as above, and says the agent asked the caller to confirm it. After a change
+  as above, and says the model asked the caller to confirm it (whose voice,
+  below). After a change
   that follows a read-back, that note still says what the caller heard, and
   the next current quote says what the quote holds now.
 - No amount can reach the model through either one, by construction. Their
@@ -711,7 +713,7 @@ measure silence from. So when no agent speech is in progress and no caller
 utterance is open, the first silence interval of section 7 runs from the
 moment the response is applied.
 
-**Notes.** The model's input shows what the agent said as notes in
+**Notes.** The model's input shows what was said to the caller as notes in
 parentheses. The model adapter renders them from the markers above. A model
 reply can copy that form: in the first recorded model run, one reply was only
 "(The agent looks up the clay bar and wax price for the caller.)". Text in
@@ -726,6 +728,48 @@ parentheses in model reply text is a note, never speech.
   nor the model view.
 - Only parentheses mark a note, because they are the form the model's input
   uses. Other brackets and symbols in a reply are not notes.
+
+**Whose voice the model writes in.** Reply text that is kept is said to the
+caller as the agent's own words. In the third recorded model run, two
+production answers to a change of mind, both from the primary model,
+described the call instead of speaking to the caller:
+- "The caller wants to drop all three add-ons and keep only the full detail.
+  I'll remove them."
+- "The vehicle class is changing to a van and pet hair removal is being
+  added. I'll make both changes now."
+
+Each made an accepted change, so its reply text is kept (order of speech).
+Neither has parentheses, so the notes rule holds nothing back, and the
+caller would hear both.
+
+The model's input is written in that voice. Every note that reports speech
+says "the agent" spoke ("The agent read the quote back to the caller…"). The
+system prompt says the agent gives the price and reads the quote back, as if
+the agent were someone other than the model. The first recorded run's reply
+that was only a note copied that form: "(The agent looks up the clay bar and
+wax price for the caller.)". So the input gives the model one voice, the one
+the caller hears:
+- The system prompt tells the model that it is the voice the caller hears.
+  What it writes is said to the caller as its own words, so it speaks to the
+  caller as "you" and of itself as "I". It never describes the caller, the
+  call or the quote the way a note does. Where the call session speaks for
+  the model, as with a price answer or the read-back, the system prompt says
+  that this is said for the model.
+- Every note that reports something said to the caller names the model as
+  the one who said it ("You read the quote back to the caller…"), including
+  the fixed lines and templates the call session speaks for it. A note that
+  says why a line was spoken for the model, such as the line spoken when no
+  usable reply arrived, says so in that voice.
+- No note, tool description or sentence of the system prompt names "the
+  agent" as a speaker. The current-quote note does not change: it says what
+  the quote holds, not who spoke.
+
+Nothing in code checks the voice of reply text. The two recorded answers
+share no word or form a check could key on: one built on words such as "the
+caller" would hold back the first and pass the second. The money backstop is
+different, because an amount must never be spoken (I1). Narration breaks no
+invariant. So the evidence is a recorded run, read reply by reply (section 12
+item 17). Every request changes, so the model run is made again whole.
 
 **Amounts the caller states.** The model is instructed never to agree with,
 deny, or repeat an amount a caller says ("so that's a hundred bucks, right?").
@@ -1307,6 +1351,34 @@ The contract is met when all of the following exist and pass.
     Removing any one of the server's settings, or the refusal, makes at least
     one of these tests fail. No model request changes: the adapter replay of
     item 5 passes against the committed recordings as they are.
+17. **The model's voice** (6.3, revision 17).
+    (a) The system prompt tells the model that it is the voice the caller
+    hears, that it speaks to the caller as "you" and of itself as "I", and
+    that it never describes the caller, the call or the quote the way a note
+    does. It says that a price answer and the read-back are said for the
+    model.
+    (b) Take a scripted call whose view holds the opening line, the hold line
+    spoken when no usable reply arrives, the off-menu line, both next
+    questions, the neutral line, a price answer, a read-back and the line
+    saying the line is having trouble (6.2a). In the input rendered for it,
+    every note that reports speech to the caller names the model ("You …").
+    No note, tool description or sentence of the system prompt holds "the
+    agent", in any case. Putting "The agent" back as the speaker of any one
+    note makes the test fail.
+    (c) The model run is made again whole, with the operator's go, because
+    every request changes. The files committed are that run's. Items 5 and 15
+    pass against them as they say. A production answer that fails item 15 is
+    handled as item 15 says.
+    (d) The slice's pull request lists every production answer of the run
+    that speaks reply text once notes, the backstop and the decline rule are
+    applied. Each entry gives the sequence, the model, the situation and the
+    text spoken, word for word. Each is read. A reply narrates when one of
+    its spoken sentences describes the caller, the call, the quote or the
+    agent instead of speaking to the caller. No listed answer narrates, or
+    each one that does is a finding, handled as item 15 handles a failing
+    row. Either it is fixed under a new revision and run, or the operator
+    accepts it in a revision that names the row and quotes what the caller
+    would hear. The row is not removed from the recordings.
 
 ## 13. Open decisions (operator)
 
