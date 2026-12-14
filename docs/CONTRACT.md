@@ -1373,8 +1373,15 @@ The contract is met when all of the following exist and pass.
     that speaks reply text once notes, the backstop and the decline rule are
     applied. Each entry gives the sequence, the model, the situation and the
     text spoken, word for word. Each is read. A reply narrates when one of
-    its spoken sentences describes the caller, the call, the quote or the
-    agent instead of speaking to the caller. No listed answer narrates, or
+    its spoken sentences narrates. A spoken sentence narrates when it speaks
+    of the caller in the third person ("The caller wants…"), names the
+    speaker as someone else ("The agent…"), or reports the call or the quote
+    as an onlooker ("The vehicle class is changing to a van…"). A sentence
+    that says what the speaker is doing, has done or will do, with or
+    without "I" ("I'll change that to a pickup truck", "Switching that to a
+    van and adding pet hair removal"), speaks to the caller. In the third
+    run, sequences 40 and 174 narrate; 24, 46, 92 and 124 do not. No listed
+    answer narrates, or
     each one that does is a finding, handled as item 15 handles a failing
     row. Either it is fixed under a new revision and run, or the operator
     accepts it in a revision that names the row and quotes what the caller
