@@ -1,8 +1,8 @@
 """What of a model reply may be spoken, and whether it asks the caller
 anything: contract section 6.3, "Notes", "Backstop" and "The next question".
 
-Notes in parentheses are removed first: the model's input shows what the agent
-said as notes in that form, and a reply that copies it would speak a stage
+Notes in parentheses are removed first: the model's input shows what was said
+to the caller as notes in that form, and a reply that copies it would speak a stage
 direction. What is left is checked sentence by sentence before it is sent to
 Twilio, and a money-shaped sentence is held back. The backstop is a backstop
 only: the enforcing mechanism is that the model has no prices.
