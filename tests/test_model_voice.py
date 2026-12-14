@@ -108,6 +108,42 @@ def test_no_note_tool_or_system_prompt_names_the_agent(view):
         assert "the agent" not in text.lower(), text
 
 
+# The seven fixed-line notes word for word. Only some of them appear in a
+# recorded request, so the replay cannot see a change to the others: a pronoun
+# turned from "you" to "it" would put the speaker back outside the model.
+FIXED_LINE_NOTE_TEXT = {
+    "opening": (
+        "You greeted the caller, said you are an automated assistant whose prices "
+        "are samples for a demo, and asked what kind of vehicle they have."
+    ),
+    "one_moment": "No usable reply from you arrived, so you asked the caller to wait a moment.",
+    "off_menu": (
+        "You told the caller you cannot give a price for that here, that their current "
+        "quote has not changed, and that a person can help if they want."
+    ),
+    "ask_vehicle": (
+        "You asked the caller what kind of vehicle they have, because no vehicle class is set yet."
+    ),
+    "ask_package": (
+        "You asked the caller which package they want, naming each package on the menu, "
+        "because a vehicle class is set and no package is."
+    ),
+    "neutral": (
+        "A sentence of your reply spoke about money, so it was not said. You told the "
+        "caller instead that you can only give prices from the menu."
+    ),
+    "read_back_failed": "You told the caller the line is having trouble and a person will help.",
+}
+
+
+def test_each_fixed_line_note_is_in_the_models_voice_word_for_word(view):
+    # 17 (b): each note as the model reads it, in the rendered input.
+    texts = rendered_texts(view)
+    for kind in FIXED_LINE_KINDS:
+        assert f"({FIXED_LINE_NOTE_TEXT[kind.value]})" in texts, kind
+    assert set(FIXED_LINE_NOTE_TEXT) == {kind.value for kind in FIXED_LINE_KINDS}
+
+
 def test_a_fixed_line_with_no_note_of_its_own_is_refused(view):
     # No fallback note: a fixed line the input cannot report in the model's
     # voice fails loudly rather than being shown in another one.
