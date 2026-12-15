@@ -4,10 +4,11 @@ A voice agent that gives a price quote over the phone and texts the confirmed
 quote to the caller. Speech is handled by Twilio Conversation Relay; this
 repository is the server behind it.
 
-Status: early. No call handling exists yet.
+Status: in development. `docs/BUILD-SHEET.md` lists what is built.
 
 - `docs/CONTRACT.md`: how the agent must behave.
 - `docs/BUILD-SHEET.md`: what gets built, in what order.
+- `docs/DEPLOY.md`: how the server is deployed.
 
 All prices, menu items and labels in this repository are invented samples.
 
