@@ -137,6 +137,23 @@ def test_the_session_tracks_the_contract_text_as_the_opening_speech(menu):
     assert not session._speech.in_progress
 
 
+def test_the_session_and_the_greeting_use_the_same_configured_name(raw_menu):
+    """The TwiML greeting for a menu with another name, reported played, is the
+    session's opening speech for that menu: one name, from the menu file, in
+    both places."""
+    raw_menu["business_name"] = "Northside Auto Spa"
+    other = parse_menu(json.dumps(raw_menu))
+    greeting = _relay_element(connect_twiml(RELAY_URL, other.business_name)).attrib[
+        "welcomeGreeting"
+    ]
+    assert "Northside Auto Spa" in greeting
+    session = _session(other)
+    session.on_tokens_played(greeting)
+    session.on_agent_speaking_off()
+    assert session._speech.mismatches == 0
+    assert not session._speech.in_progress
+
+
 def test_other_text_reported_played_does_not_match_the_opening_speech(menu):
     """The control for the test above: a line that differs in one word mismatches."""
     session = _session(menu)
