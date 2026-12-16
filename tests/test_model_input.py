@@ -5,6 +5,7 @@ renderer is tested on what the session records, in the order it records it.
 Evidence 5 (h) is the unnamed-outcome case."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,26 @@ def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu)
         "time, ask the caller nothing in your reply, or they would hear two questions at once.",
     ):
         assert sentence in prompt, sentence
+
+
+def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
+    # 20 (a): the rules of 6.3, "How a price answer sounds", and no sentence
+    # that tells the model it does not know prices.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "When the caller asks what something costs, call say_price, and the price is said "
+        "for you, in your voice, right after your reply.",
+        "Never say that you cannot give a price, do not know one, or have to look one up or "
+        'check it: write no reply beside say_price, or only a short lead-in such as "Sure."',
+        "When the caller asks the prices of several items, call say_price for each of them.",
+        "When the caller asks about the add-ons in general, call say_price for each add-on.",
+        "When you cannot tell which item the caller means, ask.",
+        # Unchanged, beside it (I1, I9).
+        "Never state, estimate, agree with, deny or repeat a price or an amount of money, "
+        "including an amount the caller says.",
+    ):
+        assert sentence in prompt, sentence
+    assert not re.search(r"\byou (do not|don't|cannot|can't) know\b", prompt, re.IGNORECASE)
 
 
 def test_the_opening_note_says_what_the_opening_line_says(menu):
