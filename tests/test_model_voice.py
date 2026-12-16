@@ -106,13 +106,15 @@ def test_no_note_tool_or_system_prompt_names_the_agent(view):
         assert "the agent" not in text.lower(), text
 
 
-# The seven fixed-line notes word for word. Only some of them appear in a
-# recorded request, so the replay cannot see a change to the others: a pronoun
-# turned from "you" to "it" would put the speaker back outside the model.
+# The fixed-line notes word for word, with the sample menu's name. Only some of
+# them appear in a recorded request, so the replay cannot see a change to the
+# others: a pronoun turned from "you" to "it" would put the speaker back outside
+# the model.
 FIXED_LINE_NOTE_TEXT = {
     "opening": (
-        "You greeted the caller, said you are an automated assistant whose prices "
-        "are samples for a demo, and asked what kind of vehicle they have."
+        "You greeted the caller on behalf of Curbside Shine Mobile Detailing, told them the "
+        "business is closed right now and that you are its automated after-hours assistant "
+        "and can give them a quote, and asked how you can help."
     ),
     "one_moment": "No usable reply from you arrived, so you asked the caller to wait a moment.",
     "off_menu": (

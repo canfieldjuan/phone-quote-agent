@@ -128,6 +128,63 @@ def assert_well_formed(messages):
 
 # --- the system prompt ---------------------------------------------------------------
 
+# Hand-copied from 6.3, "Whose phone", and 6.7, with the sample menu's name.
+OPENING_NOTE = (
+    "You greeted the caller on behalf of Curbside Shine Mobile Detailing, told them the "
+    "business is closed right now and that you are its automated after-hours assistant "
+    "and can give them a quote, and asked how you can help."
+)
+
+
+def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
+    # 18 (b)
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "You answer the phone for Curbside Shine Mobile Detailing, a mobile auto detailing "
+        "business, while it is closed, as its automated after-hours assistant.",
+        "You know nothing about the business beyond the menu and these instructions.",
+        "If the caller asks about anything else, such as opening hours, where the business "
+        "works, or when someone can come out, say that you cannot help with that on this "
+        "call and offer to help with a quote.",
+        "Never state such a fact.",
+        "Such a question asks for neither a service nor a price, so answer it in your reply "
+        "and do not call decline_off_menu for it.",
+    ):
+        assert sentence in prompt, sentence
+
+
+def test_the_opening_note_says_what_the_opening_line_says(menu):
+    # 18 (b), 6.3: the name, closed now, the automated after-hours assistant
+    # who can give a quote, and the open question, with the model as speaker.
+    [message] = render([FixedLineSpoken("opening"), CallerSpeech(1, "Hi.")], menu_view(menu))
+    assert _texts(message)[0] == f"({OPENING_NOTE})"
+
+
+@pytest.mark.parametrize(
+    "other", ["Northside Auto Spa", "Shine {Mobile} Detailing"], ids=["plain", "braces"]
+)
+def test_another_business_name_changes_the_prompt_and_opening_together_and_nothing_else(
+    raw_menu, menu, other
+):
+    # 18 (b): the name is the only difference, in the prompt, the opening
+    # line and its note. Braces in a name are text.
+    name = menu.business_name
+    raw_menu["business_name"] = other
+    renamed = parse_menu(json.dumps(raw_menu))
+
+    def note(m):
+        [message] = render([FixedLineSpoken("opening"), CallerSpeech(1, "Hi.")], menu_view(m))
+        return _texts(message)[0]
+
+    for text_of in (
+        lambda m: system_prompt(menu_view(m)),
+        lambda m: opening_line(m.business_name),
+        note,
+    ):
+        before, after = text_of(menu), text_of(renamed)
+        assert before.count(name) == 1 and other not in before
+        assert after == before.replace(name, other)
+
 
 def test_the_system_prompt_lists_the_menu_and_no_price(menu):
     prompt = system_prompt(menu_view(menu))
@@ -168,7 +225,7 @@ def test_the_first_request_is_the_opening_note_and_the_caller(call):
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": f"({FIXED_LINE_NOTES['opening']})"},
+                {"type": "text", "text": f"({OPENING_NOTE})"},
                 {"type": "text", "text": EMPTY_QUOTE},
                 {"type": "text", "text": "Caller: Hi, an SUV please."},
             ],

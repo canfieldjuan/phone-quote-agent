@@ -189,7 +189,14 @@ def test_every_reason_of_a_full_call_is_a_reason_member_not_a_plain_string(call)
 
 def test_menu_view_holds_ids_labels_and_descriptions_and_no_prices(menu):
     view = menu_view(menu)
-    assert [f.name for f in dataclasses.fields(view)] == ["vehicle_classes", "packages", "add_ons"]
+    assert [f.name for f in dataclasses.fields(view)] == [
+        "business_name",
+        "vehicle_classes",
+        "packages",
+        "add_ons",
+    ]
+    # The name is checked not money-shaped at menu load (section 3).
+    assert view.business_name == menu.business_name
     for group, source in (
         (view.vehicle_classes, menu.vehicle_classes),
         (view.packages, menu.packages),

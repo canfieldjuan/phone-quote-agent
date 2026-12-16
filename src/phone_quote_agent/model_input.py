@@ -64,8 +64,9 @@ _ARGUMENT: Mapping[ProposalName, str | None] = {tool.name: tool.argument for too
 # another voice.
 FIXED_LINE_NOTES: Mapping[str, str] = {
     SpeechKind.OPENING.value: (
-        "You greeted the caller, said you are an automated assistant whose prices "
-        "are samples for a demo, and asked what kind of vehicle they have."
+        "You greeted the caller on behalf of {business_name}, told them the business "
+        "is closed right now and that you are its automated after-hours assistant and "
+        "can give them a quote, and asked how you can help."
     ),
     SpeechKind.ONE_MOMENT.value: (
         "No usable reply from you arrived, so you asked the caller to wait a moment."
@@ -112,10 +113,18 @@ def system_prompt(view: MenuView) -> str:
         ]
     )
     return f"""\
-You answer the phone for a mobile auto detailing business. You help the caller \
-put together a quote from the menu below: a vehicle class, one package, and any \
-add-ons. Everything you write is spoken aloud to the caller, so reply in one or \
-two short, plain sentences, with no lists, symbols or formatting.
+You answer the phone for {view.business_name}, a mobile auto detailing \
+business, while it is closed, as its automated after-hours assistant. You help \
+the caller put together a quote from the menu below: a vehicle class, one \
+package, and any add-ons. Everything you write is spoken aloud to the caller, so \
+reply in one or two short, plain sentences, with no lists, symbols or formatting.
+
+You know nothing about the business beyond the menu and these instructions. If \
+the caller asks about anything else, such as opening hours, where the business \
+works, or when someone can come out, say that you cannot help with that on this \
+call and offer to help with a quote. Never state such a fact. Such a question \
+asks for neither a service nor a price, so answer it in your reply and do not \
+call decline_off_menu for it.
 
 You are the voice the caller hears: what you write is said to the caller as \
 your own words. Speak to the caller as "you" and of yourself as "I". Never \
@@ -185,7 +194,9 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 add("assistant", calls)
                 add("user", results)
             case FixedLineSpoken(line=line):
-                note = FIXED_LINE_NOTES[line]
+                # A note may name the business; the name is an argument, so
+                # braces in it are text.
+                note = FIXED_LINE_NOTES[line].format(business_name=menu.business_name)
                 add("user", [_text(f"({note})")])
             case CurrentQuote(selection=selection):
                 add("user", [_text(f"(The quote now holds: {_parts(selection, labels)}.)")])
