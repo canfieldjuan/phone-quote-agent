@@ -876,6 +876,21 @@ def test_an_interrupt_that_abandons_the_answers_request_settles_it(call):
     assert _kinds(out) == [SpeechKind.READ_BACK]
 
 
+def test_an_interrupt_before_the_question_leaves_the_offer_open(call):
+    # 19 (b): an interrupt that abandons a request settles only an asked
+    # offer. Before the question, the offer stays open and is asked later.
+    call.hear(OPENING)
+    call.say("A sedan.")
+    out = call.session.on_model_failure(call.session.turn, 1)
+    call.effects += out
+    (wait,) = [e for e in out if isinstance(e, Say)]
+    call.talk_over("A sedan, full detail.", heard=wait.text[:3])
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
+    assert _kinds(out) == [SpeechKind.ASK_ADD_ONS]
+    assert call.session.add_on_offer is AddOnOffer.ASKED
+
+
 def test_nothing_else_settles_the_offer(call):
     # 19 (b): speech events for the question, a partial prompt, the caller's
     # activity and a model result still due leave it asked.
@@ -965,8 +980,15 @@ def test_a_second_price_only_answer_gets_its_prices_and_the_follow_up_again(call
         [SayPrice("engine_bay")],
         [SayPrice("pet_hair"), AddAddOn("clay_wax")],
         [SetVehicleClass("boat"), Confirm(2)],
+        [SayPrice("engine_bay"), SayPrice("pet_hair")],
     ],
-    ids=["package-price", "held-add-on-price", "price-beside-a-change", "only-rejected"],
+    ids=[
+        "package-price",
+        "held-add-on-price",
+        "price-beside-a-change",
+        "only-rejected",
+        "held-and-not-held-prices",
+    ],
 )
 def test_any_other_answer_settles_the_offer_with_no_follow_up(call, proposals):
     call.hear(OPENING)
