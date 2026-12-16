@@ -155,7 +155,16 @@ def test_a_call_runs_from_setup_to_the_read_back(menu, caplog):
         proposals = [SetVehicleClass("boat"), SetVehicleClass("sedan"), SetPackage("full")]
         model.pending[0].set_result(ModelAnswer(proposals, None))
         await settle()
-        [read_back] = socket.sent
+        # The quote is complete for the first time: the add-on question, in the
+        # read-back's place (6.2 rule 2). The caller answers it.
+        [question] = socket.sent
+        assert question["token"].startswith("We also offer ")
+        socket.push(played(question["token"]), AGENT_OFF, prompt("No, that's all."))
+        await settle()
+        model.pending[1].set_result(ModelAnswer([], None))
+        await settle()
+        read_back = socket.sent[-1]
+        assert len(socket.sent) == 2
         assert read_back["type"] == "text" and read_back["last"] is True
         assert read_back["token"].startswith("Here is your quote.")
         assert read_back["token"].endswith("Does that sound right?")

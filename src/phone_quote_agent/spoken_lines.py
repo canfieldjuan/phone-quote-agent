@@ -1,5 +1,5 @@
-"""Lines built from menu data: the price templates and the package question,
-contract section 6.3.
+"""Lines built from menu data: the price templates, the package question, and
+the add-on question and its follow-up, contract sections 6.2 and 6.3.
 
 Every utterance that contains a price is built here, from `quote` or
 `item_price` output, and every amount in it comes from `amount_words`. The
@@ -38,14 +38,30 @@ def price_text(item_label: str, vehicle_label: str, cents: int) -> str:
 def package_question(package_labels: Sequence[str]) -> str:
     """The next question when a vehicle class is set and no package (6.3): it
     names every package by its menu label, in menu order."""
-    *first, last = package_labels
+    return f"Which package would you like: {_one_of(package_labels, 'or')}?"
+
+
+def add_on_question(add_on_labels: Sequence[str]) -> str:
+    """The add-on question (6.2 rule 2): it names by menu label, in menu order,
+    each add-on the selection does not hold, and asks whether the caller wants
+    any. It holds no amount."""
+    return f"We also offer {_one_of(add_on_labels, 'and')}. {add_on_follow_up(len(add_on_labels))}"
+
+
+def add_on_follow_up(count: int) -> str:
+    """The question after add-on prices (6.2 rule 2, a price-only answer), and the
+    add-on question's own last sentence: about the one add-on, or any of them."""
+    return "Would you like to add that?" if count == 1 else "Would you like to add any of those?"
+
+
+def _one_of(labels: Sequence[str], conjunction: str) -> str:
+    """Menu labels as a spoken list: "a", "a or b", "a, b, or c"."""
+    *first, last = labels
     if not first:
-        choices = last
-    elif len(first) == 1:
-        choices = f"{first[0]} or {last}"
-    else:
-        choices = f"{', '.join(first)}, or {last}"
-    return f"Which package would you like: {choices}?"
+        return last
+    if len(first) == 1:
+        return f"{first[0]} {conjunction} {last}"
+    return f"{', '.join(first)}, {conjunction} {last}"
 
 
 def _sentence_start(label: str) -> str:
