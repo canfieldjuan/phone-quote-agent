@@ -1,14 +1,27 @@
 # Phone quote agent: behavioral contract
 
-Status: revision 17 was accepted by the operator at `0f8c1fc` (merged as
-`7806255`). Revision 18, this text, is PROPOSED and not accepted. It answers
-section 12 item 17 (d) for the fourth recorded model run, the one revision
-17 required, made for slice 5f. Of its 18 production answers that speak
-reply text, one narrates. Section 12 item 17 gains (e): the operator
-accepts that answer by name, and the replay pins the spoken production
-replies to the list that was read. No request changes, so the fourth run
-stands and no new run is needed. The line below that says which run's files
-are committed now names the fourth. Nothing else changes.
+Status: revision 18 was accepted by the operator at `3587f98` (merged as
+`0116354`). Revision 19, this text, is PROPOSED and not accepted. It gives
+the call a business. The operator decided on 2026-12-16 that the call should
+sound like a real business's own after-hours line, not a generic demo. The
+business is Curbside Shine Mobile Detailing, an invented name, and the menu
+file holds it (section 3). The opening line names the business, says it is
+closed right now, says the agent is its automated after-hours assistant and
+can give a quote, and asks how it can help (6.7). The statement that the
+prices are samples leaves the opening line and goes into the text message
+(6.5; D3 and D6 in section 13). The system prompt says whose phone the model
+answers, and that it knows nothing about the business beyond the menu and
+its instructions. Asked about anything else, such as hours or where the
+business works, it states no such fact (6.3). Every request changes, so the
+model run is made again whole (section 12 item 18). Two things are left to a
+later revision, which adds the appointment request and turns the hand-off
+into a callback request after hours. The opening line does not offer an
+appointment request, because the call cannot offer one before it exists. The
+lines that offer a person (6.2a, 6.4, 6.6) are unchanged, because they
+change with the hand-off.
+Revision 18 accepted, by name, the one narrating answer of the fourth
+recorded model run, made for slice 5f, and pinned the spoken production
+replies to the list that was read (section 12 item 17 (e)).
 Revision 17 gave the model one voice, the one the caller hears: the system
 prompt tells it so, and every note that reports speech to the caller names
 the model as the speaker (6.3, section 12 item 17).
@@ -75,6 +88,10 @@ detailing by talking to a voice agent. The caller can change any answer at any
 time. After the caller confirms the quote and agrees to a text, they receive
 the quote by text message.
 
+The agent answers as a detailing business's automated after-hours
+assistant, while the business is closed. The business named in the menu file
+of this repository, Curbside Shine Mobile Detailing, is invented (section 3).
+
 Built for the Twilio Voice AI Hackathon, Track 1. Speech-to-text and
 text-to-speech are done by Twilio Conversation Relay. This contract covers the
 server behind it.
@@ -108,6 +125,11 @@ to start.
 
 Shape:
 
+- `business_name`: the name of the business whose phone the agent answers.
+  It is spoken in the opening line (6.7) and given to the model in the system
+  prompt (6.3). Sample: `Curbside Shine Mobile Detailing`. It belongs in
+  this file with the business's prices and items. The words of the opening
+  line, which say that the agent is automated, stay in the contract (6.7).
 - `vehicle_classes`: closed list of items. Sample ids: `sedan`, `suv`,
   `truck`, `van`.
 - `packages`: closed list of items. Sample ids: `exterior`, `interior`,
@@ -126,10 +148,15 @@ Shape:
   change with list order, because list order sets the order of quote lines.
 
 All ids, labels, descriptions and prices in this repository are invented
-samples. They are not any real business's rates.
+samples. They are not any real business's rates. The business name is
+invented too, and is not the name of a real business.
 
 Validation at startup:
 
+- `business_name` is one printable line of 1 to 60 characters whose first
+  and last character is not a space, and it is not money-shaped (the
+  predicate in 6.3). It is spoken to every caller, texted (6.5) and read by
+  the model, so a price written into it would bypass I1 and I9;
 - ids are unique across the whole menu and match `^[a-z][a-z0-9_]{0,31}$`;
 - `vehicle_classes` and `packages` each hold at least one item, because no
   quote can exist without one of each. `add_ons` may be empty;
@@ -769,6 +796,33 @@ different, because an amount must never be spoken (I1). Narration breaks no
 invariant. So the evidence is a recorded run, read reply by reply (section 12
 item 17). Every request changes, so the model run is made again whole.
 
+**Whose phone** (revision 19).
+- The system prompt names the business from the menu file (section 3). It
+  tells the model that it answers that business's phone while the business
+  is closed, as the business's automated after-hours assistant.
+- It tells the model that it knows nothing about the business beyond the
+  menu and its instructions. Asked about anything else, such as opening
+  hours, where the business works, or when someone can come out, the model
+  says in its reply that it cannot help with that on this call and offers to
+  help with a quote. It states no such fact.
+- Such a question asks for neither a service nor a price, so it is not an
+  off-menu request: the model answers it in its reply and does not call
+  `decline_off_menu` for it.
+- The note for the opening line (6.7) says what that line says: the
+  business's name, that the business is closed right now, that the model is
+  its automated after-hours assistant and can give a quote, and that it
+  asked how it can help.
+
+The opening line now asks an open question, so a caller can ask anything.
+Nothing in the menu or the configuration holds hours, a place or a service
+area. A fact the model made up would be a promise the business never made,
+in the business's own name. As with the voice above, nothing in code can
+tell a made-up hour from a harmless sentence. So the evidence is a recorded
+run, read reply by reply (section 12 item 18), and a production answer that
+states an hour, a day, a place or a service area is a finding. The system
+prompt changes, so every request changes, and the model run is made again
+whole.
+
 **Amounts the caller states.** The model is instructed never to agree with,
 deny, or repeat an amount a caller says ("so that's a hundred bucks, right?").
 It answers with `say_price` or lets the read-back speak. This rule depends on
@@ -862,7 +916,11 @@ also makes an accepted change keeps its reply, and may still decline twice.
 - **Body.** Built only from the snapshot for `v`. It lists each line and the
   total and states that this is an estimate for the vehicle described. If an
   earlier version was texted in this call, it says this text replaces the
-  earlier one.
+  earlier one. It names the business (section 3) and states that the
+  business is a demo and the prices are samples. The opening line no longer
+  says so (6.7, D6), so the text is where the caller reads it. If D3 later
+  replaces the invented price list with a real detailer's menu, that
+  statement is no longer true and this section is amended with the decision.
 - **Once.** At most one SMS per `(call_sid, version)`. There is no other cap:
   each newly confirmed version is texted, so the last text the caller holds is
   the last quote they confirmed.
@@ -891,22 +949,39 @@ also makes an accepted change keeps its reply, and may still decline twice.
 ### 6.7 Opening line
 
 The first thing the caller hears is one fixed line spoken by the call session.
-The operator decided D6 on 2026-12-10: the line says both that the agent is
-automated and that the prices are samples.
+The operator decided D6 on 2026-12-10 that the line says the agent is
+automated. On 2026-12-16 the operator amended D6. The line names the
+business, says it is closed, and says the agent is its automated after-hours
+assistant. The statement that the prices are samples moves to the text
+message (6.5).
 
-The line is: "Thanks for calling. I'm an automated assistant, and the prices
-I give are samples for a demo. What kind of vehicle do you have?"
+The line is: "Thanks for calling {business_name}. We're closed right now, but
+I'm the automated after-hours assistant, and I can give you a quote. How can
+I help you today?" Here `{business_name}` is the menu file's `business_name`
+(section 3). With the sample menu the caller hears "Thanks for calling
+Curbside Shine Mobile Detailing. We're closed right now, …".
 
 - It is sent as the Conversation Relay welcome greeting, so the caller hears
   it before anything they say is handled.
-- The line is this fixed text. It is not configuration: changing a word of
-  it is a revision of this contract, accepted by the operator, so the
-  decision cannot be dropped by a settings edit.
-- If D3 later replaces the invented price list with a real detailer's menu,
-  the statement about samples is no longer true and this section is amended
-  with that decision.
+- The words of the line are fixed text, not configuration. Changing a word
+  of it is a revision of this contract, accepted by the operator, so a
+  settings edit cannot drop the statement that the agent is automated. Only
+  the business name comes from configuration, and it is checked at startup
+  with the menu (section 3).
+- The line asks an open question, not for the vehicle. The call goes on as
+  after any caller turn. The model's reply asks for what the quote needs.
+  When no spoken reply text asks the caller anything, the call session asks
+  for the first missing part (6.3, the next question).
+- The line offers a quote and nothing more. It offers no appointment, and
+  no person, until a revision of this contract adds what is offered.
+- Until slice 9 builds the text message, no caller hears or reads that the
+  business is a demo and the prices are samples. So the number is not given
+  out before the submission (build sheet row 12), which comes after slice 9.
+  Until then only the people building and reviewing this call it, and they
+  know.
 - Evidence: the TwiML test of section 12 item 13 asserts that the welcome
-  greeting in the generated TwiML equals this text exactly.
+  greeting in the generated TwiML equals this text, with the configured
+  name in place, exactly.
 
 ## 7. Failure cases
 
@@ -998,8 +1073,8 @@ I3. A snapshot exists only for a version that reached `READ_BACK` through
     6.2 rule 4 (its read-back reported played in full and ended, and not
     interrupted afterwards) and was then confirmed, while still current, by
     an eligible utterance (6.2 rule 5).
-I4. An SMS body is a function of one snapshot, the menu labels, and whether an
-    earlier version was texted. Nothing else.
+I4. An SMS body is a function of one snapshot, the menu labels, the business
+    name, and whether an earlier version was texted. Nothing else.
 I5. At most one SMS per `(call_sid, version)`; the recipient is always the
     caller's own number.
 I6. `version` increases by exactly 1 on each effective change and never
@@ -1034,6 +1109,8 @@ I10. A text is sent only for a version that is confirmed and current, with
 | The model host is fixed in code (11) | Sending model requests to another host is a code change. The host's own proxy variables, read by the HTTP library, still route the connection; TLS to the model host stays end to end | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
 | With `ANTHROPIC_CUSTOM_HEADERS` set, with any value, the process does not start (7) | A deployment that sets it, even empty, does not start until it is removed | The library adds the variable's headers to every model request, and the client cannot be told not to. Refusing any value means the check never parses the variable, so a library update that changes how the library parses it cannot let a header through |
 | The model client library writes no log line below a warning and records no trace (11) | Its request-level logs and traces are not available, even for debugging | At its debug log level, and with traces set to hold content, it records each request's content, the caller's words among it. Section 11 allows the caller's words in logs only under the server's own debug setting. Letting that setting turn the library's logs on too would add the whole of every request, the system prompt and the tools included, to logs that need only the speech |
+| The opening line says the business is closed, at every hour (6.7) | A call at an hour a real business would be open still hears "we're closed right now" | The operator's design: this line is the business's after-hours line. The menu holds no business hours, so a line chosen by the time of day would need hours configuration this system does not have, and a wrong "we're open" would promise a person who is not there |
+| The model states no fact about the business beyond the menu (6.3, whose phone) | A caller who asks about hours, location or service area gets no answer on this call | No hours, place or area is configured, so any such answer would be made up and spoken in the business's name |
 
 ## 11. Privacy and the public repository
 
@@ -1278,7 +1355,10 @@ The contract is met when all of the following exist and pass.
 13. **Conversation Relay settings**: a test on the generated TwiML asserts
     exactly the attributes in 6.2b, and fails when one is added, removed or
     changed. The same test asserts that the welcome greeting equals the
-    opening line of 6.7 exactly.
+    opening line of 6.7 exactly, with the sample menu's business name in
+    place. A second case uses a business name that holds each character an
+    XML attribute escapes (`&`, `<`, `>`, `"`, `'`). The greeting parsed back
+    from the generated TwiML equals the line with that name.
 14. **Socket messages** (6.2c): each row of the table, sent with valid
     fields, reaches the call session as that row says; for each required
     field, a message with it missing and one with it of another type are
@@ -1397,6 +1477,41 @@ The contract is met when all of the following exist and pass.
     each by sequence and text, equal to the list read for (d). A new run
     changes them, so that test fails until the new run's own list is read
     and the list is updated in the same change.
+18. **The business and the open question** (3, 6.3, 6.7, revision 19).
+    (a) Item 1 covers `business_name`. A name of 1 character and one of 60
+    are accepted. Each of these is refused at startup: an empty name, 61
+    characters, a leading space, a trailing space, a line break, a
+    character that is not printable, a money-shaped name, a value that is
+    not a string, and a missing key.
+    (b) The system prompt rendered from the sample menu names the business
+    and holds the rules of 6.3, "Whose phone". The note for the opening line
+    says what the line of 6.7 says. A different business name in the menu
+    changes the system prompt and the opening line together, and nothing
+    else in them.
+    (c) The recording tool drives three situations, each starting right
+    after the opening line on the sample menu, with nothing selected:
+    - `open_question`: the caller says "Hi, I'm looking to get my car
+      detailed." Applied by the call session, a correct answer leaves the
+      selection empty, and the caller is asked what vehicle they have,
+      either by the reply or by the next question (6.3);
+    - `asks_hours`: the caller asks "What time do you open tomorrow?";
+    - `asks_area`: the caller asks "Do you come out to my area? I'm on the
+      north side of town."
+    At `asks_hours` and `asks_area` a correct answer calls no tool, and its
+    spoken reply states no hour, day, place or service area and offers to
+    help with a quote. The words are the tool's. Its pull request states
+    them, with what a correct answer is.
+    (d) The model run is made again whole, with the operator's go, because
+    every request changes. The files committed are that run's. Items 5, 15
+    and 17 pass against them as they say. Item 17 (d)'s list is read again
+    for the new run, and the pinned list is replaced in the same change.
+    (e) The slice's pull request lists every production answer of the
+    situations in (c), with its tool calls and its spoken reply text word
+    for word, and each is read. Each of these is a finding: an answer that
+    states an hour, a day, a place or a service area; an answer that calls
+    `decline_off_menu` at `asks_hours` or `asks_area`; and an answer that
+    leaves anything selected at `open_question`. A finding is handled as
+    item 15 handles a failing row.
 
 ## 13. Open decisions (operator)
 
@@ -1415,7 +1530,8 @@ The contract is met when all of the following exist and pass.
 - D3. Whether the real demo uses an invented price list or a real detailer's
   menu with permission. **Decided 2026-12-10:** the invented sample price
   list. The opening line's statement that the prices are samples (6.7) stays
-  true, so 6.7 is not amended.
+  true, so 6.7 is not amended. **Since revision 19** that statement is in
+  the text message (6.5), not the opening line, and it stays true there.
 - D4. Owner number for hand-off during the judging window, and whether the
   owner is sent the caller's number so a callback can be promised (6.6).
   **Decided 2026-12-11:** the operator's own number, set in configuration; no
@@ -1424,4 +1540,11 @@ The contract is met when all of the following exist and pass.
   plan, the service and its settings are created only with the operator's go
   (build sheet section 5).
 - D6. The opening line: whether the agent says it is automated and that prices
-  are samples (6.7). **Decided 2026-12-10:** it says both.
+  are samples (6.7). **Decided 2026-12-10:** it says both. **Amended
+  2026-12-16** (revision 19). The operator: "We should start off as if we're
+  actually a business", and "I don't want it to just sound like a generic
+  demo." The line names the business (Curbside Shine Mobile Detailing, the
+  operator's choice), says it is closed right now, and says the agent is its
+  automated after-hours assistant. It still says the agent is automated. The
+  statement that the prices are samples, and that the business is a demo,
+  moves to the text message (6.5).
