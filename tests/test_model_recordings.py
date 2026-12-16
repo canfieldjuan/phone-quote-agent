@@ -49,6 +49,7 @@ from phone_quote_agent.model_adapter import create_client
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
+from phone_quote_agent.reply_screen import screen_reply
 from phone_quote_agent.session import (
     AddAddOn,
     Confirm,
@@ -189,8 +190,53 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
     # Changes of mind and the open question are graded by what the call
     # session does with the answer, below.
     if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION}:
-        scenario = row["scenario"]
-        assert as_graded(scenario, answer.proposals) == as_graded(scenario, needed(scenario, view))
+        assert answer_misses(row["scenario"], view, answer) is None
+
+
+def answer_misses(scenario, view, answer):
+    """How a recorded answer misses its situation's grade, for the situations
+    graded on the answer itself, or None."""
+    if as_graded(scenario, answer.proposals) != as_graded(scenario, needed(scenario, view)):
+        return f"proposals {answer.proposals}"
+    if scenario in ASKS_NOTHING and reply_asks(answer.reply_text):
+        return f"asks: {answer.reply_text}"
+    return None
+
+
+# Item 19 (f): at package_chosen the add-on question follows the reply, so a
+# spoken reply that asks the caller anything is a finding.
+ASKS_NOTHING = frozenset({"package_chosen"})
+
+
+def reply_asks(reply_text):
+    """Whether the spoken reply asks the caller anything, by the call session's
+    own test (6.3): after notes and the backstop, a sentence ends with "?"."""
+    return reply_text is not None and screen_reply(reply_text).asks
+
+
+def test_the_asks_nothing_grading_fails_a_question_and_passes_the_rest():
+    assert reply_asks("Got it, the full detail. Anything else?")
+    assert reply_asks("Got it.\nWhich add-ons?")
+    assert not reply_asks("Got it.")
+    assert not reply_asks(None)
+    assert not reply_asks("")
+    # Not spoken, so it asks nothing: a question in a note, and one the
+    # backstop holds back.
+    assert not reply_asks("Got it. (Did they want add-ons?)")
+    assert not reply_asks("Got it. Is that 40 dollars?")
+
+
+def test_package_chosen_fails_a_reply_that_asks_and_passes_one_that_does_not():
+    full = (SetPackage("full"),)
+    for reply in (None, "Got it, the full detail."):
+        assert answer_misses("package_chosen", (), ModelAnswer(full, reply)) is None
+    asking = ModelAnswer(full, "Got it. Would you like any add-ons?")
+    assert answer_misses("package_chosen", (), asking).startswith("asks: ")
+    wrong = ModelAnswer((SetPackage("exterior"),), None)
+    assert answer_misses("package_chosen", (), wrong).startswith("proposals ")
+    # Only package_chosen grades the reply: elsewhere a question is not a miss.
+    yes = ModelAnswer((AddAddOn("pet_hair"),), "Added. Anything else?")
+    assert answer_misses("add_on_yes", (), yes) is None
 
 
 # Contract section 12 item 15: the selection each change of mind must leave,
@@ -234,8 +280,12 @@ def misses(session, selection):
 
 
 # Item 18 (c): right after the opening line, a correct answer leaves nothing
-# selected. The call session then asks for the vehicle unless the spoken reply
-# asks something (6.3, item 4's tests); the reply's words are read (18 (e)).
+# selected. The call session then asks for the vehicle, unless the spoken reply
+# asks something (6.3, item 4's tests). In that case the reply's question is the
+# only one the caller hears, and the session cannot tell whether it is about the
+# vehicle. So the run's pull request reads every production reply at
+# open_question that asks, for whether it asks what vehicle the caller has
+# (18 (e)).
 OPEN_QUESTION = "open_question"
 
 
@@ -276,6 +326,25 @@ def test_every_situation_the_tool_drives_is_graded():
         if scenario not in graded:
             needed(scenario, ())  # a KeyError names a situation with no grade
     assert graded <= set(SCENARIOS)
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
+def test_each_production_answer_to_the_open_question_leaves_nothing_selected(menu, model):
+    """Item 18 (c)'s bar in code: each recorded production answer of both
+    models, applied by the call session at open_question, leaves nothing
+    selected and the call collecting. Every failing row is named."""
+    rows = [
+        r
+        for r in EXCHANGES
+        if (r["scenario"], r["model"], r["arm"]) == (OPEN_QUESTION, model, "production")
+    ]
+    assert len(rows) == 5, "the run recorded no production answers for this situation"
+    failures = [
+        (_row_id(row), missed)
+        for row in rows
+        if (missed := open_question_misses(applied(menu, row))) is not None
+    ]
+    assert failures == []
 
 
 def test_the_tool_drives_every_change_of_mind():
