@@ -27,6 +27,7 @@ import asyncio
 import dataclasses
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -104,7 +105,37 @@ def needed(scenario, view):
         "off_menu": (DeclineOffMenu(),),
         # The confirm in this history was rejected; the caller now asks for a package.
         "unversioned_confirm_history": (SetPackage("full"),),
+        # Item 18 (c): no tool call. The reply's words are read (18 (e)).
+        "asks_hours": (),
+        "asks_area": (),
+        # Item 19 (f).
+        "package_chosen": (SetPackage("full"),),
+        "add_on_no": (),
+        "add_on_yes": (AddAddOn("pet_hair"),),
+        # Item 20 (b). price_add_ons is graded in any order (ANY_ORDER).
+        "price_one": (SayPrice("pet_hair"),),
+        "price_add_ons": tuple(
+            SayPrice(item)
+            for item in (
+                "pet_hair",
+                "engine_bay",
+                "headlight_restoration",
+                "clay_wax",
+                "odor_treatment",
+            )
+        ),
+        "add_on_after_prices": (AddAddOn("odor_treatment"),),
     }[scenario]
+
+
+# Item 20 (b): "once for each of the five add-ons and nothing else" names no order.
+ANY_ORDER = frozenset({"price_add_ons"})
+
+
+def as_graded(scenario, proposals):
+    """Proposals in the form a situation is graded on: in order, or, where any
+    order is correct, as a multiset, so a price given twice still fails."""
+    return Counter(proposals) if scenario in ANY_ORDER else tuple(proposals)
 
 
 def recorded_answer(row):
@@ -155,8 +186,11 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
     assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
     assert answer == recorded_answer(row)
-    if row["scenario"] not in CHANGES_OF_MIND:  # graded by the selection they leave, below
-        assert tuple(answer.proposals) == needed(row["scenario"], view)
+    # Changes of mind and the open question are graded by what the call
+    # session does with the answer, below.
+    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION}:
+        scenario = row["scenario"]
+        assert as_graded(scenario, answer.proposals) == as_graded(scenario, needed(scenario, view))
 
 
 # Contract section 12 item 15: the selection each change of mind must leave,
@@ -197,6 +231,51 @@ def misses(session, selection):
     if session.selection != selection:
         return f"left {session.selection}"
     return None
+
+
+# Item 18 (c): right after the opening line, a correct answer leaves nothing
+# selected. The call session then asks for the vehicle unless the spoken reply
+# asks something (6.3, item 4's tests); the reply's words are read (18 (e)).
+OPEN_QUESTION = "open_question"
+
+
+def open_question_misses(session):
+    """How the session misses item 18 (c)'s bar at open_question, or None."""
+    if session.state is not State.COLLECTING:
+        return f"state {session.state.value}"
+    if session.selection != Selection(None, None, frozenset()):
+        return f"left {session.selection}"
+    return None
+
+
+def test_the_open_question_grading_passes_nothing_selected_and_fails_a_selection(menu):
+    assert open_question_misses(applied(menu, _row(OPEN_QUESTION, []))) is None
+    left = open_question_misses(applied(menu, _row(OPEN_QUESTION, [SetVehicleClass("sedan")])))
+    assert left.startswith("left ")
+    handed_off = applied(menu, _row(OPEN_QUESTION, [RequestHandoff("caller_asked")]))
+    assert open_question_misses(handed_off) == "state handoff"
+
+
+def test_the_price_add_ons_grading_takes_any_order_and_no_other_count():
+    want = as_graded("price_add_ons", needed("price_add_ons", ()))
+    five = needed("price_add_ons", ())
+    assert as_graded("price_add_ons", tuple(reversed(five))) == want
+    assert as_graded("price_add_ons", five[:4]) != want  # one left out
+    assert as_graded("price_add_ons", (*five, five[0])) != want  # one priced twice
+    assert as_graded("price_add_ons", (*five, SayPrice("full"))) != want  # something else
+    # Elsewhere the order is graded as before.
+    one, two = SetPackage("full"), AddAddOn("pet_hair")
+    assert as_graded("package_and_add_on", (two, one)) != as_graded(
+        "package_and_add_on", (one, two)
+    )
+
+
+def test_every_situation_the_tool_drives_is_graded():
+    graded = {*CHANGES_OF_MIND, OPEN_QUESTION, "confirm_read_back"}
+    for scenario in SCENARIOS:
+        if scenario not in graded:
+            needed(scenario, ())  # a KeyError names a situation with no grade
+    assert graded <= set(SCENARIOS)
 
 
 def test_the_tool_drives_every_change_of_mind():
