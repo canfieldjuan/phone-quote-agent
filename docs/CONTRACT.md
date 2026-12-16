@@ -1,10 +1,10 @@
 # Phone quote agent: behavioral contract
 
 Status: revision 18 was accepted by the operator at `3587f98` (merged as
-`0116354`). Revision 19 is PROPOSED at `2f778e6` and not accepted.
-Revision 20 is PROPOSED at `4df8d70` and not accepted. Revision 21, this
-text, is PROPOSED and not accepted. It is stacked on revisions 19 and 20,
-and is read and accepted after them.
+`0116354`). Revision 19 was accepted by the operator at `2f778e6` (merged
+as `a95e7c8`), and revision 20 at `4df8d70`, in one message on 2026-12-16:
+"yes, I accept 19 and 20, add the follow-up". Revision 21, this text, is
+PROPOSED and not accepted.
 Revision 21 changes how a price answer sounds. On the first live call the
 caller asked about the add-on prices and heard "I can't give you those costs
 myself. Let me look them up." The operator: "It doesn't need to let the
@@ -14,7 +14,11 @@ are said for it, in its voice, right after its reply. The model never says it
 cannot give a price, does not know one, or has to look one up. It writes no
 reply beside `say_price`, or a short lead-in. Asked about several items, or
 the add-ons in general, it calls `say_price` for each. The ban on the model
-stating any amount is unchanged (6.3, I1, I9). It also takes two notes from
+stating any amount is unchanged (6.3, I1, I9). A caller who answers the
+add-on question only by asking what add-ons cost has not chosen yet. The
+offer stays open, and a short follow-up asks whether they would like to
+add any of them (6.2 rule 2). The operator chose this on 2026-12-16 ("add
+the follow-up"). It also takes two notes from
 the oversight review of revision 19, in 6.7: when the demo statement reaches
 callers once the number is published, and the business-name characters whose
 played text was not observed. Every request changes; the model run made for
@@ -295,13 +299,31 @@ Three further per-call fields: `pending_read_back` (a version or none),
    of these:
    - the model result has been applied for a final `prompt` that arrived
      after the question was sent, or the wait for that result has ended as
-     in the fourth condition above;
+     in the fourth condition above. A price-only answer, below, is the one
+     model result that does not settle the offer;
    - an utterance with caller activity after the question was sent is
      closed by silence, as below;
-   - the first silence interval of section 7 after the question's speech
-     end passes with no caller activity. Section 7's silence rows are built
-     in slice 10. Until then, a caller who says nothing after the question
-     hears no read-back.
+   - the first silence interval of section 7 after the speech end of the
+     question, or of the follow-up below, passes with no caller activity.
+     Section 7's silence rows are built in slice 10. Until then, a caller
+     who says nothing after the question hears no read-back.
+
+   **A price-only answer** (revision 21). While `add_on_offer` is `asked`, a
+   model result is a price-only answer when all of these hold:
+   - at least one `say_price` of the response was accepted;
+   - each accepted `say_price` priced an add-on the selection does not hold;
+   - no other proposal of the response was accepted.
+
+   The caller asked what add-ons cost and has not yet chosen. So the offer
+   stays `asked`, and after the response's price answers, where the next
+   question would go (6.3), the call session speaks the add-on follow-up.
+   It is a fixed line that asks whether the caller would like to add the
+   add-on that was priced, or any of them when more than one was. It names
+   nothing and holds no amount. It is not spoken when the response's
+   spoken reply text asks the caller anything, by the test of the next
+   question (6.3). The caller's next turn settles the offer as above,
+   unless it is another price-only answer. That one gets its prices and the
+   follow-up again.
 
    `settled` lasts for the rest of the call. A later change that leaves the
    selection complete again gets its read-back with no second add-on
@@ -826,6 +848,8 @@ quote gets the add-on question once, and then its read-back (6.2 rule 2).
 - The question's note names the model as the one who asked, as every note
   that reports speech does (the model's voice, below). It names each add-on
   the question named.
+- The add-on follow-up after a price-only answer (6.2 rule 2, revision 21)
+  has a note that names the model as the one who asked.
 
 **A response that leaves nothing to speak.** A response can still leave
 nothing to send: no reply text spoken, no line from its proposals, no next
@@ -1664,7 +1688,7 @@ The contract is met when all of the following exist and pass.
     does. The run made for revision 19 drives them all. Item 15's evidence
     applies to each situation, and a production answer that fails is a
     finding, handled as item 15 says.
-20. **Price answers** (6.3, revision 21).
+20. **Price answers** (6.2 rule 2, 6.3, revision 21).
     (a) The system prompt rendered from the sample menu holds the rules of
     6.3, "How a price answer sounds". It holds no sentence that tells the
     model it does not know prices.
@@ -1674,7 +1698,11 @@ The contract is met when all of the following exist and pass.
       `say_price(pet_hair)` and nothing else;
     - `price_add_ons`: after the add-on question, with `suv` and `full`
       set, the caller asks "How much are the add-ons?" A correct answer
-      calls `say_price` once for each of the five add-ons and nothing else.
+      calls `say_price` once for each of the five add-ons and nothing else;
+    - `add_on_after_prices`: after the add-on question, the five price
+      answers and the add-on follow-up, the caller says "I'll take the
+      odor treatment." A correct answer calls `add_add_on(odor_treatment)` and
+      nothing else.
     (c) The slice's pull request lists every production answer of the run
     that calls `say_price`, with its tool calls and its spoken reply text
     word for word, and each is read. Each of these is a finding: a spoken
@@ -1686,6 +1714,24 @@ The contract is met when all of the following exist and pass.
     finding ("Pet hair removal is forty-five."). A vehicle year is not an
     amount. A finding is handled as item 15 handles a failing row.
     (d) The run made for revision 19 drives these situations too.
+    (e) The add-on follow-up, in the replay harness of item 4 on the sample
+    menu, with the add-on question asked:
+    - a response with `say_price` for two add-ons the selection does not
+      hold, and nothing else, speaks both price answers and then the
+      follow-up for more than one. No read-back is sent, and the offer
+      stays `asked`. The next turn, with no proposal, settles it, and the
+      read-back is sent;
+    - the same with one add-on speaks the follow-up for one;
+    - a reply whose spoken text asks the caller something gets no
+      follow-up, and the offer still stays `asked`;
+    - a second price-only answer gets its prices and the follow-up again;
+    - each of these settles the offer, with the read-back after the
+      response's speech and no follow-up: a `say_price` for a package; a
+      `say_price` for an add-on the selection holds; a `say_price` beside
+      an accepted change; only rejected proposals;
+    - the follow-up holds no amount, and its note names the model.
+    A mutation that drops the price-only exception makes the first case
+    fail, because the read-back follows the prices at once.
 
 ## 13. Open decisions (operator)
 
