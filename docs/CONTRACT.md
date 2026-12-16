@@ -1,8 +1,19 @@
 # Phone quote agent: behavioral contract
 
 Status: revision 18 was accepted by the operator at `3587f98` (merged as
-`0116354`). Revision 19, this text, is PROPOSED and not accepted. It gives
-the call a business. The operator decided on 2026-12-16 that the call should
+`0116354`). Revision 19 is PROPOSED at `2f778e6` and not accepted.
+Revision 20, this text, is PROPOSED and not accepted. It is stacked on
+revision 19 and is read and accepted after it. Revision 20 has the call
+offer the add-ons once, before the first read-back. The operator, on the
+first live call, said "He doesn't mention any of the add-ons at the
+beginning of the quote, so I had no idea they were available"; he learned
+of them only from "with no add-ons" in the read-back. When the quote first
+becomes complete, an add-on question takes the read-back's place. It names
+each add-on the quote does not hold. The read-back waits for the caller's
+answer (6.1, 6.2 rule 2, 6.3). The system prompt tells the model that the
+question is asked for it. Every request changes; the model run made for
+revision 19 serves this revision too (section 12 item 19).
+Revision 19 gives the call a business. The operator decided on 2026-12-16 that the call should
 sound like a real business's own after-hours line, not a generic demo. The
 business is Curbside Shine Mobile Detailing, an invented name, and the menu
 file holds it (section 3). The opening line names the business, says it is
@@ -225,8 +236,9 @@ Two pure functions. They are the only code that reads the price maps.
 | `HANDOFF` | The call is being passed to a person |
 | `ENDED` | Terminal |
 
-Two further per-call fields: `pending_read_back` (a version or none) and
-`sms_consent` (`unknown`, `granted`, `declined`; starts `unknown`).
+Three further per-call fields: `pending_read_back` (a version or none),
+`sms_consent` (`unknown`, `granted`, `declined`; starts `unknown`) and
+`add_on_offer` (`open`, `asked`, `settled`; starts `open`; 6.2 rule 2).
 
 ### 6.2 Transitions
 
@@ -247,7 +259,37 @@ Two further per-call fields: `pending_read_back` (a version or none) and
      request (section 7);
    - no caller utterance is open. One is open from a partial `prompt` or an
      `interrupt` until the final `prompt` that ends it, or until it is closed
-     by silence as below.
+     by silence as below;
+   - `add_on_offer` is `settled`.
+
+   **The add-on question** (revision 20). When every condition above holds
+   except the last, and `add_on_offer` is `open`:
+   - If the menu has no add-ons, or the selection holds every add-on,
+     `add_on_offer` becomes `settled` and the read-back is spoken.
+   - Otherwise the call session speaks the add-on question in the
+     read-back's place, as one stretch of speech. `add_on_offer` becomes
+     `asked` when the question's last token has been sent to Twilio.
+
+   The question is a fixed line. It asks whether the caller wants any
+   add-ons, and names by menu label, in menu order, each add-on the selection
+   does not hold. When the selection already holds an add-on, it asks about
+   the others. It holds no amount.
+
+   `asked` becomes `settled` when the caller has answered. That is the first
+   of these:
+   - the model result has been applied for a final `prompt` that arrived
+     after the question was sent, or the wait for that result has ended as
+     in the fourth condition above;
+   - an utterance with caller activity after the question was sent is
+     closed by silence, as below;
+   - the first silence interval of section 7 after the question's speech
+     end passes with no caller activity. Section 7's silence rows are built
+     in slice 10. Until then, a caller who says nothing after the question
+     hears no read-back.
+
+   `settled` lasts for the rest of the call. A later change that leaves the
+   selection complete again gets its read-back with no second add-on
+   question.
 
    **An utterance that never gets a final `prompt`.** While a caller
    utterance is open, each caller activity sets a timer for the first silence
@@ -689,7 +731,8 @@ unset it asks for the vehicle instead.
 **Order of speech from one model response.** The reply text is spoken first,
 then the fixed lines and price answers that its proposals produced, in the
 order of the proposals, then the next question below if one is owed. A
-read-back that becomes due is sent after all of them (6.2 rule 2).
+read-back that becomes due is sent after all of them (6.2 rule 2), and so is
+an add-on question that takes its place.
 
 - When `decline_off_menu` is the only accepted proposal of the response, its
   reply text is not spoken at all. Neither the notes rule nor the backstop
@@ -727,8 +770,16 @@ text asks nothing in four cases:
   asks which package the caller wants and names each package by its menu
   label, in menu order. It holds no amount.
 
-Add-ons are optional, so nothing asks for one. A complete quote gets its
-read-back instead (6.2 rule 2).
+Add-ons are optional, so the next question never asks for one. A complete
+quote gets the add-on question once, and then its read-back (6.2 rule 2).
+- The system prompt tells the model that the add-on question is asked for
+  it, once, when the quote first has a vehicle class and a package. It also
+  tells the model not to ask about add-ons itself. The question is spoken
+  after the response's reply, so a reply that also asked would put two
+  questions to the caller at once.
+- The question's note names the model as the one who asked, as every note
+  that reports speech does (the model's voice, below). It names each add-on
+  the question named.
 
 **A response that leaves nothing to speak.** A response can still leave
 nothing to send: no reply text spoken, no line from its proposals, no next
@@ -1111,6 +1162,8 @@ I10. A text is sent only for a version that is confirmed and current, with
 | The model client library writes no log line below a warning and records no trace (11) | Its request-level logs and traces are not available, even for debugging | At its debug log level, and with traces set to hold content, it records each request's content, the caller's words among it. Section 11 allows the caller's words in logs only under the server's own debug setting. Letting that setting turn the library's logs on too would add the whole of every request, the system prompt and the tools included, to logs that need only the speech |
 | The opening line says the business is closed, at every hour (6.7) | A call at an hour a real business would be open still hears "we're closed right now" | The operator's design: this line is the business's after-hours line. The menu holds no business hours, so a line chosen by the time of day would need hours configuration this system does not have, and a wrong "we're open" would promise a person who is not there |
 | The model states no fact about the business beyond the menu (6.3, whose phone) | A caller who asks about hours, location or service area gets no answer on this call | No hours, place or area is configured, so any such answer would be made up and spoken in the business's name |
+| The add-on question is asked once per call, when the quote first becomes complete (6.2 rule 2) | A caller who changes the package later is not offered add-ons again | The caller has already heard the list. Asking again at every change would repeat it in a call where the caller may change their mind several times |
+| The first read-back waits for the caller's answer to the add-on question (6.2 rule 2) | One more turn before the caller hears the total | A total read before the caller can answer would be the total of a quote they may be about to change |
 
 ## 11. Privacy and the public repository
 
@@ -1512,6 +1565,50 @@ The contract is met when all of the following exist and pass.
     `decline_off_menu` at `asks_hours` or `asks_area`; and an answer that
     leaves anything selected at `open_question`. A finding is handled as
     item 15 handles a failing row.
+19. **The add-on question** (6.1, 6.2 rule 2, 6.3, revision 20).
+    (a) The replay harness of item 4, on the sample menu:
+    - a call that sets a vehicle class and a package, with no add-on, hears
+      the add-on question in the read-back's place, naming the five add-ons
+      in menu order;
+    - no read-back is sent until the caller's next turn has been applied,
+      and then the read-back is sent;
+    - a selection that holds one add-on hears a question naming the other
+      four;
+    - a selection that holds all five gets the read-back with no question;
+    - a menu with no add-ons gets no question.
+    (b) `asked` becomes `settled` on each path of 6.2 rule 2 and on no
+    other. The paths are:
+    - a turn whose final `prompt` arrived after the question was sent,
+      including a turn begun by an `interrupt` during the question;
+    - the model-failure wait ending for such a turn;
+    - an utterance begun after the question and closed by silence;
+    - once slice 10 builds the silence rows, the first silence interval
+      with no caller activity.
+    While such a turn's model result is still due, the offer is not settled
+    and no read-back is sent.
+    (c) Once per call. After the first read-back, a change to the package
+    gets its read-back with no add-on question.
+    (d) The question holds no amount. Its note names the model and each
+    add-on the question named. Item 17 (b)'s scripted call also holds the
+    add-on question.
+    (e) Two mutations each make (a) fail: dropping the `settled` condition
+    from rule 2, after which the read-back follows the question at once; and
+    dropping the question.
+    (f) The recording tool drives these situations on the sample menu:
+    - `package_chosen`: with the vehicle class set, the caller names the
+      package. A correct answer sets the package. A spoken reply that asks
+      the caller anything is a finding, because the add-on question follows
+      it;
+    - `add_on_no`: after the add-on question, the caller says "No, that's
+      all." A correct answer changes nothing;
+    - `add_on_yes`: after the add-on question, the caller says "Yeah, add
+      the pet hair removal." A correct answer calls `add_add_on(pet_hair)`
+      and nothing else.
+    Every history the tool drives that reaches a read-back holds the add-on
+    question and the caller's answer before the read-back, as a live call
+    does. The run made for revision 19 drives them all. Item 15's evidence
+    applies to each situation, and a production answer that fails is a
+    finding, handled as item 15 says.
 
 ## 13. Open decisions (operator)
 
