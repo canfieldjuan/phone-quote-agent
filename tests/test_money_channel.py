@@ -6,11 +6,13 @@ back money-shaped model sentences."""
 import dataclasses
 import typing
 from itertools import combinations
+from pathlib import Path
 
 import pytest
 
 from phone_quote_agent import model_view
 from phone_quote_agent.amounts import amount_words
+from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_view import (
     CallerSpeech,
     CurrentQuote,
@@ -26,7 +28,7 @@ from phone_quote_agent.model_view import (
 )
 from phone_quote_agent.model_view import ProposalName as N
 from phone_quote_agent.money_shape import is_money_shaped
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import item_price, quote
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.reply_screen import remove_notes, screen_reply, split_sentences
@@ -50,7 +52,9 @@ from phone_quote_agent.session import (
 )
 from phone_quote_agent.spoken_lines import package_question, price_text
 
-OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
+MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+# 6.7: the session's own opening line, for the sample menu's business.
+OPENING = opening_line(load_menu(MENU_PATH).business_name)
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
 OFF_MENU = "I can't quote that."

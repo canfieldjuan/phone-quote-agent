@@ -20,6 +20,7 @@ from phone_quote_agent.web import BODY_CAP_BYTES, create_app
 
 TOKEN = "test-auth-token-not-a-real-secret"
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+BUSINESS = load_menu(MENU_PATH).business_name
 PUBLIC_URL = "https://quote.example.test"
 VOICE_URL = PUBLIC_URL + "/voice"
 # Shaped like Twilio's voice webhook. Numbers are fictional 555-01xx numbers.
@@ -70,7 +71,7 @@ def test_a_valid_signature_gets_the_twiml():
     response = _post(_client(), FORM, _sign(VOICE_URL, FORM))
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/xml")
-    assert response.text == connect_twiml("wss://quote.example.test/relay")
+    assert response.text == connect_twiml("wss://quote.example.test/relay", BUSINESS)
 
 
 def test_an_empty_valid_form_is_accepted():
@@ -160,7 +161,7 @@ def test_behind_a_path_prefix_both_paths_check_the_configured_address():
     for path in ("/voice", "/edge/voice"):
         response = _post(client, FORM, good, path=path)
         assert response.status_code == 200
-        assert response.text == connect_twiml("wss://quote.example.test/edge/relay")
+        assert response.text == connect_twiml("wss://quote.example.test/edge/relay", BUSINESS)
         assert _refused(_post(client, FORM, _sign(VOICE_URL, FORM), path=path))
 
 
@@ -178,7 +179,9 @@ def test_an_escaped_prefix_answers_at_the_path_twilio_requests(prefix):
     for path in (prefix + "/voice", "/voice"):
         response = _post(client, FORM, good, path=path)
         assert response.status_code == 200, (prefix, path)
-        assert response.text == connect_twiml("wss://quote.example.test" + prefix + "/relay")
+        assert response.text == connect_twiml(
+            "wss://quote.example.test" + prefix + "/relay", BUSINESS
+        )
         assert _refused(_post(client, FORM, _sign(VOICE_URL, FORM), path=path))
     # The prefix is matched as text, never as a pattern: other paths are not routes.
     for other in ("/aZZZ/voice", "/other/voice", prefix + "x/voice", prefix + "/voicex"):
@@ -284,7 +287,7 @@ def test_a_declared_body_at_the_cap_gets_the_twiml():
     form = _form_of_size(BODY_CAP_BYTES)
     response = _post(_client(), form, _sign(VOICE_URL, form))
     assert response.status_code == 200
-    assert response.text == connect_twiml("wss://quote.example.test/relay")
+    assert response.text == connect_twiml("wss://quote.example.test/relay", BUSINESS)
 
 
 def test_a_declared_body_one_byte_over_the_cap_is_refused():
@@ -301,7 +304,7 @@ def test_a_declared_length_over_the_cap_is_refused_without_reading_the_body():
 def test_an_undeclared_body_at_the_cap_gets_the_twiml():
     form = _form_of_size(BODY_CAP_BYTES)
     status, text, read, pieces = _asgi_post(form, signature=_sign(VOICE_URL, form), declared=False)
-    assert (status, text) == (200, connect_twiml("wss://quote.example.test/relay"))
+    assert (status, text) == (200, connect_twiml("wss://quote.example.test/relay", BUSINESS))
     assert read == pieces == 4
 
 
@@ -326,7 +329,7 @@ def test_a_much_larger_undeclared_body_is_refused_without_reading_it_in_full():
 def test_a_length_that_is_not_plain_ascii_digits_is_left_to_the_count(length):
     small = dict(FORM)
     status, text, _, _ = _asgi_post(small, signature=_sign(VOICE_URL, small), declared=length)
-    assert (status, text) == (200, connect_twiml("wss://quote.example.test/relay"))
+    assert (status, text) == (200, connect_twiml("wss://quote.example.test/relay", BUSINESS))
     large = _form_of_size(BODY_CAP_BYTES + 1)
     status, text, read, pieces = _asgi_post(
         large, signature=_sign(VOICE_URL, large), declared=length

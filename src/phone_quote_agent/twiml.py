@@ -9,7 +9,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from types import MappingProxyType
 
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 
 # 6.2b: exactly these attributes, besides `url` and the opening line. They are
 # the settings of trace run 3. Changing one, or setting another attribute,
@@ -26,14 +26,18 @@ CONVERSATION_RELAY_SETTINGS = MappingProxyType(
 )
 
 
-def connect_twiml(relay_url: str) -> str:
+def connect_twiml(relay_url: str, business_name: str) -> str:
     """The voice webhook's answer: connect the call to the relay socket, with
-    the opening line as the welcome greeting (6.7)."""
+    the opening line for `business_name` as the welcome greeting (6.7)."""
     response = ET.Element("Response")
     connect = ET.SubElement(response, "Connect")
     ET.SubElement(
         connect,
         "ConversationRelay",
-        {"url": relay_url, "welcomeGreeting": OPENING_LINE, **CONVERSATION_RELAY_SETTINGS},
+        {
+            "url": relay_url,
+            "welcomeGreeting": opening_line(business_name),
+            **CONVERSATION_RELAY_SETTINGS,
+        },
     )
     return '<?xml version="1.0" encoding="UTF-8"?>' + ET.tostring(response, encoding="unicode")

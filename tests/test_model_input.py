@@ -32,7 +32,7 @@ from phone_quote_agent.model_view import (
     menu_view,
 )
 from phone_quote_agent.money_shape import is_money_shaped
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import item_price, quote
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.session import (
@@ -62,7 +62,7 @@ class Call:
         self.sent = []
         self.session = CallSession("CA-test", menu, FIXED_LINES, Timing(reply_deadline_seconds=4))
         self.session.start()
-        self.hear(OPENING_LINE)
+        self.hear(opening_line(menu.business_name))
 
     def hear(self, text):
         """The line plays in full; each line sent after it is heard in turn."""

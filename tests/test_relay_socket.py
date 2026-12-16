@@ -22,7 +22,7 @@ from phone_quote_agent.amounts import amount_words
 from phone_quote_agent.config import load_config
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import load_menu
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.relay import ModelAnswer, UnavailableModel
 from phone_quote_agent.session import SetPackage, SetVehicleClass
 from phone_quote_agent.web import create_app
@@ -30,6 +30,8 @@ from phone_quote_agent.web import create_app
 TOKEN = "test-auth-token-not-a-real-secret"
 PUBLIC_URL = "https://quote.example.test"
 REPO_MENU = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+# 6.7: the session's own opening line, for the sample menu's business.
+OPENING = opening_line(load_menu(REPO_MENU).business_name)
 CALL = "CA00000000000000000000000000000002"
 
 
@@ -81,7 +83,7 @@ def _open(port, signature, path="/relay"):
 def _say_a_sedan(socket):
     for frame in (
         {"type": "setup", "callSid": CALL, "from": "+15555550100"},
-        {"type": "info", "name": "tokensPlayed", "value": OPENING_LINE},
+        {"type": "info", "name": "tokensPlayed", "value": OPENING},
         {"type": "info", "name": "agentSpeaking", "value": "off"},
         {"type": "prompt", "voicePrompt": "A sedan, full detail.", "lang": "en-US", "last": True},
     ):

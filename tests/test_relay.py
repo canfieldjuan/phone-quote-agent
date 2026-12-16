@@ -9,13 +9,15 @@ import gc
 import json
 import logging
 import weakref
+from pathlib import Path
 
 import pytest
 
 from phone_quote_agent import relay as relay_module
 from phone_quote_agent.fixed_lines import FIXED_LINES
+from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_view import CallerSpeech, Reason
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.relay import CLOSE_REFUSED, ModelAnswer, Relay, UnavailableModel
 from phone_quote_agent.relay_messages import MalformedReason as R
 from phone_quote_agent.session import (
@@ -27,6 +29,9 @@ from phone_quote_agent.session import (
 )
 
 CALL = "CA00000000000000000000000000000001"
+MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+# 6.7: the session's own opening line, for the sample menu's business.
+OPENING = opening_line(load_menu(MENU_PATH).business_name)
 # Short timers so a test can wait past them; the watchdog is long enough that it
 # never ends a stretch the test is still playing.
 TIMING = Timing(
@@ -111,7 +116,7 @@ async def connect(relay, socket, call_sid=CALL):
 
 async def ask(socket, text=SAID):
     """The caller hears the opening line and then says something."""
-    socket.push(played(OPENING_LINE), AGENT_OFF, prompt(text))
+    socket.push(played(OPENING), AGENT_OFF, prompt(text))
     await settle()
 
 
