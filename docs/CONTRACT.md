@@ -762,7 +762,13 @@ them. So the system prompt:
   caller means, it asks.
 
 The rule against the model stating, estimating, agreeing with, denying or
-repeating an amount is unchanged, and so is the backstop (I1, I9). Each
+repeating an amount is unchanged, and so is the backstop (I1, I9). The
+model's input still holds no amount (section 12 item 5 (a)), so the
+enforcing mechanism below is unchanged. Dropping the sentence removes a
+statement to the model, not that property. The model can still make an
+amount up. The backstop does not catch one said without a money word
+("Pet hair removal is forty-five."), so the recorded run is read for it
+(section 12 item 20 (c)). Each
 `say_price` of a response is applied, and its price answer spoken, in order
 (order of speech, below). Nothing in code can tell a sentence about looking
 a price up from any other sentence. So the evidence is a recorded run, read
@@ -1674,8 +1680,11 @@ The contract is met when all of the following exist and pass.
     word for word, and each is read. Each of these is a finding: a spoken
     reply that says the model cannot give a price, does not know one, or has
     to look one up or check it; and an answer at `price_add_ons` that leaves
-    out an add-on or prices one twice. A finding is handled as item 15
-    handles a failing row.
+    out an add-on or prices one twice. A spoken reply on item 17 (d)'s list,
+    which holds every spoken production reply, that states an amount of
+    money, in digits or in words, with or without a money word, is also a
+    finding ("Pet hair removal is forty-five."). A vehicle year is not an
+    amount. A finding is handled as item 15 handles a failing row.
     (d) The run made for revision 19 drives these situations too.
 
 ## 13. Open decisions (operator)
