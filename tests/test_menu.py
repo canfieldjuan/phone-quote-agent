@@ -79,11 +79,68 @@ def test_nan_rejected(raw_menu):
         parse_menu(text)
 
 
+# --- the business name (contract 3; item 18 (a)) -------------------------------------
+
+
+def test_the_sample_business_name_loads(menu):
+    assert menu.business_name == "Curbside Shine Mobile Detailing"
+
+
+@pytest.mark.parametrize("good", ["C", "x" * 60, "A" + " " * 58 + "Z"])
+def test_a_business_name_of_1_to_60_characters_is_accepted(raw_menu, good):
+    raw_menu["business_name"] = good
+    assert parse(raw_menu).business_name == good
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "x" * 61,
+        " Curbside Shine",
+        "Curbside Shine ",
+        "Curbside\nShine",
+        "Curbside\tShine",
+        "Curbside\u200bShine",
+        "Curbside\x00Shine",
+        "$5 Detailing",
+        "Five Dollar Detailing",
+        "Bucks Mobile Detailing",
+        None,
+        42,
+        ["Curbside Shine"],
+        {"name": "Curbside Shine"},
+        True,
+    ],
+    ids=repr,
+)
+def test_a_business_name_outside_the_rule_is_refused_at_startup(raw_menu, bad):
+    raw_menu["business_name"] = bad
+    with pytest.raises(MenuError, match="business_name"):
+        parse(raw_menu)
+
+
+def test_the_business_name_changes_the_menu_version(raw_menu):
+    """The name is part of the parsed menu, so the snapshot's menu_version (6.2
+    rule 6) tells two businesses apart."""
+    before = parse(raw_menu).menu_version
+    raw_menu["business_name"] = "Northside Auto Spa"
+    assert parse(raw_menu).menu_version != before
+
+
 # --- no extra keys, no missing keys -------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "key", ["vehicle_classes", "packages", "add_ons", "base_price_cents", "add_on_price_cents"]
+    "key",
+    [
+        "business_name",
+        "vehicle_classes",
+        "packages",
+        "add_ons",
+        "base_price_cents",
+        "add_on_price_cents",
+    ],
 )
 def test_missing_top_level_key(raw_menu, key):
     del raw_menu[key]

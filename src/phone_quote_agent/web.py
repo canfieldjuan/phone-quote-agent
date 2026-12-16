@@ -36,7 +36,7 @@ BODY_CAP_BYTES = 64 * 1024
 
 def create_app(config: Config, menu: Menu, model: Model) -> Starlette:
     validator = RequestValidator(config.auth_token)
-    twiml = connect_twiml(config.relay_url)
+    twiml = connect_twiml(config.relay_url, menu.business_name)
     relay = Relay(menu, config.timing, model)
 
     async def signed_form(request: Request, signed_url: str) -> FormData | None:

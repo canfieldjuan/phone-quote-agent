@@ -2,10 +2,13 @@
 Conversation Relay messages (shapes and orders from docs/traces) and scripted
 model output. No network."""
 
+from pathlib import Path
+
 import pytest
 
+from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_view import Reason
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
     AddAddOn,
@@ -28,7 +31,9 @@ from phone_quote_agent.session import (
 )
 from phone_quote_agent.spoken_lines import read_back_text
 
-OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
+MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+# 6.7: the session's own opening line, for the sample menu's business.
+OPENING = opening_line(load_menu(MENU_PATH).business_name)
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
 FAILED = "This line is having trouble. A person will help you."
 ONE_MOMENT = "One moment."

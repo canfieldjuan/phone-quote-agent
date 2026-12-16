@@ -17,13 +17,21 @@ from typing import Any
 from phone_quote_agent.money_shape import is_money_shaped
 
 ID_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,31}")
+BUSINESS_NAME_MAX = 60
 LABEL_MAX = 40
 DESCRIPTION_MAX = 200
 PRICE_MIN_CENTS = 1
 PRICE_MAX_CENTS = 10_000_000
 
 _TOP_LEVEL_KEYS = frozenset(
-    {"vehicle_classes", "packages", "add_ons", "base_price_cents", "add_on_price_cents"}
+    {
+        "business_name",
+        "vehicle_classes",
+        "packages",
+        "add_ons",
+        "base_price_cents",
+        "add_on_price_cents",
+    }
 )
 _ITEM_KEYS = frozenset({"id", "label", "description"})
 
@@ -41,6 +49,8 @@ class Item:
 
 @dataclass(frozen=True, slots=True)
 class Menu:
+    # Spoken in the opening line (6.7) and given to the model (6.3).
+    business_name: str
     vehicle_classes: tuple[Item, ...]
     packages: tuple[Item, ...]
     add_ons: tuple[Item, ...]
@@ -80,6 +90,8 @@ def parse_menu(text: str) -> Menu:
         raise MenuError("menu must be a JSON object")
     _require_exact_keys(data, _TOP_LEVEL_KEYS, "menu")
 
+    business_name = data["business_name"]
+    _check_line(business_name, BUSINESS_NAME_MAX, "business_name")
     vehicle_classes = _parse_items(data["vehicle_classes"], "vehicle_classes")
     packages = _parse_items(data["packages"], "packages")
     add_ons = _parse_items(data["add_ons"], "add_ons")
@@ -104,6 +116,7 @@ def parse_menu(text: str) -> Menu:
 
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return Menu(
+        business_name=business_name,
         vehicle_classes=vehicle_classes,
         packages=packages,
         add_ons=add_ons,

@@ -13,7 +13,7 @@ from phone_quote_agent.menu import parse_menu
 from phone_quote_agent.model_tools import TOOLS, UnknownTool, decode, tool_definitions
 from phone_quote_agent.model_view import ProposalName, Reason, menu_view
 from phone_quote_agent.money_shape import is_money_shaped
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.session import (
     MODEL_HANDOFF_REASONS,
     AddAddOn,
@@ -175,7 +175,7 @@ def _results_of(menu, proposals):
     accepted flag and reason of each proposal, in order."""
     session = CallSession("CA-test", menu, FIXED_LINES, Timing(reply_deadline_seconds=4))
     session.start()
-    session.on_tokens_played(OPENING_LINE)
+    session.on_tokens_played(opening_line(menu.business_name))
     session.on_agent_speaking_off()
     assert any(isinstance(e, RequestModel) for e in session.on_prompt("Hello.", last=True))
     effects = session.on_model_result(1, 1, proposals)

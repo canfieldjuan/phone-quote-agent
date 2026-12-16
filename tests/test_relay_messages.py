@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from phone_quote_agent.call_loop import CallLoop
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.relay_messages import (
     KNOWN_TYPES,
     Dtmf,
@@ -312,7 +312,7 @@ def test_frames_read_in_order_drive_a_real_call_session(menu):
     assert isinstance(reader.read(_frame(SETUP)), Setup)
 
     frames = [
-        {"type": "info", "name": "tokensPlayed", "value": OPENING_LINE},
+        {"type": "info", "name": "tokensPlayed", "value": opening_line(menu.business_name)},
         {"type": "info", "name": "agentSpeaking", "value": "off"},
         {"type": "info", "name": "clientSpeaking", "value": "on"},
         {"type": "prompt", "voicePrompt": "A sedan", "lang": "en-US", "last": False},

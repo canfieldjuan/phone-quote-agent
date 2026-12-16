@@ -27,7 +27,7 @@ from phone_quote_agent.model_view import (
     SelectionView,
     ViewEvent,
 )
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import QuoteLine, item_price, quote
 from phone_quote_agent.quote_form import Outcome, QuoteForm, Selection
 from phone_quote_agent.reply_screen import ScreenedReply, screen_reply
@@ -205,7 +205,8 @@ class CallSession:
         self._package_question = package_question([item.label for item in menu.packages])
         self._timing = timing
         self._form = QuoteForm(menu)
-        self._speech = SpeechTracker(OPENING_LINE)
+        opening = opening_line(menu.business_name)
+        self._speech = SpeechTracker(opening)
         self._kinds: dict[int, tuple[SpeechKind, int | None]] = {
             self._speech.opening_stretch_id: (SpeechKind.OPENING, None)
         }
@@ -213,7 +214,7 @@ class CallSession:
         # The model view (6.3). The opening line is sent as the call connects.
         self.view: list[ViewEvent] = [FixedLineSpoken(SpeechKind.OPENING.value)]
         self._effects: list[Effect] = [
-            SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(OPENING_LINE))
+            SetWatchdog(self._speech.opening_stretch_id, self._watchdog_seconds(opening))
         ]
         self.state = State.COLLECTING
         self.state_version: int | None = None

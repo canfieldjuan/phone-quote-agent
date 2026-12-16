@@ -39,7 +39,7 @@ from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import Menu, load_menu
 from phone_quote_agent.model_adapter import ClaudeModel, ClientEnvironmentError, create_client
 from phone_quote_agent.model_view import ViewEvent, menu_view
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.session import (
     AddAddOn,
     CallSession,
@@ -192,7 +192,7 @@ class ScriptedCall:
             "CA-model-runs", menu, FIXED_LINES, Timing(REPLY_DEADLINE_SECONDS)
         )
         self.session.start()
-        self.hear(OPENING_LINE)
+        self.hear(opening_line(menu.business_name))
 
     def hear(self, text: str) -> None:
         self._heard(self.session.on_tokens_played(text))

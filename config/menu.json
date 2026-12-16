@@ -1,4 +1,5 @@
 {
+  "business_name": "Curbside Shine Mobile Detailing",
   "vehicle_classes": [
     {"id": "sedan", "label": "sedan", "description": "A car, coupe, hatchback or sedan."},
     {"id": "suv", "label": "SUV", "description": "An SUV or crossover."},

@@ -2,10 +2,13 @@
 deadline, the speech watchdog and the stale model result, with timers delivered
 as events through the call loop. No clock: the scheduler here is advanced by hand."""
 
+from pathlib import Path
+
 import pytest
 
 from phone_quote_agent.call_loop import CallLoop
-from phone_quote_agent.opening import OPENING_LINE
+from phone_quote_agent.menu import load_menu
+from phone_quote_agent.opening import opening_line
 from phone_quote_agent.session import (
     CallSession,
     EndCall,
@@ -21,7 +24,9 @@ from phone_quote_agent.session import (
     Timing,
 )
 
-OPENING = OPENING_LINE  # 6.7: fixed text, the session's own
+MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
+# 6.7: the session's own opening line, for the sample menu's business.
+OPENING = opening_line(load_menu(MENU_PATH).business_name)
 ONE_MOMENT = "One moment."
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
