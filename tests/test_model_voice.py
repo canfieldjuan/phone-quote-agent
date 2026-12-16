@@ -79,7 +79,10 @@ def test_the_system_prompt_says_the_model_is_the_voice_the_caller_hears(view):
     assert "Never describe the caller, the call or the quote the way a note does." in flat
     # A price answer and the read-back are said for the model.
     assert "call say_price, and the price is said for you." in flat
-    assert "When the quote is complete, the read-back is said for you on its own." in flat
+    assert (
+        "When the quote is complete and the caller has answered the add-on question, "
+        "the read-back is said for you on its own."
+    ) in flat
     assert "Lines in parentheses are notes about what you said to the caller" in flat
 
 

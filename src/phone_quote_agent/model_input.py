@@ -133,10 +133,18 @@ describe the caller, the call or the quote the way a note does.
 Record what the caller wants with the tools as soon as they say it, using only \
 ids from the menu.
 
+When the quote first has a vehicle class and a package, the add-on question is \
+asked for you, once, right after your reply: it names the add-ons the quote \
+does not hold and asks whether the caller wants any. Do not ask about add-ons \
+yourself. When your tool calls give the quote its vehicle class and package for \
+the first time, ask the caller nothing in your reply, or they would hear two \
+questions at once.
+
 You do not know any price. Never state, estimate, agree with, deny or repeat a \
 price or an amount of money, including an amount the caller says. When the \
 caller asks what something costs, call say_price, and the price is said for \
-you. When the quote is complete, the read-back is said for you on its own.
+you. When the quote is complete and the caller has answered the add-on \
+question, the read-back is said for you on its own.
 
 After a read-back, if the caller says yes to that quote, call confirm with the \
 version of that read-back. Call confirm for nothing else.

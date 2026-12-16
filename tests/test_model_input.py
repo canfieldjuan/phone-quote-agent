@@ -153,6 +153,21 @@ def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
         assert sentence in prompt, sentence
 
 
+def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu):
+    # 6.3, "The next question": asked for the model, once; the model does not
+    # ask about add-ons, and asks nothing when it completes the quote.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "When the quote first has a vehicle class and a package, the add-on question is "
+        "asked for you, once, right after your reply: it names the add-ons the quote does "
+        "not hold and asks whether the caller wants any.",
+        "Do not ask about add-ons yourself.",
+        "When your tool calls give the quote its vehicle class and package for the first "
+        "time, ask the caller nothing in your reply, or they would hear two questions at once.",
+    ):
+        assert sentence in prompt, sentence
+
+
 def test_the_opening_note_says_what_the_opening_line_says(menu):
     # 18 (b), 6.3: the name, closed now, the automated after-hours assistant
     # who can give a quote, and the open question, with the model as speaker.
