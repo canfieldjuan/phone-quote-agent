@@ -2,7 +2,8 @@
 
 Status: revision 18 was accepted by the operator at `3587f98` (merged as
 `0116354`). Revision 19 was accepted by the operator at `2f778e6` (merged
-as `a95e7c8`), and revision 20 at `4df8d70`, in one message on 2026-12-16:
+as `a95e7c8`), and revision 20 at `4df8d70` (merged as `92fec95`), in one
+message on 2026-12-16:
 "yes, I accept 19 and 20, add the follow-up". Revision 21, this text, is
 PROPOSED and not accepted.
 Revision 21 changes how a price answer sounds. On the first live call the
