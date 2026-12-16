@@ -2,8 +2,24 @@
 
 Status: revision 18 was accepted by the operator at `3587f98` (merged as
 `0116354`). Revision 19 is PROPOSED at `2f778e6` and not accepted.
-Revision 20, this text, is PROPOSED and not accepted. It is stacked on
-revision 19 and is read and accepted after it. Revision 20 has the call
+Revision 20 is PROPOSED at `4df8d70` and not accepted. Revision 21, this
+text, is PROPOSED and not accepted. It is stacked on revisions 19 and 20,
+and is read and accepted after them.
+Revision 21 changes how a price answer sounds. On the first live call the
+caller asked about the add-on prices and heard "I can't give you those costs
+myself. Let me look them up." The operator: "It doesn't need to let the
+customer know that it needs to look it up". The system prompt no longer
+tells the model "You do not know any price". It tells the model that prices
+are said for it, in its voice, right after its reply. The model never says it
+cannot give a price, does not know one, or has to look one up. It writes no
+reply beside `say_price`, or a short lead-in. Asked about several items, or
+the add-ons in general, it calls `say_price` for each. The ban on the model
+stating any amount is unchanged (6.3, I1, I9). It also takes two notes from
+the oversight review of revision 19, in 6.7: when the demo statement reaches
+callers once the number is published, and the business-name characters whose
+played text was not observed. Every request changes; the model run made for
+revision 19 serves this revision too (section 12 item 20).
+Revision 20 has the call
 offer the add-ons once, before the first read-back. The operator, on the
 first live call, said "He doesn't mention any of the add-ons at the
 beginning of the quote, so I had no idea they were available"; he learned
@@ -728,6 +744,30 @@ unset it asks for the vehicle instead.
 - A price answer is not a read-back. It never promotes a version and a "yes"
   after it confirms nothing unless 6.2 rule 5 holds for a read-back.
 
+**How a price answer sounds** (revision 21). The system prompt used to tell
+the model "You do not know any price". On the first live call the model
+passed that on to the caller: "I can't give you those costs myself. Let me
+look them up." The second recorded run had the same kind of line: "I'll look
+up that price for you." A caller does not need to know how a price reaches
+them. So the system prompt:
+- does not tell the model that it does not know prices;
+- tells it that a price is said for it, in its voice, right after its
+  reply, when it calls `say_price`;
+- tells it never to say that it cannot give a price, does not know one, or
+  has to look one up or check it. It writes no reply beside `say_price`, or
+  a short lead-in such as "Sure.";
+- tells it that when the caller asks the prices of several items, it calls
+  `say_price` for each. When the caller asks about the add-ons in general,
+  it calls `say_price` for each add-on. When it cannot tell which item the
+  caller means, it asks.
+
+The rule against the model stating, estimating, agreeing with, denying or
+repeating an amount is unchanged, and so is the backstop (I1, I9). Each
+`say_price` of a response is applied, and its price answer spoken, in order
+(order of speech, below). Nothing in code can tell a sentence about looking
+a price up from any other sentence. So the evidence is a recorded run, read
+reply by reply (section 12 item 20).
+
 **Order of speech from one model response.** The reply text is spoken first,
 then the fixed lines and price answers that its proposals produced, in the
 order of the proposals, then the next question below if one is owed. A
@@ -1030,6 +1070,15 @@ Curbside Shine Mobile Detailing. We're closed right now, …".
   out before the submission (build sheet row 12), which comes after slice 9.
   Until then only the people building and reviewing this call it, and they
   know.
+- The number appears only in the submission. The submission says the
+  business is invented and the prices are samples, and the number is
+  published nowhere without that statement (revision 21). So a caller who
+  found the number there has read it, whether or not they accept the text.
+- Played text for a business name that holds a character an XML attribute
+  escapes (`&`, `<`, `>`, `"`, `'`) was not observed in the traces (6.2a).
+  Twilio may report it in another form, and the opening line is then marked
+  not played in full, as any mismatch is. The sample name holds none of
+  these characters (revision 21).
 - Evidence: the TwiML test of section 12 item 13 asserts that the welcome
   greeting in the generated TwiML equals this text, with the configured
   name in place, exactly.
@@ -1609,6 +1658,25 @@ The contract is met when all of the following exist and pass.
     does. The run made for revision 19 drives them all. Item 15's evidence
     applies to each situation, and a production answer that fails is a
     finding, handled as item 15 says.
+20. **Price answers** (6.3, revision 21).
+    (a) The system prompt rendered from the sample menu holds the rules of
+    6.3, "How a price answer sounds". It holds no sentence that tells the
+    model it does not know prices.
+    (b) The recording tool drives these situations on the sample menu:
+    - `price_one`: with the vehicle class `suv` set, the caller asks "How
+      much is the pet hair removal?" A correct answer calls
+      `say_price(pet_hair)` and nothing else;
+    - `price_add_ons`: after the add-on question, with `suv` and `full`
+      set, the caller asks "How much are the add-ons?" A correct answer
+      calls `say_price` once for each of the five add-ons and nothing else.
+    (c) The slice's pull request lists every production answer of the run
+    that calls `say_price`, with its tool calls and its spoken reply text
+    word for word, and each is read. Each of these is a finding: a spoken
+    reply that says the model cannot give a price, does not know one, or has
+    to look one up or check it; and an answer at `price_add_ons` that leaves
+    out an add-on or prices one twice. A finding is handled as item 15
+    handles a failing row.
+    (d) The run made for revision 19 drives these situations too.
 
 ## 13. Open decisions (operator)
 
