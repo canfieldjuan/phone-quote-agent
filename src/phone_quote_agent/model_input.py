@@ -34,6 +34,7 @@ from typing import Any
 
 from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
+    AddOnsOffered,
     CallerSpeech,
     CurrentQuote,
     FixedLineSpoken,
@@ -79,6 +80,10 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
     SpeechKind.ASK_PACKAGE.value: (
         "You asked the caller which package they want, naming each package on the menu, "
         "because a vehicle class is set and no package is."
+    ),
+    SpeechKind.ADD_ON_FOLLOW_UP.value: (
+        "You asked the caller whether they would like to add the add-on or add-ons "
+        "you just gave the price of."
     ),
     SpeechKind.NEUTRAL.value: (
         "A sentence of your reply spoke about money, so it was not said. You told the "
@@ -193,6 +198,19 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
                 note = f"(You told the caller the price of {item} for {vehicle_class}.)"
                 add("user", [_text(note)])
+            case AddOnsOffered(add_ons=(item_id,)):
+                note = (
+                    f"(You told the caller about the add-on {_named(item_id, labels)}, "
+                    "and asked whether they would like to add it.)"
+                )
+                add("user", [_text(note)])
+            case AddOnsOffered(add_ons=add_ons):
+                named = ", ".join(_named(item_id, labels) for item_id in add_ons)
+                note = (
+                    f"(You told the caller about the add-ons {named}, and asked whether "
+                    "they would like to add any of them.)"
+                )
+                add("user", [_text(note)])
     if not messages or messages[-1]["role"] != "user":
         # A request is made for a caller turn, recorded before it is sent.
         raise ValueError("the view does not end with input for the model")
@@ -234,19 +252,21 @@ def _parts(selection: SelectionView, labels: Mapping[str, str]) -> str:
     """Each part of a selection by label and menu id. Built from ids and menu
     labels only, and a money-shaped label is refused at menu load (6.3)."""
 
-    def named(item_id: str) -> str:
-        return f"{labels[item_id]} (id {item_id})"
-
     vehicle = selection.vehicle_class
     package = selection.package
-    add_ons = ", ".join(named(item_id) for item_id in selection.add_ons) or "none"
+    add_ons = ", ".join(_named(item_id, labels) for item_id in selection.add_ons) or "none"
     return "; ".join(
         [
-            f"vehicle class {named(vehicle) if vehicle is not None else 'not set'}",
-            f"package {named(package) if package is not None else 'not set'}",
+            f"vehicle class {_named(vehicle, labels) if vehicle is not None else 'not set'}",
+            f"package {_named(package, labels) if package is not None else 'not set'}",
             f"add-ons {add_ons}",
         ]
     )
+
+
+def _named(item_id: str, labels: Mapping[str, str]) -> str:
+    """A menu item by label and id, as every note names one."""
+    return f"{labels[item_id]} (id {item_id})"
 
 
 def _text(text: str) -> Block:

@@ -14,6 +14,7 @@ from phone_quote_agent import model_view
 from phone_quote_agent.amounts import amount_words
 from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_view import (
+    AddOnsOffered,
     CallerSpeech,
     CurrentQuote,
     FixedLineSpoken,
@@ -122,7 +123,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 7
+    assert len(event_types) == 8
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -135,6 +136,7 @@ def test_no_event_type_has_a_field_for_an_amount():
                 "Reason",
                 "RecordedProposal",
                 "SelectionView",
+                "tuple[str, ...]",
             ), (
                 event_type,
                 field.name,
@@ -296,14 +298,26 @@ def test_templated_money_appears_in_the_view_only_as_its_marker(call):
 
 
 def test_events_are_recorded_when_sent_not_when_played(call):
-    call.session.on_client_speaking_on()
-    call.session.on_prompt("An SUV, full detail.", last=True)
-    call.session.on_model_result(1, 1, [SetVehicleClass("suv"), SetPackage("full")], "Okay.")
-    # "Okay." has been sent and not yet reported played; the read-back waits behind it.
+    take = call._take
+    take(call.session.on_client_speaking_on())
+    take(call.session.on_prompt("An SUV, full detail.", last=True))
+    take(call.session.on_model_result(1, 1, [SetVehicleClass("suv"), SetPackage("full")], "Okay."))
+    # "Okay." has been sent and not yet reported played; the add-on question,
+    # in the read-back's place, waits behind it.
     assert ModelReply(1, "Okay.") in call.session.view
+    assert not any(isinstance(e, AddOnsOffered) for e in call.session.view)
+    take(call.session.on_tokens_played("Okay."))
+    take(call.session.on_agent_speaking_off())
+    every_add_on = tuple(item.id for item in call.menu.add_ons)
+    assert call.session.view[-1] == AddOnsOffered(every_add_on)  # sent, not yet heard
+    call.hear(call.sent[-1].text)
+    # The caller's answer; "Fine." waits ahead of the read-back.
+    take(call.session.on_client_speaking_on())
+    take(call.session.on_prompt("No, that's all.", last=True))
+    take(call.session.on_model_result(2, 1, [], "Fine."))
     assert not any(isinstance(e, QuoteRead) for e in call.session.view)
-    call.session.on_tokens_played("Okay.")
-    call.session.on_agent_speaking_off()
+    take(call.session.on_tokens_played("Fine."))
+    take(call.session.on_agent_speaking_off())
     # Two changes, so version 2, stating what it reads.
     assert call.session.view[-1] == QuoteRead(2, SelectionView("suv", "full", ()))
     assert call.session.state is State.COLLECTING  # sent, not yet heard
@@ -396,6 +410,7 @@ def test_say_price_for_anything_but_a_package_or_add_on_is_rejected(call, bad):
 
 def _to_read_back_state(call):
     call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    call.turn("No, that's all.", [])  # the add-on question's answer (6.2 rule 2)
     assert call.session.state is State.READ_BACK
     return call.session.version
 
@@ -556,23 +571,29 @@ def test_screen_reply_joins_what_is_left_with_single_spaces():
 # --- (f) order of speech -----------------------------------------------------------------
 
 
-def test_order_reply_text_then_neutral_then_proposal_lines_then_read_back(call):
+def test_order_reply_text_then_neutral_then_proposal_lines_then_the_add_on_question(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn(
         "Full detail. Boats? And how much is pet hair?",
         [SayPrice("pet_hair"), DeclineOffMenu(), SetPackage("full"), SayPrice("clay_wax")],
         "Sure thing. That is 40 dollars.",
     )
+    # The quote is complete for the first time: the add-on question is sent
+    # after all of the response's speech, in the read-back's place (6.3).
     assert _kinds(says) == [
         SpeechKind.MODEL_REPLY,
         SpeechKind.NEUTRAL,
         SpeechKind.PRICE,
         SpeechKind.OFF_MENU,
         SpeechKind.PRICE,
-        SpeechKind.READ_BACK,
+        SpeechKind.ASK_ADD_ONS,
     ]
     assert says[0].text == "Sure thing."
     assert "Pet hair" in says[2].text and "Clay bar" in says[4].text
+    assert call.session.state is State.COLLECTING
+    # The answer's reply, then the read-back.
+    says = call.turn("No, that's all.", [], "Okay.")
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
     assert call.session.state is State.READ_BACK
 
 
@@ -907,8 +928,10 @@ def test_a_vehicle_and_no_package_asks_the_package_question(call, menu):
     assert call.session.view[-1] == FixedLineSpoken("ask_package")
 
 
-def test_a_complete_quote_gets_its_read_back_and_no_question_for_an_add_on(call):
+def test_a_complete_quote_gets_the_add_on_question_once_then_its_read_back(call):
     says = call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    says = call.turn("No, that's all.", [])
     assert _kinds(says) == [SpeechKind.READ_BACK]
 
 

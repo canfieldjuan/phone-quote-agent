@@ -17,6 +17,7 @@ from phone_quote_agent.menu import load_menu
 from phone_quote_agent.model_input import render, system_prompt
 from phone_quote_agent.model_tools import tool_definitions
 from phone_quote_agent.model_view import (
+    AddOnsOffered,
     CallerSpeech,
     CurrentQuote,
     FixedLineSpoken,
@@ -25,17 +26,13 @@ from phone_quote_agent.model_view import (
     SelectionView,
     menu_view,
 )
-from phone_quote_agent.session import SpeechKind
+from phone_quote_agent.session import OWN_EVENT_KINDS, SpeechKind
 
 MENU_PATH = Path(__file__).resolve().parents[1] / "config" / "menu.json"
 
-# The view records a fixed line by its kind; the read-back, the price answer
-# and the model's own reply are recorded as their own events.
-FIXED_LINE_KINDS = tuple(
-    kind
-    for kind in SpeechKind
-    if kind not in (SpeechKind.READ_BACK, SpeechKind.PRICE, SpeechKind.MODEL_REPLY)
-)
+# The view records a fixed line by its kind; the read-back, the price answer,
+# the add-on question and the model's own reply are recorded as their own events.
+FIXED_LINE_KINDS = tuple(kind for kind in SpeechKind if kind not in OWN_EVENT_KINDS)
 
 # A speech note names the model as the one who spoke: "you" is the subject of
 # the verb of speaking.
@@ -50,11 +47,12 @@ def view():
 
 def speech_events():
     """Every kind of speech to the caller the model's input reports: each fixed
-    line, a price answer and a read-back."""
+    line, a price answer, the add-on question and a read-back."""
     suv_full = SelectionView("suv", "full", ())
     return [
         *(FixedLineSpoken(kind.value) for kind in FIXED_LINE_KINDS),
         PriceSpoken("clay_wax", "suv"),
+        AddOnsOffered(("pet_hair", "engine_bay")),
         QuoteRead(2, suv_full),
     ]
 
@@ -133,6 +131,10 @@ FIXED_LINE_NOTE_TEXT = {
         "caller instead that you can only give prices from the menu."
     ),
     "read_back_failed": "You told the caller the line is having trouble and a person will help.",
+    "add_on_follow_up": (
+        "You asked the caller whether they would like to add the add-on or add-ons "
+        "you just gave the price of."
+    ),
 }
 
 

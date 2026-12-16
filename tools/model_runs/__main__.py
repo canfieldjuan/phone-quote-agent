@@ -76,6 +76,10 @@ class Turn:
 
 SUV = Turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV. Which package would you like?")
 FULL = Turn("The full detail.", [SetPackage("full")])
+# The caller's answer to the add-on question, which takes the first read-back's
+# place (6.2 rule 2). Every history that reaches a read-back holds it, as a live
+# call does (section 12 item 19 (f)).
+NO_ADD_ONS = Turn("No, that's all.", [])
 
 # name: (earlier turns, with the answers the model is scripted to give; what the
 # caller says next, which is the request measured)
@@ -85,7 +89,7 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     "price_question": ((SUV,), "How much does the clay bar and wax add?"),
     "off_menu": ((SUV,), "Do you do ceramic coating?"),
     "confirm_read_back": (
-        (SUV, Turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")])),
+        (SUV, Turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")]), NO_ADD_ONS),
         "Yes, that's right.",
     ),
     # A confirm for a version that was never read is recorded with no
@@ -98,9 +102,12 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     # read-back heard in full except (f). The selection each must leave is
     # tested in test_model_recordings, written from the item.
     # (a) After the read-back of an SUV with the full detail.
-    "change_vehicle": ((SUV, FULL), "Actually, it's a pickup truck, not an SUV."),
+    "change_vehicle": ((SUV, FULL, NO_ADD_ONS), "Actually, it's a pickup truck, not an SUV."),
     # (b) After the same read-back.
-    "change_package": ((SUV, FULL), "Actually, make that just the exterior detail instead."),
+    "change_package": (
+        (SUV, FULL, NO_ADD_ONS),
+        "Actually, make that just the exterior detail instead.",
+    ),
     # (c) After a read-back with two add-ons.
     "drop_one_add_on": (
         (
@@ -109,6 +116,7 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
                 "The full detail, with pet hair removal and the clay bar and wax.",
                 [SetPackage("full"), AddAddOn("pet_hair"), AddAddOn("clay_wax")],
             ),
+            NO_ADD_ONS,
         ),
         "Take off the clay bar and wax.",
     ),
@@ -125,12 +133,13 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
                     AddAddOn("odor_treatment"),
                 ],
             ),
+            NO_ADD_ONS,
         ),
         "Never mind the add-ons, just the full detail.",
     ),
     # (e) After a read-back, one utterance with two changes.
     "two_changes": (
-        (SUV, Turn("The interior detail.", [SetPackage("interior")])),
+        (SUV, Turn("The interior detail.", [SetPackage("interior")]), NO_ADD_ONS),
         "Actually it's a van, and add pet hair removal.",
     ),
     # (f) Before a package is chosen, a correction of the vehicle class set.
@@ -151,6 +160,7 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
         (
             SUV,
             FULL,
+            NO_ADD_ONS,
             Turn("Actually, make it the exterior detail.", [SetPackage("exterior")], None, True),
         ),
         "Yes, that's right.",

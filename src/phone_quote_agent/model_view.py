@@ -130,6 +130,14 @@ class PriceSpoken:
     vehicle_class: str
 
 
+@dataclass(frozen=True, slots=True)
+class AddOnsOffered:
+    """The add-on question was sent (6.2 rule 2). `add_ons` are the menu ids it
+    named, in menu order: each add-on the selection did not hold."""
+
+    add_ons: tuple[str, ...]
+
+
 ViewEvent = (
     CallerSpeech
     | CurrentQuote
@@ -138,6 +146,7 @@ ViewEvent = (
     | FixedLineSpoken
     | QuoteRead
     | PriceSpoken
+    | AddOnsOffered
 )
 
 
