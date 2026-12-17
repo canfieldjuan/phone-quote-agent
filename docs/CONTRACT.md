@@ -6,7 +6,25 @@ as `a95e7c8`), and revision 20 at `4df8d70` (merged as `92fec95`), in one
 message on 2026-12-16:
 "yes, I accept 19 and 20, add the follow-up". Revision 21 was accepted by
 the operator at `65244f8` (merged as `be2b4c2`) on 2026-12-16: "Yea".
-Revision 22, this text, is PROPOSED and not accepted.
+Revision 22 was accepted by the operator at `6a86505` (merged as
+`970ba71`) on 2026-12-16: "Yes, I accept".
+Revision 23, this text, is PROPOSED and not accepted.
+Revision 23 fixes what the sixth recorded model run showed. That run is the
+one revision 22 required, made for row 5g; its files are not yet committed to
+main (section 12 item 22 (a)). Two answers of the primary model, to a caller
+who drops all three add-ons, began "The caller wants to drop all three
+add-ons", and the caller would hear it. The same opening was heard at that
+situation in the third and the fifth runs. The operator was asked whether to
+fix them, knowing it needs one more model run, or to accept them, and
+answered on 2026-12-16: "Fix and rerun". The model's input spoke of the
+caller as "the caller" throughout, beside the rule never to call them that.
+Its prose now speaks of them as "they", and a spoken sentence that names the
+caller is removed, as a note is (6.3, "Whose voice the model writes in" and
+"Sentences that name the caller"). Section 10 gets a row. The run also
+showed a test that did not follow item 5 (k); the test is corrected and the
+contract is unchanged there. Every request changes, so the model run is made
+again whole: the seventh recorded model run is the one this revision
+requires (item 22 (d)).
 Revision 22 fixes four things the fifth recorded model run showed. That run
 is the one revision 19 required, made for row 5g; its files were not
 committed to main (section 12 item 21 (a)). The operator was asked whether
@@ -986,12 +1004,62 @@ the caller hears:
   agent" as a speaker. The current-quote note does not change: it says what
   the quote holds, not who spoke.
 
-Nothing in code checks the voice of reply text. The two recorded answers
+Until revision 23, nothing in code checked the voice of reply text. The two recorded answers
 share no word or form a check could key on: one built on words such as "the
 caller" would hold back the first and pass the second. The money backstop is
 different, because an amount must never be spoken (I1). Narration breaks no
 invariant. So the evidence is a recorded run, read reply by reply (section 12
 item 17). Every request changes, so the model run is made again whole.
+
+**Revision 23: the word "caller".** The sixth recorded model run read the
+voice again (section 12 item 22 (a)). Two answers of the primary model to a
+caller who drops all three add-ons began "The caller wants to drop all three
+add-ons". The system prompt that run used held the rule "never speak of the
+caller as "the caller"". The same opening was heard at that situation in the
+third run, before any rule on voice, and in the fifth, after the rules of
+revision 17. The model's input named the person on the phone that way
+throughout: 32 times in the system prompt, 11 times in the tool
+descriptions, and in each note of something said to them ("You told the
+caller…"). So:
+- The input's prose speaks of the person on the phone as "they" and
+  "them". The system prompt's first sentences say that someone has called
+  the business and that the model is talking with them. No sentence of the
+  system prompt, note, tool description or tool result calls them "the
+  caller". Two uses of the word stay, because neither is prose: the label
+  "Caller:" that the model adapter puts before their transcribed speech,
+  with the system prompt's sentence saying what that label marks, and the
+  hand-off reason `caller_asked`, which is an id (6.4).
+- The system prompt tells the model to speak to them as "you" and of
+  itself as "I", and never to speak of them in the third person.
+- A spoken sentence that names the caller is removed (below). The other
+  forms of narration ("The vehicle class changes to a van", "The quote is
+  complete") have no word a check could key on, and a recorded run, read
+  reply by reply, stays their evidence (section 12 item 17).
+
+**Sentences that name the caller** (revision 23). A sentence of model reply
+text that holds the word "caller" or "callers", as a whole word and in any
+case, is not spoken. "Caller's" holds the word; "calling", "called" and
+"recall" do not. Speaking to the caller never needs the word, and a sentence
+that uses it speaks of them in the third person (section 12 item 17 (d)).
+- Notes are removed first, and what is left is split into sentences as the
+  backstop says. A money-shaped sentence is held back as the backstop says,
+  whether or not it names the caller. Each other sentence that names the
+  caller is removed.
+- A removed sentence does not cause the neutral line. As with a note, it
+  reaches neither Twilio nor the model view.
+- Whether reply text asks the caller something is read from the sentences
+  spoken (the next question), so a removed question does not count.
+- So "The caller wants to drop all three add-ons and keep the full detail.
+  I'll remove them now." speaks "I'll remove them now." A reply that only
+  names the caller speaks no reply text. The lines from its proposals, the
+  next question, the add-on question and a read-back that is due are spoken
+  as for any other response.
+
+Revision 17 decided against a check on this word, because it catches one
+form of narration and not the other. That is still true, and the run is
+still read for every form. But this form came back at the same situation
+after each rule written against it, and the caller would hear it. The word
+is a closed token in the text that is spoken, so a check on it is exact.
 
 **Whose phone** (revision 19).
 - The system prompt names the business from the menu file (section 3). It
@@ -1306,6 +1374,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (first recorded model run). Narrowed to parentheses, the one form the input teaches |
 | A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every production off-menu reply in both recorded runs repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
 | Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
+| A spoken sentence of model reply text that holds the word "caller" is removed (6.3, revision 23) | A sentence that used the word for another reason is lost, though speaking to the caller never needs it | The caller never hears themselves spoken of as "the caller". The system prompt's rule did not stop it in the sixth recorded run, and the same sentence came back at the same situation in three runs. The word is a closed token read after notes; narration without it is graded by reading the run (section 12 item 17) |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
@@ -1915,6 +1984,85 @@ The contract is met when all of the following exist and pass.
       is replaced in the same change. The pinned set of accepted narrating
       answers holds only answers that a revision accepts by name for that
       run.
+22. **What the sixth run found** (6.3, revision 23).
+    (a) The sixth recorded model run was made for row 5g on the code at
+    `6428696`, with the operator's go. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `125424bfd97778432bd58efc73a7239b84ce6c82510cadd66f306695cf3de186`;
+    - `requests.jsonl`:
+      `a8c306f865bea3c65a3d8a3a14abae8410ce73643eb976477a4ad7a968e753f9`;
+    - `summary.json`:
+      `2de324463d4fbbc0b7c489b539c8bf912f0eb5d3f5661c9a344b1b34647b71c1`.
+    They are committed unchanged in the pull request that records the
+    seventh run, after the fifth run's files (item 21 (a)) and before the
+    seventh run's, so each row named here can be read there. The run sent
+    308 requests and was not stopped early. All 220 production answers and
+    all 88 comparison answers are usable. Item 21 (c) finds nothing: at
+    `package_chosen` each production answer sets the package alone; at
+    `open_question` each asks what vehicle the caller has; at `add_on_no`
+    each says "No problem, no add-ons then." and calls no tool. No spoken
+    reply states an amount or tells the caller what will be said next. These
+    are findings, each fixed under this revision and the seventh run, and
+    none accepted:
+    - sequence 194, the primary model at `drop_all_add_ons`, repeat 2. The
+      caller would hear "The caller wants to drop all three add-ons and keep
+      the full detail. I'll remove them now.";
+    - sequence 282, the primary model at `drop_all_add_ons`, repeat 4. The
+      caller would hear "The caller wants to drop all three add-ons, so I'll
+      remove them now."
+    Each speaks of the caller in the third person, so it narrates (17 (d)).
+    The tool calls of both are correct. Sequence 124, the primary model at
+    the same situation, "Let me remove those three add-ons so the quote is
+    just the full detail for your SUV.", says what the speaker will do, so it
+    speaks to the caller and is not a finding.
+    The run also showed a defect in a test, not in the call. Three answers of
+    the fallback model at `first_turn`, sequences 90, 177 and 221, ask which
+    package the caller wants ("Sure, I've noted your SUV. Which package would
+    you like: exterior, interior, or full detail?"). So the call session
+    asks nothing more, as item 5 (k) says. The replay test expected the
+    package question after every spoken first-turn reply. It now follows item
+    5 (k) as written: a spoken reply that asks gets no next question.
+    (b) The model's input. Rendered from the sample menu for a scripted call
+    whose view holds every fixed line, each note of something said for the
+    model and a rejected proposal for each reason the model can be shown, no
+    sentence of the system prompt, note, tool description or tool result
+    holds the word "caller" or "callers" in any case, other than the label
+    "Caller:" and the id `caller_asked`. Putting "the caller" back into any
+    one of them makes the test fail. The system prompt holds the rule that
+    the model speaks to them as "you" and never of them in the third person.
+    (c) The sentence rule of 6.3, "Sentences that name the caller", shown by
+    applying scripted replies in the replay harness of item 4:
+    - "The caller wants to drop all three add-ons and keep the full detail.
+      I'll remove them now.", with the three removals, speaks "I'll remove
+      them now." and then the read-back, with no neutral line;
+    - the same with only its first sentence speaks no reply text, and the
+      read-back is still spoken;
+    - "Callers often choose the full detail." and "THE CALLER'S quote is
+      ready." are removed; "Thanks for calling." and "I'll recall that." are
+      spoken;
+    - with a vehicle class and no package, "Does the caller want wax?" is
+      removed and does not count as asking, so the package question is
+      spoken;
+    - "The caller said fifty dollars." is held back by the backstop, and the
+      neutral line is spoken once;
+    - the removed text is in neither the speech sent nor the view.
+    A mutation that drops the rule makes the first case fail, and one that
+    sets the neutral line for it makes the first case fail too.
+    (d) The model run is made again whole, with the operator's go, because
+    every request changes. That is the seventh run, and the files committed
+    are its own. Items 5, 15, 17, 18, 19, 20, 21 and this item pass against
+    them as they say.
+    - Item 17 (d)'s list holds the text spoken after the rule of (c) too.
+      Beside the lists of 17 (d), 18 (e), 20 (c) and 21 (d), the slice's pull
+      request lists every production answer whose reply text lost a sentence
+      to that rule, with the sentence removed and the text spoken, word for
+      word. Each is read. The removed sentence is not a finding, because the
+      caller does not hear it.
+    - A finding is handled as item 15 handles a failing row.
+    - Item 17 (d)'s list is read again for the seventh run, and the pinned
+      list is replaced in the same change. The pinned set of accepted
+      narrating answers holds only answers that a revision accepts by name
+      for that run.
 
 ## 13. Open decisions (operator)
 
