@@ -31,6 +31,7 @@ from phone_quote_agent.model_view import (
     SelectionView,
     menu_view,
 )
+from phone_quote_agent.reply_screen import names_the_caller
 from phone_quote_agent.session import OWN_EVENT_KINDS, SpeechKind
 
 MENU_PATH = Path(__file__).resolve().parents[1] / "config" / "menu.json"
@@ -167,8 +168,6 @@ def test_a_fixed_line_with_no_note_of_its_own_is_refused(view):
 
 # --- item 22 (b): the input never calls them "the caller" ---------------------------
 
-# The word as the reply screen reads it (6.3, "Sentences that name the caller").
-CALLER_WORD = re.compile(r"\bcallers?\b", re.IGNORECASE)
 # The two uses that are not prose: the label before their transcribed speech,
 # which the system prompt names once to say what it marks, and the hand-off
 # id `caller_asked`, which the whole-word match does not see.
@@ -214,7 +213,9 @@ def input_texts(view):
 
 
 def caller_words(texts):
-    return [(source, text) for source, text in texts if CALLER_WORD.search(text)]
+    # The word as the reply screen reads it (6.3, "Sentences that name the
+    # caller"), which owns what counts as the word.
+    return [(source, text) for source, text in texts if names_the_caller(text)]
 
 
 def test_the_input_reaches_every_note_reason_and_tool(view):
