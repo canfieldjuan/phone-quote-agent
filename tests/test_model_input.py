@@ -156,17 +156,41 @@ def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
 
 def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu):
     # 6.3, "The next question": asked for the model, once; the model does not
-    # ask about add-ons, and asks nothing when it completes the quote.
+    # ask about add-ons, and asks nothing in the reply the question follows.
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     for sentence in (
         "When the quote first has a vehicle class and a package, the add-on question is "
         "asked for you, once, right after your reply: it names the add-ons the quote does "
         "not hold and asks whether the caller wants any.",
-        "Do not ask about add-ons yourself.",
-        "When your tool calls give the quote its vehicle class and package for the first "
-        "time, ask the caller nothing in your reply, or they would hear two questions at once.",
+        "Do not ask about add-ons yourself, and ask the caller nothing in that reply, or "
+        "they would hear two questions at once.",
     ):
         assert sentence in prompt, sentence
+
+
+def test_the_system_prompt_holds_the_rules_on_tool_calls_and_replies(menu):
+    # 21 (b): each rule of 6.3, "Tool calls, and replies before a line said for
+    # the model", and no sentence on the model's own tool calls giving the
+    # quote a vehicle class and a package.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "Call a tool only for what the caller has just asked for: never set again a part "
+        "the quote already holds as the caller wants it, and never add an add-on the caller "
+        "did not ask for.",
+        "Do not ask about add-ons yourself, and ask the caller nothing in that reply, or "
+        "they would hear two questions at once.",
+        "When the caller answers the add-on question, choosing add-ons or none, reply with a "
+        'short acknowledgment that asks nothing, such as "No problem, no add-ons then.", '
+        "because the read-back is said for you right after it.",
+        "Never tell the caller what will be said for you next, such as that the quote is "
+        "complete or that you will read the quote back.",
+        "When the quote has no vehicle class yet and your reply asks the caller something, "
+        "ask what vehicle they have.",
+        "Acknowledge a change by saying what you did or will do, such as \"I've removed the "
+        'add-ons.", and never speak of the caller as "the caller".',
+    ):
+        assert sentence in prompt, sentence
+    assert not re.search(r"tool calls? give", prompt, re.IGNORECASE)
 
 
 def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
