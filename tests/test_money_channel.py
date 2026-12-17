@@ -32,7 +32,13 @@ from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import item_price, quote
 from phone_quote_agent.quote_form import Selection
-from phone_quote_agent.reply_screen import remove_notes, screen_reply, split_sentences
+from phone_quote_agent.reply_screen import (
+    ScreenedReply,
+    names_the_caller,
+    remove_notes,
+    screen_reply,
+    split_sentences,
+)
 from phone_quote_agent.session import (
     MODEL_HANDOFF_REASONS,
     AddAddOn,
@@ -189,7 +195,14 @@ def test_every_reason_of_a_full_call_is_a_reason_member_not_a_plain_string(call)
 
 def test_menu_view_holds_ids_labels_and_descriptions_and_no_prices(menu):
     view = menu_view(menu)
-    assert [f.name for f in dataclasses.fields(view)] == ["vehicle_classes", "packages", "add_ons"]
+    assert [f.name for f in dataclasses.fields(view)] == [
+        "business_name",
+        "vehicle_classes",
+        "packages",
+        "add_ons",
+    ]
+    # The name is checked not money-shaped at menu load (section 3).
+    assert view.business_name == menu.business_name
     for group, source in (
         (view.vehicle_classes, menu.vehicle_classes),
         (view.packages, menu.packages),
@@ -1082,3 +1095,150 @@ def test_a_hand_off_asks_no_next_question(call):
     says = call.turn("A person, please.", [RequestHandoff("caller_asked")])
     assert says == []
     assert call.session.state is State.HANDOFF
+
+
+# --- item 22 (c): sentences that name the caller ---------------------------------------
+
+DROP_ALL = "The caller wants to drop all three add-ons and keep the full detail."
+REMOVE_ALL = [RemoveAddOn("pet_hair"), RemoveAddOn("engine_bay"), RemoveAddOn("odor_treatment")]
+
+
+def _read_back_with_three_add_ons(call):
+    """The drop_all_add_ons situation of the recorded runs: an SUV, the full
+    detail and three add-ons, read back after the add-on question."""
+    says = call.turn(
+        "An SUV, full detail, with pet hair removal, engine bay cleaning and odor treatment.",
+        [
+            SetVehicleClass("suv"),
+            SetPackage("full"),
+            AddAddOn("pet_hair"),
+            AddAddOn("engine_bay"),
+            AddAddOn("odor_treatment"),
+        ],
+    )
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert _kinds(call.turn("No, that's all.", [])) == [SpeechKind.READ_BACK]
+
+
+def _texts_heard_and_viewed(call):
+    replies = [e.text for e in call.session.view if isinstance(e, ModelReply)]
+    return [s.text for s in call.sent] + replies
+
+
+def test_a_sentence_naming_the_caller_is_removed_and_the_rest_is_spoken(call):
+    _read_back_with_three_add_ons(call)
+    says = call.turn(
+        "Never mind the add-ons, just the full detail.",
+        REMOVE_ALL,
+        f"{DROP_ALL} I'll remove them now.",
+    )
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+    assert says[0].text == "I'll remove them now."
+    assert ModelReply(call.session.turn, "I'll remove them now.") in call.session.view
+    assert FixedLineSpoken("neutral") not in call.session.view
+    assert not any("caller" in text.lower() for text in _texts_heard_and_viewed(call))
+
+
+def test_a_reply_that_only_names_the_caller_speaks_no_reply_text(call):
+    _read_back_with_three_add_ons(call)
+    says = call.turn("Never mind the add-ons, just the full detail.", REMOVE_ALL, DROP_ALL)
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert not [e for e in call.session.view if isinstance(e, ModelReply)]
+    assert FixedLineSpoken("neutral") not in call.session.view
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Callers often choose the full detail.",
+        "THE CALLER'S quote is ready.",
+        "The caller\u2019s quote is ready.",
+        "I'll tell the caller.",
+        "Got it, caller?",
+    ],
+)
+def test_a_sentence_holding_the_whole_word_in_any_case_is_removed(call, sentence):
+    says = call.turn("x", [], sentence)
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.ASK_VEHICLE, ASK_VEHICLE)]
+    assert sentence not in _texts_heard_and_viewed(call)
+    assert FixedLineSpoken("neutral") not in call.session.view
+
+
+@pytest.mark.parametrize(
+    "sentence", ["Thanks for calling.", "I'll recall that.", "You called at a good time."]
+)
+def test_a_sentence_with_only_a_longer_word_is_spoken(call, sentence):
+    says = call.turn("x", [], sentence)
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.MODEL_REPLY, sentence),
+        (SpeechKind.ASK_VEHICLE, ASK_VEHICLE),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "names"),
+    [
+        ("The caller wants wax.", True),
+        ("CALLERS", True),
+        ("the caller's", True),
+        ("caller", True),
+        ("Thanks for calling.", False),
+        ("It was called the full detail.", False),
+        ("I'll recall that.", False),
+        ("Call me Al.", False),
+        # The letters inside a longer token are not the whole word.
+        ("The telecallers rang.", False),
+        ("Check the callerid.", False),
+        ("", False),
+    ],
+)
+def test_names_the_caller_is_the_whole_word_in_any_case(sentence, names):
+    assert names_the_caller(sentence) is names
+
+
+def test_a_removed_question_does_not_count_as_asking(call, menu):
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], "Does the caller want wax?")
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+    ]
+
+
+def test_a_spoken_question_beside_a_removed_sentence_still_asks(call):
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], "The caller has an SUV. Which package?")
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.MODEL_REPLY, "Which package?")]
+
+
+def test_a_money_sentence_naming_the_caller_is_held_back_with_the_neutral_line_once(call):
+    says = call.turn("x", [], "The caller said fifty dollars.")
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.NEUTRAL, NEUTRAL),
+        (SpeechKind.ASK_VEHICLE, ASK_VEHICLE),
+    ]
+    says = call.turn("x", [], "The caller said fifty dollars. The caller wants wax. Okay.")
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.MODEL_REPLY, "Okay."),
+        (SpeechKind.NEUTRAL, NEUTRAL),
+        (SpeechKind.ASK_VEHICLE, ASK_VEHICLE),
+    ]
+
+
+def test_the_word_inside_a_note_goes_with_the_note(call):
+    says = call.turn("x", [], "Sure. (The caller wants wax.)")
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.MODEL_REPLY, "Sure."),
+        (SpeechKind.ASK_VEHICLE, ASK_VEHICLE),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reply", "text", "held_back", "asks"),
+    [
+        (f"{DROP_ALL} I'll remove them now.", "I'll remove them now.", False, False),
+        (DROP_ALL, "", False, False),
+        ("Does the caller want wax?", "", False, False),
+        ("The caller said fifty dollars.", "", True, False),
+        ("The caller has an SUV. Which package?", "Which package?", False, True),
+    ],
+)
+def test_the_screened_reply_for_a_sentence_naming_the_caller(reply, text, held_back, asks):
+    assert screen_reply(reply) == ScreenedReply(text, held_back, asks)

@@ -27,7 +27,7 @@ class Reason(StrEnum):
     NOTHING_HEARD = "no quote has been heard in full"
     NOT_THE_VERSION_READ = "that is not the version that was read back"
     VERSION_NOT_CURRENT = "that version is not current"
-    CALLER_BEGAN_EARLY = "the caller began before the quote had been heard"
+    CALLER_BEGAN_EARLY = "they began speaking before the quote had been heard"
     OFF_MENU_LINE = "off-menu line queued"
     NOT_PRICED_ITEM = "item is not a package or an add-on"
     ASKED_FOR_VEHICLE = "asked for the vehicle"
@@ -159,15 +159,22 @@ class ItemView:
 
 @dataclass(frozen=True, slots=True)
 class MenuView:
+    business_name: str  # whose phone the model answers (section 3, 6.3)
     vehicle_classes: tuple[ItemView, ...]
     packages: tuple[ItemView, ...]
     add_ons: tuple[ItemView, ...]
 
 
 def menu_view(menu: Menu) -> MenuView:
-    """The menu as the model sees it: ids, labels and descriptions only."""
+    """The menu as the model sees it: the business's name, and the items' ids,
+    labels and descriptions only."""
 
     def items(group: tuple) -> tuple[ItemView, ...]:
         return tuple(ItemView(i.id, i.label, i.description) for i in group)
 
-    return MenuView(items(menu.vehicle_classes), items(menu.packages), items(menu.add_ons))
+    return MenuView(
+        menu.business_name,
+        items(menu.vehicle_classes),
+        items(menu.packages),
+        items(menu.add_ons),
+    )
