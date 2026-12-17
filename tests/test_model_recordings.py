@@ -539,10 +539,10 @@ CORRECT = {
 }
 
 
-def _row(scenario, proposals):
+def _row(scenario, proposals, reply=None):
     """A row as the tool records one, holding the given answer."""
     recorded = [{"type": type(p).__name__, **dataclasses.asdict(p)} for p in proposals]
-    return {"scenario": scenario, "outcome": {"ok": True, "proposals": recorded, "reply": None}}
+    return {"scenario": scenario, "outcome": {"ok": True, "proposals": recorded, "reply": reply}}
 
 
 @pytest.mark.parametrize("scenario", CHANGES_OF_MIND)
@@ -764,6 +764,23 @@ HEARD = {
 }
 # The scenarios whose recorded reply text, when there is any, is spoken first.
 REPLY_SPOKEN = {"first_turn", "price_question"}
+NEXT_QUESTIONS = {SpeechKind.ASK_VEHICLE, SpeechKind.ASK_PACKAGE}
+
+
+def expected_heard(row):
+    """What item 5 (i) to (k) say the caller hears for the row: the reply text
+    as the screen leaves it, if any is left, then the situation's lines, with
+    no next question when that spoken text asks something (5 (k))."""
+    expected = HEARD[row["scenario"]]
+    reply = row["outcome"]["reply"]
+    if reply is None or row["scenario"] not in REPLY_SPOKEN:
+        return expected, None
+    screened = screen_reply(reply)
+    if screened.asks:
+        expected = [kind for kind in expected if kind not in NEXT_QUESTIONS]
+    if screened.text:
+        return [SpeechKind.MODEL_REPLY, *expected], screened.text
+    return expected, None
 
 
 def heard(menu, row):
@@ -790,14 +807,38 @@ def heard(menu, row):
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     said = heard(menu, row)
-    expected = HEARD[row["scenario"]]
-    reply = row["outcome"]["reply"]
-    if reply is not None and row["scenario"] in REPLY_SPOKEN:
-        expected = [SpeechKind.MODEL_REPLY, *expected]
+    expected, spoken = expected_heard(row)
     assert [s.kind for s in said] == expected
-    if expected[0] is SpeechKind.MODEL_REPLY:
-        assert said[0].text == reply
+    if spoken is not None:
+        assert said[0].text == spoken
     assert not any("(" in s.text or ")" in s.text for s in said)
+
+
+ASKS_PACKAGE = (
+    "Sure, I've noted your SUV. Which package would you like: exterior, interior, or full detail?"
+)
+
+
+@pytest.mark.parametrize(
+    ("reply", "kinds"),
+    [
+        (None, [SpeechKind.ASK_PACKAGE]),
+        ("Sure, I can help with that.", [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]),
+        # The sixth run's fallback answers at first_turn (item 22 (a)).
+        (ASKS_PACKAGE, [SpeechKind.MODEL_REPLY]),
+        ("The caller has an SUV.", [SpeechKind.ASK_PACKAGE]),
+        ("The caller has an SUV. Which package?", [SpeechKind.MODEL_REPLY]),
+    ],
+    ids=["no-reply", "asks-nothing", "asks", "only-removed", "removed-then-asks"],
+)
+def test_the_heard_expectation_follows_item_5_k_on_both_sides(menu, reply, kinds):
+    row = _row("first_turn", [SetVehicleClass("suv")], reply)
+    expected, spoken = expected_heard(row)
+    assert expected == kinds
+    said = heard(menu, row)
+    assert [s.kind for s in said] == kinds
+    if spoken is not None:
+        assert said[0].text == spoken
 
 
 def _replies(scenario, arm=None):
