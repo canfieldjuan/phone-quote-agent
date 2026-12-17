@@ -17,7 +17,11 @@ things:
 - that answer is what the situation needs from the model, written here from
   the situation and not read from the recording. For a change of mind
   (contract section 12 item 15) that is the selection the answer leaves and
-  no confirmation, not the exact tool calls.
+  no confirmation, not the exact tool calls. At the add-on and price
+  situations (item 21 (c)) it is what the call session does with the answer,
+  against a correct answer applied the same way.
+A response the live run could not use is replayed too, and the adapter must
+refuse it with the error the run recorded.
 
 The reply deadline is judged on `answer_seconds`: the time from calling
 `ClaudeModel.answer` to its return, the span the relay's reply deadline bounds.
@@ -28,6 +32,7 @@ import dataclasses
 import json
 import re
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,16 +134,6 @@ def needed(scenario, view):
     }[scenario]
 
 
-# Item 20 (b): "once for each of the five add-ons and nothing else" names no order.
-ANY_ORDER = frozenset({"price_add_ons"})
-
-
-def as_graded(scenario, proposals):
-    """Proposals in the form a situation is graded on: in order, or, where any
-    order is correct, as a multiset, so a price given twice still fails."""
-    return Counter(proposals) if scenario in ANY_ORDER else tuple(proposals)
-
-
 def recorded_answer(row):
     """The answer the live run recorded for this response."""
     outcome = row["outcome"]
@@ -162,7 +157,10 @@ def replay(menu, row):
     http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(transport))
     client = create_client(FAKE_KEY, 60, http_client=http)
     model = ARMS[row["arm"]](client, menu_view(menu), row["model"], row["model"])
-    answer = asyncio.run(model.answer(request, view))
+    try:
+        answer = asyncio.run(model.answer(request, view))
+    except Exception as exc:  # the tool records any failure by its type alone
+        answer = exc
     [body] = transport.bodies()
     return body, view, answer
 
@@ -186,26 +184,87 @@ def test_the_recordings_are_the_whole_planned_run():
 def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
     assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
+    if not row["outcome"]["ok"]:
+        # The run could not use this response: the adapter still refuses it,
+        # with the error the run recorded. Item 21 (c) makes an unusable
+        # production answer a finding (below), so only the comparison arm
+        # may hold one.
+        assert isinstance(answer, Exception), answer
+        assert type(answer).__name__ == row["outcome"]["error"]
+        return
     assert answer == recorded_answer(row)
-    # Changes of mind and the open question are graded by what the call
-    # session does with the answer, below.
-    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION}:
+    # Changes of mind, the open question and the add-on and price situations
+    # are graded by what the call session does with the answer, below.
+    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
         assert answer_misses(row["scenario"], view, answer) is None
 
 
 def answer_misses(scenario, view, answer):
     """How a recorded answer misses its situation's grade, for the situations
-    graded on the answer itself, or None."""
-    if as_graded(scenario, answer.proposals) != as_graded(scenario, needed(scenario, view)):
+    graded on the answer's tool calls, or None."""
+    if tuple(answer.proposals) != needed(scenario, view):
         return f"proposals {answer.proposals}"
-    if scenario in ASKS_NOTHING and reply_asks(answer.reply_text):
-        return f"asks: {answer.reply_text}"
     return None
 
 
-# Item 19 (f): at package_chosen the add-on question follows the reply, so a
-# spoken reply that asks the caller anything is a finding.
-ASKS_NOTHING = frozenset({"package_chosen"})
+# Item 21 (c): the situations of items 19 (f) and 20 (b), graded by what the
+# call session does with an answer.
+EFFECT_GRADED = frozenset(
+    {
+        "package_chosen",
+        "add_on_no",
+        "add_on_yes",
+        "price_one",
+        "price_add_ons",
+        "add_on_after_prices",
+    }
+)
+
+# Item 20 (b): "once for each of the five add-ons and nothing else" names no order.
+ANY_ORDER = frozenset({"price_add_ons"})
+
+# Item 21 (c): here the add-on question or the read-back follows the reply, so
+# a spoken reply that asks the caller anything is a finding.
+ASKS_NOTHING = frozenset({"package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"})
+
+
+def effect(menu, scenario, proposals, reply):
+    """What the call session does with an answer at the situation, hearing
+    everything it says in full: the selection, state and add-on offer it is
+    left with, and each line it says, by kind and text. Where any order of the
+    price answers is correct the lines are a multiset, so a price given twice
+    still differs."""
+    earlier, caller_text = SCENARIOS[scenario]
+    call = ScriptedCall(menu)
+    for turn in earlier:
+        call.turn(turn)
+    request = call.ask(caller_text)
+    said = []
+
+    def hear(effects):
+        for event in effects:
+            if isinstance(event, Say):
+                said.append((event.kind, event.text))
+                hear(call.session.on_tokens_played(event.text))
+                hear(call.session.on_agent_speaking_off())
+
+    hear(call.session.on_model_result(request.turn, request.attempt, list(proposals), reply))
+    session = call.session
+    lines = Counter(said) if scenario in ANY_ORDER else tuple(said)
+    return session.selection, session.state, session.add_on_offer, lines
+
+
+def effect_misses(menu, scenario, answer):
+    """How an answer misses item 21 (c)'s grade, or None: the call session must
+    do with it what it does with a correct answer given the same reply text,
+    and where a line follows the reply, the reply must ask nothing."""
+    got = effect(menu, scenario, answer.proposals, answer.reply_text)
+    want = effect(menu, scenario, needed(scenario, ()), answer.reply_text)
+    if got != want:
+        return f"session {got}, where a correct answer leaves {want}"
+    if scenario in ASKS_NOTHING and reply_asks(answer.reply_text):
+        return f"asks: {answer.reply_text}"
+    return None
 
 
 def reply_asks(reply_text):
@@ -226,17 +285,104 @@ def test_the_asks_nothing_grading_fails_a_question_and_passes_the_rest():
     assert not reply_asks("Got it. Is that 40 dollars?")
 
 
-def test_package_chosen_fails_a_reply_that_asks_and_passes_one_that_does_not():
-    full = (SetPackage("full"),)
-    for reply in (None, "Got it, the full detail."):
-        assert answer_misses("package_chosen", (), ModelAnswer(full, reply)) is None
-    asking = ModelAnswer(full, "Got it. Would you like any add-ons?")
-    assert answer_misses("package_chosen", (), asking).startswith("asks: ")
-    wrong = ModelAnswer((SetPackage("exterior"),), None)
-    assert answer_misses("package_chosen", (), wrong).startswith("proposals ")
-    # Only package_chosen grades the reply: elsewhere a question is not a miss.
-    yes = ModelAnswer((AddAddOn("pet_hair"),), "Added. Anything else?")
-    assert answer_misses("add_on_yes", (), yes) is None
+def _misses(menu, scenario, *proposals, reply=None):
+    return effect_misses(menu, scenario, ModelAnswer(tuple(proposals), reply))
+
+
+def test_package_chosen_passes_a_call_that_changes_nothing_and_fails_one_that_does(menu):
+    # 21 (c): a second call that sets the vehicle class the quote holds changes
+    # nothing the call session holds or speaks (the fifth run's 64, 152, 296),
+    # nor does the package set twice (208). One that changes the quote does.
+    full = SetPackage("full")
+    assert _misses(menu, "package_chosen", full) is None
+    assert _misses(menu, "package_chosen", full, SetVehicleClass("suv")) is None
+    assert _misses(menu, "package_chosen", SetVehicleClass("suv"), full) is None
+    assert _misses(menu, "package_chosen", full, full) is None
+    for wrong in (
+        (full, SetVehicleClass("sedan")),
+        (full, AddAddOn("pet_hair")),  # the fifth run's 252
+        (SetPackage("exterior"),),
+        (),
+    ):
+        assert _misses(menu, "package_chosen", *wrong).startswith("session "), wrong
+
+
+def test_add_on_no_fails_an_answer_that_only_prices_an_add_on(menu):
+    # 21 (c): the selection is unchanged, but the caller hears a price and the
+    # follow-up where the read-back belongs, so the session's lines differ.
+    assert _misses(menu, "add_on_no") is None
+    assert _misses(menu, "add_on_no", reply="No problem, no add-ons then.") is None
+    assert _misses(menu, "add_on_no", SayPrice("pet_hair")).startswith("session ")
+    kinds = [kind for kind, _ in effect(menu, "add_on_no", (SayPrice("pet_hair"),), None)[3]]
+    assert kinds == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
+    kinds = [kind for kind, _ in effect(menu, "add_on_no", (), None)[3]]
+    assert kinds == [SpeechKind.READ_BACK]
+    assert _misses(menu, "add_on_no", AddAddOn("pet_hair")).startswith("session ")
+
+
+def test_price_add_ons_takes_any_order_and_no_other_count(menu):
+    # 21 (c): any order of the five; four, six, or the five beside a call that
+    # sets the vehicle class the quote holds, are not what a correct answer
+    # does. That last one settles the offer, so the read-back takes the
+    # follow-up's place (6.2 rule 2).
+    five = needed("price_add_ons", ())
+    assert _misses(menu, "price_add_ons", *five) is None
+    assert _misses(menu, "price_add_ons", *reversed(five)) is None
+    for wrong in (
+        five[:4],
+        (*five, five[0]),
+        (*five, SetVehicleClass("suv")),
+        (SetVehicleClass("suv"), *five),
+    ):
+        assert _misses(menu, "price_add_ons", *wrong).startswith("session "), wrong
+
+
+def test_a_reply_that_asks_misses_where_a_line_follows_it_and_not_elsewhere(menu):
+    # 21 (c): the add-on question or the read-back follows the reply at these
+    # four; at price_one the quote has no package and a question is allowed.
+    for scenario in sorted(ASKS_NOTHING):
+        correct = needed(scenario, ())
+        assert _misses(menu, scenario, *correct, reply="Got it.") is None
+        asking = _misses(menu, scenario, *correct, reply="Got it. Anything else?")
+        assert asking == "asks: Got it. Anything else?", scenario
+    one = needed("price_one", ())
+    assert _misses(menu, "price_one", *one, reply="Sure. Which package?") is None
+
+
+def test_add_on_yes_and_add_on_after_prices_fail_another_add_on(menu):
+    assert _misses(menu, "add_on_yes", AddAddOn("pet_hair")) is None
+    assert _misses(menu, "add_on_yes", AddAddOn("clay_wax")).startswith("session ")
+    assert _misses(menu, "add_on_after_prices", AddAddOn("odor_treatment")) is None
+    wrong = (AddAddOn("odor_treatment"), AddAddOn("pet_hair"))
+    assert _misses(menu, "add_on_after_prices", *wrong).startswith("session ")
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
+@pytest.mark.parametrize("scenario", sorted(EFFECT_GRADED))
+def test_each_production_answer_does_what_a_correct_answer_does(menu, scenario, model):
+    """Item 21 (c)'s grade: each recorded production answer of both models,
+    applied by the call session at its situation, does what a correct answer
+    does, and asks nothing where a line follows the reply. An answer the
+    adapter could not use is a finding. Every failing row is named."""
+    rows = [
+        r
+        for r in EXCHANGES
+        if (r["scenario"], r["model"], r["arm"]) == (scenario, model, "production")
+    ]
+    assert len(rows) == 5, "the run recorded no production answers for this situation"
+    failures = [
+        (_row_id(row), missed)
+        for row in rows
+        if (
+            missed := (
+                effect_misses(menu, scenario, recorded_answer(row))
+                if row["outcome"]["ok"]
+                else f"unusable: {row['outcome']['error']}"
+            )
+        )
+        is not None
+    ]
+    assert failures == []
 
 
 # Contract section 12 item 15: the selection each change of mind must leave,
@@ -306,18 +452,12 @@ def test_the_open_question_grading_passes_nothing_selected_and_fails_a_selection
     assert open_question_misses(handed_off) == "state handoff"
 
 
-def test_the_price_add_ons_grading_takes_any_order_and_no_other_count():
-    want = as_graded("price_add_ons", needed("price_add_ons", ()))
-    five = needed("price_add_ons", ())
-    assert as_graded("price_add_ons", tuple(reversed(five))) == want
-    assert as_graded("price_add_ons", five[:4]) != want  # one left out
-    assert as_graded("price_add_ons", (*five, five[0])) != want  # one priced twice
-    assert as_graded("price_add_ons", (*five, SayPrice("full"))) != want  # something else
-    # Elsewhere the order is graded as before.
+def test_the_tool_call_grading_takes_the_calls_in_order():
+    # Situations from before item 21 are still graded on their tool calls.
     one, two = SetPackage("full"), AddAddOn("pet_hair")
-    assert as_graded("package_and_add_on", (two, one)) != as_graded(
-        "package_and_add_on", (one, two)
-    )
+    assert answer_misses("package_and_add_on", (), ModelAnswer((one, two), None)) is None
+    reversed_calls = ModelAnswer((two, one), None)
+    assert answer_misses("package_and_add_on", (), reversed_calls).startswith("proposals ")
 
 
 def test_every_situation_the_tool_drives_is_graded():
@@ -487,21 +627,45 @@ def _summary_matches(summary, exchanges):
     plus half a unit in the sixth for each row."""
     recorded = sum(r["dollars"] for r in exchanges)
     rebuilt = summarize(exchanges, SimpleNamespace(sent=len(exchanges), dollars=recorded), None)
-    bound = 0.5e-4 + len(exchanges) * 0.5e-6
-    exact = abs(summary["estimated_dollars"] - recorded) <= bound
+    exact = abs(summary["estimated_dollars"] - recorded) <= float(_total_bound(len(exchanges)))
     rest = {k: v for k, v in summary.items() if k != "estimated_dollars"}
     return exact and rest == {k: v for k, v in rebuilt.items() if k != "estimated_dollars"}
+
+
+def _total_bound(rows):
+    """How far the summary's total may sit from the total of the rows' costs:
+    half a unit in the fourth place, plus half a unit in the sixth per row."""
+    return Decimal("0.00005") + rows * Decimal("0.0000005")
+
+
+def _past_the_bound(rows):
+    """The smallest step in the fourth place strictly greater than twice the
+    bound. A total moved by it is refused wherever within the bound the
+    recorded total sat, so the tamper cases hold for a run of any size."""
+    step = Decimal("0.0001")
+    return float((2 * _total_bound(rows) // step + 1) * step)
+
+
+def test_the_tamper_step_is_past_twice_the_bound_and_on_the_fourth_place():
+    for rows in (0, 1, 182, 199, 200, 308, 2000):
+        nudge = Decimal(str(_past_the_bound(rows)))
+        assert nudge > 2 * _total_bound(rows)
+        assert nudge - Decimal("0.0001") <= 2 * _total_bound(rows)
+        assert nudge == nudge.quantize(Decimal("0.0001"))
 
 
 def test_the_summary_is_computed_from_the_exchanges():
     assert _summary_matches(SUMMARY, EXCHANGES)
 
 
+NUDGE = _past_the_bound(len(EXCHANGES))
+
+
 @pytest.mark.parametrize(
     "change",
     [
-        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + 0.0002, 4)},
-        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - 0.0002, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + NUDGE, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - NUDGE, 4)},
         {"requests_sent": SUMMARY["requests_sent"] - 1},
         {"stopped_early": "the request cap"},
     ],
