@@ -50,13 +50,14 @@ from model_runs.__main__ import (
     scenario_request,
     summarize,
 )
-from phone_quote_agent.model_adapter import create_client
+from phone_quote_agent.model_adapter import UnusableAnswerError, create_client
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
 from phone_quote_agent.reply_screen import screen_reply
 from phone_quote_agent.session import (
     AddAddOn,
+    AddOnOffer,
     Confirm,
     DeclineOffMenu,
     RemoveAddOn,
@@ -189,14 +190,31 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
         # with the error the run recorded. Item 21 (c) makes an unusable
         # production answer a finding (below), so only the comparison arm
         # may hold one.
-        assert isinstance(answer, Exception), answer
-        assert type(answer).__name__ == row["outcome"]["error"]
+        assert refusal_misses(answer, row["outcome"]) is None
         return
     assert answer == recorded_answer(row)
     # Changes of mind, the open question and the add-on and price situations
     # are graded by what the call session does with the answer, below.
     if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
         assert answer_misses(row["scenario"], view, answer) is None
+
+
+def refusal_misses(answer, outcome):
+    """How a replayed answer misses a failure the run recorded, or None: the
+    adapter must raise, and its error must have the recorded type."""
+    if not isinstance(answer, Exception):
+        return f"answered {answer}"
+    if type(answer).__name__ != outcome["error"]:
+        return f"raised {type(answer).__name__}"
+    return None
+
+
+def test_a_recorded_failure_is_met_only_by_the_same_error():
+    outcome = {"ok": False, "error": "UnusableAnswerError"}
+    assert refusal_misses(UnusableAnswerError("no text and no tool call"), outcome) is None
+    answered = refusal_misses(ModelAnswer((), "Okay."), outcome)
+    assert answered.startswith("answered ")
+    assert refusal_misses(ValueError("other"), outcome) == "raised ValueError"
 
 
 def answer_misses(scenario, view, answer):
@@ -313,10 +331,15 @@ def test_add_on_no_fails_an_answer_that_only_prices_an_add_on(menu):
     assert _misses(menu, "add_on_no") is None
     assert _misses(menu, "add_on_no", reply="No problem, no add-ons then.") is None
     assert _misses(menu, "add_on_no", SayPrice("pet_hair")).startswith("session ")
-    kinds = [kind for kind, _ in effect(menu, "add_on_no", (SayPrice("pet_hair"),), None)[3]]
-    assert kinds == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
-    kinds = [kind for kind, _ in effect(menu, "add_on_no", (), None)[3]]
-    assert kinds == [SpeechKind.READ_BACK]
+    # Each part of the effect, for both answers: the correct one settles the
+    # offer and gets the read-back; the price-only one leaves the offer asked.
+    full_suv = Selection("suv", "full", frozenset())
+    selection, state, offer, lines = effect(menu, "add_on_no", (), None)
+    assert (selection, state, offer) == (full_suv, State.READ_BACK, AddOnOffer.SETTLED)
+    assert [kind for kind, _ in lines] == [SpeechKind.READ_BACK]
+    selection, state, offer, lines = effect(menu, "add_on_no", (SayPrice("pet_hair"),), None)
+    assert (selection, state, offer) == (full_suv, State.COLLECTING, AddOnOffer.ASKED)
+    assert [kind for kind, _ in lines] == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
     assert _misses(menu, "add_on_no", AddAddOn("pet_hair")).startswith("session ")
 
 
@@ -340,7 +363,8 @@ def test_price_add_ons_takes_any_order_and_no_other_count(menu):
 def test_a_reply_that_asks_misses_where_a_line_follows_it_and_not_elsewhere(menu):
     # 21 (c): the add-on question or the read-back follows the reply at these
     # four; at price_one the quote has no package and a question is allowed.
-    for scenario in sorted(ASKS_NOTHING):
+    # Named here from the contract, not read from ASKS_NOTHING.
+    for scenario in ("package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"):
         correct = needed(scenario, ())
         assert _misses(menu, scenario, *correct, reply="Got it.") is None
         asking = _misses(menu, scenario, *correct, reply="Got it. Anything else?")
@@ -373,16 +397,23 @@ def test_each_production_answer_does_what_a_correct_answer_does(menu, scenario, 
     failures = [
         (_row_id(row), missed)
         for row in rows
-        if (
-            missed := (
-                effect_misses(menu, scenario, recorded_answer(row))
-                if row["outcome"]["ok"]
-                else f"unusable: {row['outcome']['error']}"
-            )
-        )
-        is not None
+        if (missed := production_misses(menu, row)) is not None
     ]
     assert failures == []
+
+
+def production_misses(menu, row):
+    """How a recorded production answer at an item 21 (c) situation misses its
+    grade, or None. An answer the adapter could not use is a finding."""
+    if not row["outcome"]["ok"]:
+        return f"unusable: {row['outcome']['error']}"
+    return effect_misses(menu, row["scenario"], recorded_answer(row))
+
+
+def test_an_unusable_production_answer_is_a_finding(menu):
+    unusable = {"scenario": "add_on_no", "outcome": {"ok": False, "error": "UnusableAnswerError"}}
+    assert production_misses(menu, unusable) == "unusable: UnusableAnswerError"
+    assert production_misses(menu, _row("add_on_no", [])) is None
 
 
 # Contract section 12 item 15: the selection each change of mind must leave,
