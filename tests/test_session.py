@@ -323,7 +323,7 @@ def test_yes_begun_before_the_speech_end_is_not_eligible(call):
     call.client("off")
     call.final("Yes.")
     out = call.model([Confirm(2)])
-    assert _results(out) == [(False, "the caller began before the quote had been heard")]
+    assert _results(out) == [(False, "they began speaking before the quote had been heard")]
     assert call.session.state is State.READ_BACK
     call.say("Yes.")
     assert _results(call.model([Confirm(2)])) == [(True, "confirmed")]
@@ -338,7 +338,7 @@ def test_yes_with_a_partial_prompt_before_the_speech_end_is_not_eligible(call):
     call.client("off")
     call.final("Yes.")
     assert _results(call.model([Confirm(2)])) == [
-        (False, "the caller began before the quote had been heard")
+        (False, "they began speaking before the quote had been heard")
     ]
     assert call.session.snapshots == {}
 

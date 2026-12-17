@@ -131,7 +131,7 @@ def assert_well_formed(messages):
 
 # Hand-copied from 6.3, "Whose phone", and 6.7, with the sample menu's name.
 OPENING_NOTE = (
-    "You greeted the caller on behalf of Curbside Shine Mobile Detailing, told them the "
+    "You greeted them on behalf of Curbside Shine Mobile Detailing, told them the "
     "business is closed right now and that you are its automated after-hours assistant "
     "and can give them a quote, and asked how you can help."
 )
@@ -144,9 +144,10 @@ def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
         "You answer the phone for Curbside Shine Mobile Detailing, a mobile auto detailing "
         "business, while it is closed, as its automated after-hours assistant.",
         "You know nothing about the business beyond the menu and these instructions.",
-        "If the caller asks about anything else, such as opening hours, where the business "
-        "works, or when someone can come out, say that you cannot help with that on this "
-        "call and offer to help with a quote.",
+        "Someone has called the business, and you are talking with them.",
+        "If they ask about anything else, such as opening hours, where the business works, "
+        "or when someone can come out, say that you cannot help with that on this call and "
+        "offer to help with a quote.",
         "Never state such a fact.",
         "Such a question asks for neither a service nor a price, so answer it in your reply "
         "and do not call decline_off_menu for it.",
@@ -161,9 +162,9 @@ def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu)
     for sentence in (
         "When the quote first has a vehicle class and a package, the add-on question is "
         "asked for you, once, right after your reply: it names the add-ons the quote does "
-        "not hold and asks whether the caller wants any.",
-        "Do not ask about add-ons yourself, and ask the caller nothing in that reply, or "
-        "they would hear two questions at once.",
+        "not hold and asks whether they want any.",
+        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
+        "would hear two questions at once.",
     ):
         assert sentence in prompt, sentence
 
@@ -174,20 +175,19 @@ def test_the_system_prompt_holds_the_rules_on_tool_calls_and_replies(menu):
     # quote a vehicle class and a package.
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     for sentence in (
-        "Call a tool only for what the caller has just asked for: never set again a part "
-        "the quote already holds as the caller wants it, and never add an add-on the caller "
-        "did not ask for.",
-        "Do not ask about add-ons yourself, and ask the caller nothing in that reply, or "
-        "they would hear two questions at once.",
-        "When the caller answers the add-on question, choosing add-ons or none, reply with a "
+        "Call a tool only for what they have just asked for: never set again a part the "
+        "quote already holds as they want it, and never add an add-on they did not ask for.",
+        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
+        "would hear two questions at once.",
+        "When they answer the add-on question, choosing add-ons or none, reply with a "
         'short acknowledgment that asks nothing, such as "No problem, no add-ons then.", '
         "because the read-back is said for you right after it.",
-        "Never tell the caller what will be said for you next, such as that the quote is "
+        "Never tell them what will be said for you next, such as that the quote is "
         "complete or that you will read the quote back.",
-        "When the quote has no vehicle class yet and your reply asks the caller something, "
-        "ask what vehicle they have.",
+        "When the quote has no vehicle class yet and your reply asks them something, ask "
+        "what vehicle they have.",
         "Acknowledge a change by saying what you did or will do, such as \"I've removed the "
-        'add-ons.", and never speak of the caller as "the caller".',
+        'add-ons."',
     ):
         assert sentence in prompt, sentence
     assert not re.search(r"tool calls? give", prompt, re.IGNORECASE)
@@ -198,16 +198,16 @@ def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
     # that tells the model it does not know prices.
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     for sentence in (
-        "When the caller asks what something costs, call say_price, and the price is said "
+        "When they ask what something costs, call say_price, and the price is said "
         "for you, in your voice, right after your reply.",
         "Never say that you cannot give a price, do not know one, or have to look one up or "
         'check it: write no reply beside say_price, or only a short lead-in such as "Sure."',
-        "When the caller asks the prices of several items, call say_price for each of them.",
-        "When the caller asks about the add-ons in general, call say_price for each add-on.",
-        "When you cannot tell which item the caller means, ask.",
+        "When they ask the prices of several items, call say_price for each of them.",
+        "When they ask about the add-ons in general, call say_price for each add-on.",
+        "When you cannot tell which item they mean, ask.",
         # Unchanged, beside it (I1, I9).
         "Never state, estimate, agree with, deny or repeat a price or an amount of money, "
-        "including an amount the caller says.",
+        "including an amount they say.",
     ):
         assert sentence in prompt, sentence
     assert not re.search(r"\byou (do not|don't|cannot|can't) know\b", prompt, re.IGNORECASE)
@@ -266,7 +266,7 @@ def test_the_system_prompt_carries_the_rule_on_amounts_the_caller_states(menu):
     amount a caller says; it uses say_price or lets the read-back speak."""
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     assert "Never state, estimate, agree with, deny or repeat a price" in prompt
-    assert "including an amount the caller says" in prompt
+    assert "including an amount they say" in prompt
     assert "call say_price" in prompt
 
 
@@ -316,7 +316,7 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     # caller. The quote is complete for the first time, so the add-on question
     # takes the read-back's place (6.2 rule 2).
     assert _texts(messages[2]) == [
-        "(You told the caller about the add-ons pet hair removal (id pet_hair), engine bay "
+        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
         "cleaning (id engine_bay), headlight restoration (id headlight_restoration), clay bar "
         "and wax (id clay_wax), odor treatment (id odor_treatment), and asked whether they "
         "would like to add any of them.)",
@@ -383,7 +383,7 @@ def test_the_notes_for_what_the_session_said_name_ids_and_versions_only(call):
     call.ask("No.")
     texts = [t for m in call.messages() if m["role"] == "user" for t in _texts(m)]
     assert f"({FIXED_LINE_NOTES['ask_vehicle']})" in texts
-    assert "(You told the caller the price of pet_hair for van.)" in texts
+    assert "(You told them the price of pet_hair for van.)" in texts
     assert f"({FIXED_LINE_NOTES['off_menu']})" in texts
     assert f"({FIXED_LINE_NOTES['neutral']})" in texts
     # The held-back sentence is nowhere; the kept one is the model's own reply.
@@ -493,7 +493,7 @@ SUV_FULL = (
     "vehicle class SUV (id suv); package full detail (id full); "
     "add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment)"
 )
-READ_SUV = f"(You read the quote back to the caller as version 4: {SUV_FULL}. "
+READ_SUV = f"(You read the quote back to them as version 4: {SUV_FULL}. "
 READ_SUV += "You asked them to confirm it.)"
 
 
@@ -573,7 +573,7 @@ def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_t
 def test_the_system_prompt_says_what_the_note_before_the_caller_is(menu):
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     assert (
-        "The note just before the caller's words says what the quote holds now, and only "
+        "The note just before their words says what the quote holds now, and only "
         "your tool calls change the quote." in prompt
     )
 
@@ -623,7 +623,7 @@ def test_the_add_on_questions_note_names_the_model_and_each_add_on_it_named(call
     ])  # fmt: skip
     call.ask("No thanks.")
     assert (
-        "(You told the caller about the add-ons pet hair removal (id pet_hair), engine bay "
+        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
         "cleaning (id engine_bay), headlight restoration (id headlight_restoration), odor "
         "treatment (id odor_treatment), and asked whether they would like to add any of them.)"
     ) in _texts(call.messages()[-1])
@@ -633,7 +633,7 @@ def test_the_note_for_a_question_naming_one_add_on_names_it(menu):
     events = [AddOnsOffered(("odor_treatment",)), CallerSpeech(3, "No thanks.")]
     [message] = render(events, menu_view(menu))
     assert _texts(message)[0] == (
-        "(You told the caller about the add-on odor treatment (id odor_treatment), and asked "
+        "(You told them about the add-on odor treatment (id odor_treatment), and asked "
         "whether they would like to add it.)"
     )
 
