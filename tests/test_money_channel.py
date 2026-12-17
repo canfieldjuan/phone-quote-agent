@@ -1186,6 +1186,9 @@ def test_a_sentence_with_only_a_longer_word_is_spoken(call, sentence):
         ("It was called the full detail.", False),
         ("I'll recall that.", False),
         ("Call me Al.", False),
+        # The letters inside a longer token are not the whole word.
+        ("The telecallers rang.", False),
+        ("Check the callerid.", False),
         ("", False),
     ],
 )

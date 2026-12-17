@@ -184,6 +184,8 @@ def input_texts(view):
     named = RecordedProposal(ProposalName.SET_PACKAGE, "full")
     events = [
         *speech_events(),
+        # The add-on question's note for one add-on is worded apart.
+        AddOnsOffered(("odor_treatment",)),
         CurrentQuote(SelectionView("suv", "full", ())),
         CallerSpeech(1, "Okay."),
         ModelReply(1, "Sure."),
@@ -229,7 +231,9 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     tools = {source for source, _ in texts if source.startswith("description of ")}
     assert tools == {f"description of {t['name']}" for t in tool_definitions(view)}
     notes = [t for _, t in texts if t.startswith("(") and not t.startswith(CURRENT_QUOTE)]
-    assert len(notes) == len(speech_events())
+    assert len(notes) == len(speech_events()) + 1
+    assert any(note.startswith("(You told them about the add-on ") for note in notes)
+    assert any(note.startswith("(You told them about the add-ons ") for note in notes)
 
 
 def test_no_prompt_note_tool_or_result_calls_them_the_caller(view):
