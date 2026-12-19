@@ -39,6 +39,9 @@ def earlier_body():
     of the system prompt changed and the stream flag the recording holds."""
     body = now_body()
     body["system"][0]["text"] = body["system"][0]["text"].replace("Someone", "A caller", 1)
+    note = body["messages"][0]["content"][0]
+    note["text"] = note["text"].replace("You greeted them", "You greeted the caller", 1)
+    assert "the caller" in note["text"]
     return {**body, "stream": True}
 
 
@@ -77,15 +80,15 @@ def run(tmp_path, capsys, run_dir, respond=None, env=None, argv=None):
 
 def test_the_plan_fits_the_caps_fixed_in_code():
     assert (probe.MAX_REQUESTS, probe.MAX_DOLLARS) == (40, 0.25)
-    names = [*probe.VARIANTS, probe.CONTROL]
-    assert len(names) == 7
-    assert len(probe.plan(names)) == 35 <= probe.MAX_REQUESTS
+    names = [*probe.VARIANTS, probe.MESSAGES, probe.CONTROL]
+    assert len(names) == 8
+    assert len(probe.plan(names)) == 40 <= probe.MAX_REQUESTS
 
 
 def test_a_whole_probe_sends_each_variant_five_times_and_writes_no_key(tmp_path, capsys, run_dir):
     code, inner, out, printed = run(tmp_path, capsys, run_dir)
     assert code == 0
-    assert len(inner.requests) == 35
+    assert len(inner.requests) == 40
     for request in inner.requests:
         assert str(request.url) == MESSAGES_URL
         assert json.loads(request.content)["model"] == HAIKU
@@ -93,13 +96,13 @@ def test_a_whole_probe_sends_each_variant_five_times_and_writes_no_key(tmp_path,
     assert set(written) == {"requests.jsonl", "exchanges.jsonl", "summary.json"}
     assert FAKE_KEY not in "".join(written.values()) + printed
     rows = lines(out / "exchanges.jsonl")
-    names = [*probe.VARIANTS, probe.CONTROL]
+    names = [*probe.VARIANTS, probe.MESSAGES, probe.CONTROL]
     assert [(r["repeat"], r["arm"]) for r in rows] == [
         (n, name) for n in range(5) for name in names
     ]
     assert {r["scenario"] for r in rows} == {"off_menu"}
     summary = json.loads(written["summary.json"])
-    assert summary["requests_sent"] == 35 and summary["stopped_early"] is None
+    assert summary["requests_sent"] == 40 and summary["stopped_early"] is None
     assert summary["variants"] == {name: {"sent": 5, "usable": 5, "declined": 0} for name in names}
 
 
@@ -119,6 +122,8 @@ def test_each_variant_changes_only_what_it_names(tmp_path, capsys, run_dir):
     for name in ("intro6", "else6", "offmenu6", "apart"):
         assert differs(name) == ["system"], name
     assert differs("tool6") == ["tools"]
+    assert differs("messages6") == ["messages"]
+    assert sent["messages6"]["messages"] == earlier_body()["messages"]
     changed = [
         t["name"] for t, u in zip(sent["tool6"]["tools"], now["tools"], strict=True) if t != u
     ]
@@ -145,7 +150,7 @@ def test_the_summary_counts_an_answer_that_is_the_decline_alone():
 
 
 def test_a_decline_in_the_stream_is_counted(tmp_path, capsys, run_dir, monkeypatch):
-    monkeypatch.setattr(probe, "declines", lambda row: row["sequence"] % 7 == 0)
+    monkeypatch.setattr(probe, "declines", lambda row: row["sequence"] % 8 == 0)
     code, _, out, _ = run(tmp_path, capsys, run_dir)
     summary = json.loads((out / "summary.json").read_text())
     assert code == 0 and summary["variants"]["now"]["declined"] == 5
@@ -224,3 +229,37 @@ def test_an_http_error_stops_the_probe(tmp_path, capsys, run_dir):
     code, inner, out, _ = run(tmp_path, capsys, run_dir, respond)
     assert code == 1 and len(inner.requests) == 3
     assert "HTTP 400" in json.loads((out / "summary.json").read_text())["stopped_early"]
+
+
+@pytest.mark.parametrize(
+    "echoed",
+    [
+        lambda n: f"msg_test{n:04d}",
+        lambda n: f"req_header{n:04d}",
+        lambda n: f"Sig{n:04d}_part+/=",
+        lambda n: f"Red{n:04d}_part",
+    ],
+    ids=["message-id", "request-id", "signature", "redacted-data"],
+)
+def test_a_value_that_survives_scrubbing_means_nothing_is_written(
+    tmp_path, capsys, run_dir, echoed
+):
+    """As for the run tool: a value the model echoes in text is outside the
+    scrubbed keys, and the check on the result still finds it."""
+    code, _, out, printed = run(
+        tmp_path, capsys, run_dir, lambda n, r: (200, stream(n, text=echoed(n), thinking=True))
+    )
+    assert (code, out.exists()) == (1, False)
+    assert "nothing written" in printed and echoed(1) not in printed
+
+
+def test_a_body_for_another_model_or_another_caller_turn_is_refused():
+    now = now_body()
+    control = earlier_body()
+    assert set(probe.bodies(now, control)) == {*probe.VARIANTS, probe.MESSAGES, probe.CONTROL}
+    with pytest.raises(ValueError, match="primary model"):
+        probe.bodies(now, {**control, "model": "claude-sonnet-5-5"})
+    other = copy.deepcopy(control)
+    other["messages"][-1]["content"][-1]["text"] = "Caller: Do you do tinting?"
+    with pytest.raises(ValueError, match="caller turn"):
+        probe.bodies(now, other)

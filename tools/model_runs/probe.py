@@ -111,6 +111,7 @@ VARIANTS: dict[str, Callable[[Body], Body]] = {
         "decline_off_menu for it.",
     ),
 }
+MESSAGES = "messages6"
 CONTROL = "run6"
 
 
@@ -137,6 +138,9 @@ def recorded_body(run_dir: Path) -> Body:
 def bodies(now: Body, control: Body) -> dict[str, Body]:
     """Every body the probe sends, built and checked before anything is sent."""
     built = {name: change(now) for name, change in VARIANTS.items()}
+    # Today's system prompt and tools with the sixth run's messages: its
+    # notes of what was said, which the other variants leave as they are.
+    built[MESSAGES] = {**copy.deepcopy(now), "messages": copy.deepcopy(control["messages"])}
     built[CONTROL] = control
     texts = [json.dumps(body, sort_keys=True) for body in built.values()]
     if len(set(texts)) != len(texts):
