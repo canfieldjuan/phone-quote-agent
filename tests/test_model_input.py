@@ -299,10 +299,11 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     call.ask("Yes, that's right.")
     messages = call.messages()
     assert_well_formed(messages)
+    # The response completed the quote, so its reply text was not spoken and is
+    # not in the model's input (6.3, order of speech).
     assert messages[1] == {
         "role": "assistant",
         "content": [
-            {"type": "text", "text": "Got it."},
             {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
              "input": {"id": "suv"}},
             {"type": "tool_use", "id": "turn1_call1", "name": "set_package",
@@ -325,6 +326,21 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
         "add-ons none.)",
         "Caller: Yes, that's right.",
     ]
+
+
+def test_spoken_reply_text_comes_before_the_tool_calls_of_its_response(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")], "Got it.")
+    call.ask("The full detail.")
+    messages = call.messages()
+    assert_well_formed(messages)
+    assert messages[1] == {
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "Got it."},
+            {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
+             "input": {"id": "suv"}},
+        ],
+    }  # fmt: skip
 
 
 def test_a_rejected_proposal_returns_as_a_tool_error_with_its_reason(call):
