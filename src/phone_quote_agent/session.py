@@ -376,6 +376,7 @@ class CallSession:
         if not self._is_awaited(turn, attempt):
             return self._drain()
         self._awaiting_model = False
+        version_before = self._form.version
         lines: list[Queued] = []
         accepted: list[RecordedProposal] = []
         for index, proposal in enumerate(proposals):
@@ -396,15 +397,17 @@ class CallSession:
         if self.state is not State.HANDOFF:
             # Order of speech from one response (6.3): reply text, the neutral
             # line if the backstop held anything back, the proposals' lines, then
-            # the next question if the spoken reply text asks nothing. A response
-            # whose only accepted proposal is decline_off_menu answers with the
-            # off-menu line alone: its reply text is not spoken, screened or
-            # recorded.
+            # the next question if the spoken reply text asks nothing. Two
+            # responses speak no reply text, and it is not screened or recorded:
+            # one whose only accepted proposal is decline_off_menu, which answers
+            # with the off-menu line alone, and one that changed the quote with a
+            # read-back owed, which the read-back acknowledges.
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
+            changed = self._form.version != version_before
             screened = ScreenedReply("", held_back=False, asks=False)
-            if not declined_only:
+            if not declined_only and not (changed and self._read_back_owed()):
                 screened = screen_reply(reply_text or "")
             if screened.text:
                 self._queue.append(
@@ -712,6 +715,15 @@ class CallSession:
             and not self._awaiting_model
             and not self._utterance_open
         )
+
+    def _read_back_owed(self) -> bool:
+        """6.3 order of speech, for a response just applied: rule 2 will speak
+        the read-back, and not the add-on question, once its timing allows."""
+        if self.state is not State.COLLECTING or not self._form.selection.is_complete:
+            return False
+        if self.add_on_offer is AddOnOffer.OPEN:
+            return not self._add_ons_not_held()
+        return self.add_on_offer is AddOnOffer.SETTLED
 
     def _add_ons_not_held(self) -> list[Item]:
         """The menu's add-ons the selection does not hold, in menu order."""

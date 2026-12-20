@@ -150,7 +150,8 @@ def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
         "offer to help with a quote.",
         "Never state such a fact.",
         "Such a question asks for neither a service nor a price, so answer it in your reply "
-        "and do not call decline_off_menu for it.",
+        "and do not call decline_off_menu for it. A request for a service, a vehicle or a "
+        "discount the menu does not list is different: call decline_off_menu for it.",
     ):
         assert sentence in prompt, sentence
 
