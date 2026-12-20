@@ -873,7 +873,10 @@ an add-on question that takes its place.
   change this.
 - When an accepted proposal of the response changes the quote and a
   read-back is then owed, its reply text is not spoken at all (revision
-  24). A read-back is owed when, with the whole response applied, the
+  24). A proposal changes the quote when it increments `version` (section
+  4). An accepted no-op, such as removing an add-on the quote does not
+  hold, does not, and neither does a rejected proposal. A read-back is owed
+  when, with the whole response applied, the
   selection is complete, the state is `COLLECTING`, and `add_on_offer` is
   `settled` or is `open` with no add-on to offer: 6.2 rule 2 then speaks
   the read-back, and not the add-on question, as soon as no speech is in
@@ -1464,7 +1467,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every production off-menu reply in both recorded runs repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
 | Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
 | A spoken sentence of model reply text that holds the word "caller" is removed (6.3, revision 23) | A sentence that used the word for another reason is lost, though speaking to the caller never needs it | The caller never hears themselves spoken of as "the caller". The system prompt's rule did not stop it in the sixth recorded run, and the same sentence came back at the same situation in three runs. The word is a closed token read after notes; narration without it is graded by reading the run (section 12 item 17) |
-| A model reply is not spoken when an accepted proposal of its response changes the quote and a read-back is then owed (6.3, revision 24) | An acknowledgement of the change before the read-back, such as "I've switched you to the exterior detail.", is lost; the read-back still says the changed quote | The caller never hears the call described to them. A narrating reply came at this point in the third, fifth, sixth and seventh recorded runs, after each rule written against it, and the seventh run's held no word a check could key on. The read-back says the whole quote, so the reply here is said twice at best. Narrowed to a response that changes the quote with a read-back owed: a reply before the add-on question, to an incomplete quote, or with no change is kept, because no narration was recorded there and nothing else acknowledges the caller |
+| A model reply is not spoken when an accepted proposal of its response changes the quote and a read-back is then owed (6.3, revision 24) | An acknowledgement of the change before the read-back, such as "I've switched you to the exterior detail.", is lost; the read-back still says the changed quote. Anything else the reply said in the same response is lost too, such as "I can't help with that on this call" to a question asked in the same breath | The caller never hears the call described to them. A narrating reply came at this point in the third, fifth, sixth and seventh recorded runs, after each rule written against it, and the seventh run's held no word a check could key on. The read-back says the whole quote, so the reply here is said twice at best. Narrowed to a response that changes the quote with a read-back owed: a reply before the add-on question, to an incomplete quote, or with no change is kept. Before the add-on question and the next question, nothing else acknowledges the caller. A reply with no change before a read-back did narrate in the fifth run: the primary model's five answers at `add_on_no` announced the read-back ("The quote is complete, so I'll read it back to you now."). Revision 22 fixed that in the system prompt, and in the sixth and seventh runs all twenty production answers there say "No problem, no add-ons then." |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
@@ -2241,18 +2244,30 @@ The contract is met when all of the following exist and pass.
     - while `add_on_offer` is `asked`, "No problem, no add-ons then.", with
       no proposal, changes nothing: the reply text is spoken, and then the
       read-back;
-    - while `add_on_offer` is `asked`, "Sure, I'll take that off.", with a
-      removal that is rejected because the quote does not hold that add-on,
-      changes nothing: the reply text is spoken, and then the read-back;
+    - while `add_on_offer` is `asked`, "Sure, I'll take that off.", with
+      the removal of an add-on the quote does not hold, which is accepted
+      as a no-op and leaves `version` as it was: the reply text is spoken,
+      and then the read-back;
+    - while `add_on_offer` is `asked`, the same reply with the removal of
+      an id the menu does not hold, which is rejected: the reply text is
+      spoken, and then the read-back;
     - with a vehicle class and no package, "Sure, the full detail.", with
       the package set, speaks the reply text and then the add-on question;
     - with no vehicle class, "Got it, an SUV.", with the vehicle class set,
-      speaks the reply text and then the package question.
+      speaks the reply text and then the package question;
+    - on a menu with no add-ons and with no vehicle class, "Got it, an
+      SUV.", with the vehicle class set, speaks the reply text and then the
+      package question, though `add_on_offer` is `open` with nothing to
+      offer;
+    - on that menu, next, "Sure, the full detail.", with the package set,
+      speaks only the read-back.
     One mutation per clause makes a named case fail: speaking the reply
     whenever a read-back is owed; dropping it for any accepted change;
-    dropping it whenever a read-back is owed, change or not; counting a
-    rejected proposal as a change; reading `add_on_offer` before the
-    response has settled it; recording the unspoken reply in the view; and
+    dropping it whenever a read-back is owed, change or not; counting an
+    accepted no-op as a change; counting a rejected proposal as a change;
+    leaving out that the selection must be complete; treating
+    `add_on_offer` `open` with nothing to offer as not owing a read-back;
+    reading `add_on_offer` before the response has settled it; recording the unspoken reply in the view; and
     screening it, which speaks the neutral line in the third case.
     (e) The model run is made again whole, with the operator's go, because
     every request changes. That is the eighth run, and the files committed
