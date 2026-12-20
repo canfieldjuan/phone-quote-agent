@@ -850,51 +850,215 @@ def _replies(scenario, arm=None):
 
 
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
-    """The fourth recorded run, the one row 5f made, so the rows above exercise
+    """The eighth recorded run, the one row 5g made, so the rows above exercise
     the rules of 6.3 and 6.4. Twelve first-turn answers wrote no reply and two
-    wrote one that asks nothing, so the next question follows each. No price
-    answer wrote a reply. Nine of the ten production off-menu answers wrote
-    reply text, which the decline replaces, and one wrote none. The second
-    run's price reply that asks nothing and the first run's reply that was
-    only a note are tested in test_money_channel."""
+    wrote one that asks for the package, so no next question follows those
+    two (5 (k)). Every production price answer wrote "Sure." and no
+    comparison one wrote a reply, so the price follows a reply and follows
+    none. All ten production off-menu answers wrote reply text, which the
+    decline replaces. A price reply that asks, a first-turn reply that asks
+    nothing and a reply that is only a note are tested in test_money_channel
+    and in the heard expectation's own test above."""
     first_turn = _replies("first_turn")
     assert len(first_turn) == 14
     assert [reply for reply in first_turn if reply is not None] == [
-        "Sure, I can help with that.",
-        "I'd be happy to help with that.",
+        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
+        "exterior, interior, or full detail?",
+        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
+        "or full detail?",
     ]
-    assert _replies("price_question") == [None] * 14
+    assert _replies("price_question", "production") == ["Sure."] * 10
+    assert _replies("price_question", "adaptive_low") == [None] * 4
     off_menu = _replies("off_menu", "production")
     assert len(off_menu) == 10
-    assert sum(reply is not None for reply in off_menu) == 9
+    assert all(reply is not None for reply in off_menu)
 
 
-# Contract section 12 item 17 (d) and (e): the spoken production replies of
-# the committed run, by sequence and text, as they were read. The fourth run's
-# list, read for revision 17; sequence 40 narrates and the operator accepted it
-# in revision 18. A new run changes these, so this test fails until the new
-# run's own list is read and put here in the same change.
+# Contract section 12 item 17 (d): the spoken production replies of the
+# committed run, by sequence and text, as they were read. The eighth run's
+# list, read for revision 25 (item 24 (d)). A new run changes these, so this
+# test fails until the new run's own list is read and put here in the same
+# change.
 SPOKEN_PRODUCTION_REPLIES = {
-    2: "Sure, I can help with that.",
-    24: "No problem, I'll change that to a pickup truck.",
-    40: "The vehicle class changes to a van and I'll add pet hair removal.",
-    44: "Sorry about that, I'll change it to an SUV.",
-    46: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    76: "Thanks for correcting that, I'll change it to a pickup truck.",
-    96: "Sorry about that, I'll correct it to an SUV.",
-    98: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    116: "No problem, I'll change that to a pickup truck.",
-    126: "Sorry about that, I'll change it to an SUV.",
-    127: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    131: "I'd be happy to help with that.",
-    142: "No problem, I'll change that to a pickup truck.",
-    152: "Sorry about that, I'll change it to an SUV.",
-    153: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    168: "No problem, I'll change that to a pickup truck.",
-    178: "Sorry about that, I'll change it to an SUV.",
-    179: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    8: "Sure.",
+    10: "Sure.",
+    44: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    46: "My apologies, I've changed it to an SUV. Which package would you like?",
+    52: "Happy to help you put together a quote. What kind of vehicle do you have?",
+    54: "Happy to help with that. What vehicle do you have?",
+    56: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    58: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    60: (
+        "I'm sorry, I can't help with service areas on this call, but I can put together a "
+        "quote for you. What vehicle do you have?"
+    ),
+    62: (
+        "I can't help with that on this call, including where the business works. I can put "
+        "together a quote for you, though: what vehicle do you have?"
+    ),
+    68: "No problem, no add-ons then.",
+    70: "No problem, no add-ons then.",
+    76: "Sure.",
+    78: "Sure.",
+    80: "Sure.",
+    82: "Sure.",
+    96: "Sure.",
+    98: "Sure.",
+    132: (
+        "I'm sorry about that, I've changed the vehicle to an SUV. Which package would you "
+        "like: exterior, interior, or full?"
+    ),
+    134: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    140: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    142: "Happy to help with that. What vehicle do you have?",
+    144: (
+        "I can't help with opening hours on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    146: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though, so what vehicle do you have?"
+    ),
+    148: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    150: (
+        "I'm sorry, I can't help with service areas on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    156: "No problem, no add-ons then.",
+    158: "No problem, no add-ons then.",
+    164: "Sure.",
+    166: "Sure.",
+    168: "Sure.",
+    170: "Sure.",
+    177: (
+        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
+        "exterior, interior, or full detail?"
+    ),
+    180: "Sure.",
+    181: "Sure.",
+    199: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    202: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    203: "Happy to help with that. What vehicle do you have?",
+    204: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    205: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    206: (
+        "I'm sorry, I can't help with service areas on this call. I can help you put together"
+        " a quote, though, so what kind of vehicle do you have?"
+    ),
+    207: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    210: "No problem, no add-ons then.",
+    211: "No problem, no add-ons then.",
+    214: "Sure.",
+    215: "Sure.",
+    216: "Sure.",
+    217: "Sure.",
+    221: (
+        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
+        "or full detail?"
+    ),
+    224: "Sure.",
+    225: "Sure.",
+    243: (
+        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
+        " interior, or full detail?"
+    ),
+    246: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    247: "Happy to help with that. What vehicle do you have?",
+    248: (
+        "I can't help with opening hours on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
+    ),
+    249: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    250: (
+        "I'm sorry, I can't help with service areas on this call, but I can put a quote "
+        "together for you. What vehicle do you have?"
+    ),
+    251: (
+        "I can't help with questions about where the business works on this call, but I can "
+        "put together a quote for you. What vehicle do you have?"
+    ),
+    254: "No problem, no add-ons then.",
+    255: "No problem, no add-ons then.",
+    258: "Sure.",
+    259: "Sure.",
+    260: "Sure.",
+    261: "Sure.",
+    268: "Sure.",
+    269: "Sure.",
+    286: "Sorry about that, I'll change it to an SUV.",
+    287: (
+        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
+        " interior, or full detail?"
+    ),
+    290: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    291: "Happy to help with that. What vehicle do you have?",
+    292: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    293: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    294: (
+        "I'm sorry, I can't help with service areas on this call. I can help you put together"
+        " a quote, though, so what kind of vehicle do you have?"
+    ),
+    295: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
+    ),
+    298: "No problem, no add-ons then.",
+    299: "No problem, no add-ons then.",
+    302: "Sure.",
+    303: "Sure.",
+    304: "Sure.",
+    305: "Sure.",
 }
-ACCEPTED_NARRATION = {40}  # revision 18, item 17 (e)
+# Item 17 (e): spoken answers that narrate and that the operator accepted by
+# sequence. None of the eighth run's is (item 24 (d)).
+ACCEPTED_NARRATION: frozenset[int] = frozenset()
+# Item 24 (d): the production answers whose reply text is not spoken, because
+# a decline replaced it or a change left the quote complete (6.3).
+# fmt: off
+UNSPOKEN_PRODUCTION_REPLIES = frozenset({
+    6, 12, 14, 26, 28, 30, 34, 36, 40, 42, 66, 74, 86, 94, 100, 102, 112, 114, 116, 118,
+    122, 124, 128, 130, 154, 162, 174, 179, 182, 183, 189, 190, 191, 193, 194, 196, 197,
+    209, 213, 219, 223, 226, 227, 233, 234, 235, 237, 238, 240, 241, 253, 257, 263, 267,
+    270, 271, 277, 279, 281, 282, 283, 285, 297, 301, 307,
+})
+# fmt: on
+# The ten that revision 25 added to revision 24's: the fallback model's
+# answers at package_and_add_on and package_chosen, before the add-on question.
+UNSPOKEN_SINCE_REVISION_25 = frozenset({6, 66, 94, 154, 179, 209, 223, 253, 267, 297})
+# Item 24 (a): the two findings of the eighth run, word for word.
+NARRATED_BEFORE_THE_ADD_ON_QUESTION = {
+    94: "The quote now has a vehicle class and a package, so the add-on question will be "
+    "asked for me. I'll record the package and the pet hair removal now.",
+    267: "Pet hair removal is the one add-on they've asked for, so I'll add it along with "
+    "the full package.",
+}
 
 
 def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
@@ -907,3 +1071,34 @@ def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
             spoken[row["sequence"]] = " ".join(said)
     assert spoken == SPOKEN_PRODUCTION_REPLIES
     assert ACCEPTED_NARRATION.issubset(SPOKEN_PRODUCTION_REPLIES)
+
+
+def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
+    unspoken = set()
+    for row in EXCHANGES:
+        if row["arm"] != "production" or not row["outcome"]["reply"]:
+            continue
+        if not [s for s in heard(menu, row) if s.kind is SpeechKind.MODEL_REPLY]:
+            unspoken.add(row["sequence"])
+    assert unspoken == UNSPOKEN_PRODUCTION_REPLIES
+    assert unspoken >= UNSPOKEN_SINCE_REVISION_25
+    by_sequence = {row["sequence"]: row for row in EXCHANGES}
+    assert {
+        (by_sequence[n]["scenario"], by_sequence[n]["model"]) for n in UNSPOKEN_SINCE_REVISION_25
+    } == {("package_and_add_on", "claude-sonnet-5-5"), ("package_chosen", "claude-sonnet-5-5")}
+
+
+@pytest.mark.parametrize("sequence", sorted(NARRATED_BEFORE_THE_ADD_ON_QUESTION))
+def test_the_eighth_runs_narrating_answers_are_not_heard(menu, sequence):
+    """Item 24 (a) and (d): the caller hears the add-on question and nothing
+    of the reply."""
+    [row] = [r for r in EXCHANGES if r["sequence"] == sequence]
+    assert row["outcome"]["reply"] == NARRATED_BEFORE_THE_ADD_ON_QUESTION[sequence]
+    assert (row["scenario"], row["model"], row["arm"]) == (
+        "package_and_add_on",
+        "claude-sonnet-5-5",
+        "production",
+    )
+    said = heard(menu, row)
+    assert [s.kind for s in said] == [SpeechKind.ASK_ADD_ONS]
+    assert "pet hair" not in said[0].text.lower()
