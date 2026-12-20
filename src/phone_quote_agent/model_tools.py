@@ -77,21 +77,21 @@ def _has_add_ons(view: MenuView) -> bool:
 TOOLS: tuple[Tool, ...] = (
     Tool(
         ProposalName.SET_VEHICLE_CLASS,
-        "Set the caller's vehicle class to the one they described.",
+        "Set the vehicle class to the one they described.",
         SetVehicleClass,
         "id",
         lambda view: _ids(view.vehicle_classes),
     ),
     Tool(
         ProposalName.SET_PACKAGE,
-        "Set the detailing package the caller chose.",
+        "Set the detailing package they chose.",
         SetPackage,
         "id",
         lambda view: _ids(view.packages),
     ),
     Tool(
         ProposalName.ADD_ADD_ON,
-        "Add an add-on the caller asked for.",
+        "Add an add-on they asked for.",
         AddAddOn,
         "id",
         lambda view: _ids(view.add_ons),
@@ -99,7 +99,7 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         ProposalName.REMOVE_ADD_ON,
-        "Remove an add-on the caller no longer wants.",
+        "Remove an add-on they no longer want.",
         RemoveAddOn,
         "id",
         lambda view: _ids(view.add_ons),
@@ -107,15 +107,15 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         ProposalName.SAY_PRICE,
-        "The caller asked what a package or an add-on costs. The price is told "
-        "to the caller for you. Never state, estimate or repeat a price yourself.",
+        "They asked what a package or an add-on costs. The price is told to "
+        "them for you. Never state, estimate or repeat a price yourself.",
         SayPrice,
         "item",
         lambda view: _ids(view.packages + view.add_ons),
     ),
     Tool(
         ProposalName.CONFIRM,
-        "The caller said yes to the quote that was read back to them. Give the "
+        "They said yes to the quote that was read back to them. Give the "
         "version number of that read-back.",
         Confirm,
         "version",
@@ -123,16 +123,16 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         ProposalName.DECLINE_OFF_MENU,
-        "The caller asked for something the menu does not cover. The caller is "
-        "told it cannot be quoted here, that their current quote is unchanged, "
+        "They asked for something the menu does not cover. They are told it "
+        "cannot be quoted here, that their current quote is unchanged, "
         "and that a person can help.",
         DeclineOffMenu,
     ),
     Tool(
         ProposalName.REQUEST_HANDOFF,
-        "Hand the call to a person. caller_asked: the caller asked for a person "
-        "or accepted the offer of one. cannot_understand: you cannot make "
-        "progress with the caller.",
+        "Hand the call to a person. caller_asked: they asked for a person or "
+        "accepted the offer of one. cannot_understand: you cannot make progress "
+        "with them.",
         RequestHandoff,
         "reason",
         lambda view: {"type": "string", "enum": sorted(MODEL_HANDOFF_REASONS)},

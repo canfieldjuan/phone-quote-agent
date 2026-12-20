@@ -1,11 +1,14 @@
 """What of a model reply may be spoken, and whether it asks the caller
-anything: contract section 6.3, "Notes", "Backstop" and "The next question".
+anything: contract section 6.3, "Notes", "Backstop", "Sentences that name the
+caller" and "The next question".
 
 Notes in parentheses are removed first: the model's input shows what was said
 to the caller as notes in that form, and a reply that copies it would speak a stage
 direction. What is left is checked sentence by sentence before it is sent to
 Twilio, and a money-shaped sentence is held back. The backstop is a backstop
-only: the enforcing mechanism is that the model has no prices.
+only: the enforcing mechanism is that the model has no prices. Each other
+sentence that names the caller is removed, as a note is: it speaks of them in
+the third person, and it causes no neutral line.
 """
 
 from __future__ import annotations
@@ -21,11 +24,17 @@ from phone_quote_agent.money_shape import is_money_shaped
 # stop, so a money word cannot be cut off from the sentence it is in.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|[\r\n]+")
 
+# The whole word "caller" or "callers" in any case (revision 23). A closed
+# token: "caller's" holds it, and "calling", "called" and "recall" do not.
+_NAMES_THE_CALLER = re.compile(r"\bcallers?\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True, slots=True)
 class ScreenedReply:
     text: str  # what may be spoken; empty when nothing is left
-    held_back: bool  # the backstop held back at least one sentence; notes never set this
+    # the backstop held back at least one sentence; neither a note nor a
+    # sentence that names the caller sets this
+    held_back: bool
     asks: bool  # a spoken sentence ends with a question mark; never true when text is empty
 
 
@@ -69,13 +78,21 @@ def ends_as_question(sentence: str) -> bool:
     return sentence[end - 1 : end] == "?"
 
 
+def names_the_caller(sentence: str) -> bool:
+    return _NAMES_THE_CALLER.search(sentence) is not None
+
+
 def screen_reply(text: str) -> ScreenedReply:
     sentences = split_sentences(remove_notes(text))
-    spoken = [s for s in sentences if not is_money_shaped(s)]
+    # The backstop reads every sentence first, so a money-shaped sentence is
+    # held back whether or not it names the caller.
+    plain = [s for s in sentences if not is_money_shaped(s)]
+    spoken = [s for s in plain if not names_the_caller(s)]
     return ScreenedReply(
         text=" ".join(spoken),
-        held_back=len(spoken) != len(sentences),
+        held_back=len(plain) != len(sentences),
         # Read from the spoken sentences only: a question mark in a removed
-        # note or a held-back sentence is never heard.
+        # note, a held-back sentence or a sentence that names the caller is
+        # never heard.
         asks=any(ends_as_question(s) for s in spoken),
     )
