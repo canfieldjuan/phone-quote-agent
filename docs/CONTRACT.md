@@ -10,7 +10,8 @@ Revision 22 was accepted by the operator at `6a86505` (merged as
 `970ba71`) on 2026-12-16: "Yes, I accept".
 Revision 23 was accepted by the operator at `2f3e39e` (merged as
 `437c8ed`) on 2026-12-16: "Yes".
-Revision 24, this text, is PROPOSED and not accepted.
+Revision 24, this text, was accepted by the operator at `b08991d` on
+2026-12-20: "Yes, I accept".
 Revision 24 fixes what the seventh recorded model run showed. That run is
 the one revision 23 required, made for row 5g; its files are not yet
 committed to main (section 12 item 23 (a)). It showed two things, and the
