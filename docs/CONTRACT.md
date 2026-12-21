@@ -15,7 +15,8 @@ Revision 24 was accepted by the operator at `b08991d` (merged as
 operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
 Revision 26 was accepted by the operator, as the correction was described
 to him before its text was written, on 2026-12-20: "Yes I accept" (merged
-as `3115d75`). Revision 27, this text, is PROPOSED and not accepted.
+as `3115d75`). Revision 27, this text, was accepted by the operator at
+`84d6ca6` on 2026-12-21: "yes i accept".
 Revision 27 fixes the off-menu line where it says something false. The
 operator was shown what was left after row 5g and answered on 2026-12-21:
 "Let's clean up, and tackle issue 73".
