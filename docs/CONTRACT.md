@@ -11,8 +11,16 @@ Revision 22 was accepted by the operator at `6a86505` (merged as
 Revision 23 was accepted by the operator at `2f3e39e` (merged as
 `437c8ed`) on 2026-12-16: "Yes".
 Revision 24 was accepted by the operator at `b08991d` (merged as
-`ec354bd`) on 2026-12-20: "Yes, I accept". Revision 25, this text, is
-PROPOSED and not accepted.
+`ec354bd`) on 2026-12-20: "Yes, I accept". Revision 25 was accepted by the
+operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
+Revision 26, this text, corrects one sentence of section 12 item 23 (b) and
+changes nothing else. The operator accepted that correction as it was
+described to him, before this text was written, on 2026-12-20: "Yes I
+accept".
+Item 23 (b) said of the off-menu probe's files that no test reads them. The
+replay tests do not. One test of the probe tool now reads them, to check
+that the tool rebuilds the requests the probe sent, so the sentence says
+that.
 Revision 25 fixes what the eighth recorded model run showed. That run is the
 one revision 24 required, made for row 5g; its files are not yet committed
 to main (section 12 item 24 (a)). Both fixes of revision 24 held in it. It
@@ -2265,7 +2273,9 @@ The contract is met when all of the following exist and pass.
     - `summary.json`:
       `0c71b96debc9799234caa2111eed44a490afd1c011684e0751ee29cc296a0520`.
     They are committed unchanged in the same pull request, apart from the
-    recordings the replay tests read, and no test reads them. An answer
+    recordings the replay tests read. The replay tests do not read them.
+    One test of the probe tool reads them, to check that the tool rebuilds
+    the requests the probe sent (revision 26). An answer
     counts as a decline when `decline_off_menu` is its only tool call. The
     forms and their declines out of five:
     - the request as the seventh run sent it: 0;
