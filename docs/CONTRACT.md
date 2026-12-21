@@ -4,8 +4,96 @@ Status: revision 18 was accepted by the operator at `3587f98` (merged as
 `0116354`). Revision 19 was accepted by the operator at `2f778e6` (merged
 as `a95e7c8`), and revision 20 at `4df8d70` (merged as `92fec95`), in one
 message on 2026-12-16:
-"yes, I accept 19 and 20, add the follow-up". Revision 21, this text, is
+"yes, I accept 19 and 20, add the follow-up". Revision 21 was accepted by
+the operator at `65244f8` (merged as `be2b4c2`) on 2026-12-16: "Yea".
+Revision 22 was accepted by the operator at `6a86505` (merged as
+`970ba71`) on 2026-12-16: "Yes, I accept".
+Revision 23 was accepted by the operator at `2f3e39e` (merged as
+`437c8ed`) on 2026-12-16: "Yes".
+Revision 24 was accepted by the operator at `b08991d` (merged as
+`ec354bd`) on 2026-12-20: "Yes, I accept". Revision 25, this text, is
 PROPOSED and not accepted.
+Revision 25 fixes what the eighth recorded model run showed. That run is the
+one revision 24 required, made for row 5g; its files are not yet committed
+to main (section 12 item 24 (a)). Both fixes of revision 24 held in it. It
+showed one thing more, and the operator was asked whether to fix it or to
+accept it by name, and answered on 2026-12-20: "Fix the rerun chief".
+- Two answers of the fallback model, to a caller who names a package and an
+  add-on in one breath, would be heard as "The quote now has a vehicle class
+  and a package, so the add-on question will be asked for me. I'll record
+  the package and the pet hair removal now." and "Pet hair removal is the
+  one add-on they've asked for, so I'll add it along with the full package."
+  They came where a change completes the quote and the add-on question is
+  the next thing said. Revision 24 stopped reply text where the read-back is
+  next and kept it here. The reply text of a response that changes the quote
+  and leaves it complete is no longer spoken, whichever of the two is next
+  (6.3, order of speech). The primary model wrote no reply text at this
+  point in the eighth run, so what a caller hears from it does not change.
+  Section 10 gets a row.
+The rule is in the call session and reads no word of the model's input. The
+system prompt, the tools and the scripted histories are as the eighth run
+sent them, so no request changes, and a ninth run would send the same 308
+requests. The eighth run's files are therefore the evidence, read again
+under the rule (item 24 (b) and (d)), and no model run is made for this
+revision. The operator can still order one.
+Revision 24 fixes what the seventh recorded model run showed. That run is
+the one revision 23 required, made for row 5g; its files are not yet
+committed to main (section 12 item 23 (a)). It showed two things, and the
+operator was asked whether to fix them, knowing it needs one more model run,
+or to accept them, and answered on 2026-12-19: "Fix and rerun".
+- At `off_menu` no answer of the primary model called `decline_off_menu`.
+  In the fifth and sixth runs every one did. Each answered in its own
+  words, in the manner of the rule for questions about hours or place. A
+  probe of that one situation, which the operator approved on 2026-12-19
+  ("yes, approve the probe"), showed the cause (item 23 (b)): that rule
+  ends "do not call decline_off_menu for it", and nothing beside it says an
+  off-menu request is different. The system prompt now says so (6.3, "Whose
+  phone").
+- One answer of the primary model to a caller who drops all three add-ons
+  would be heard as "I'll remove them, and the quote will then be read back
+  for them." The sentence rule of revision 23 removed the sentence before
+  it, which named the caller. This one holds no word a check could key on.
+  It came where a change to a complete quote is followed by the read-back.
+  The reply text of such a response is no longer spoken (6.3, order of
+  speech). Section 10 gets a row.
+Every request changes, so the model run is made again whole: the eighth
+recorded model run is the one this revision requires (item 23 (e)).
+Revision 23 fixes what the sixth recorded model run showed. That run is the
+one revision 22 required, made for row 5g; its files are not yet committed to
+main (section 12 item 22 (a)). Two answers of the primary model, to a caller
+who drops all three add-ons, began "The caller wants to drop all three
+add-ons", and the caller would hear it. The same opening was heard at that
+situation in the third and the fifth runs. The operator was asked whether to
+fix them, knowing it needs one more model run, or to accept them, and
+answered on 2026-12-16: "Fix and rerun". The model's input spoke of the
+caller as "the caller" throughout, beside the rule never to call them that.
+Its prose now speaks of them as "they", and a spoken sentence that names the
+caller is removed, as a note is (6.3, "Whose voice the model writes in" and
+"Sentences that name the caller"). Section 10 gets a row. The run also
+showed a test that did not follow item 5 (k); the test is corrected and the
+contract is unchanged there. Every request changes, so the model run is made
+again whole: the seventh recorded model run is the one this revision
+requires (item 22 (d)).
+Revision 22 fixes four things the fifth recorded model run showed. That run
+is the one revision 19 required, made for row 5g; its files were not
+committed to main (section 12 item 21 (a)). The operator was asked whether
+to fix them under a revision, knowing it needs one more model run, and
+answered on 2026-12-16: "yes, draft revision 22". The four:
+- at `package_chosen` one answer added pet hair removal, which the caller
+  never asked for;
+- at `open_question` one answer asked which package the caller wanted
+  before anything about their vehicle;
+- one answer said "The caller wants to drop all three add-ons.";
+- every answer of the primary model at `add_on_no` told the caller that
+  the quote was complete and would be read back.
+The system prompt gets six rules (6.3, "Tool calls, and replies before a line
+said for the model"), and section 10 two rows. Item 18 (e) lists the
+open-question finding. Item 21 names each finding with what the caller would
+hear. It grades the situations of items 19 and 20 by what the call session
+does with an answer, not by its exact tool calls, because a call that sets a
+part to the value the quote already holds changes nothing (item 21 (c)).
+Every request changes, so the model run is made again whole: the sixth
+recorded model run is the one this revision requires (item 21 (d)).
 Revision 21 changes how a price answer sounds. On the first live call the
 caller asked about the add-on prices and heard "I can't give you those costs
 myself. Let me look them up." The operator: "It doesn't need to let the
@@ -808,9 +896,28 @@ an add-on question that takes its place.
   applies to it, and no neutral line is spoken for it. The off-menu line is
   that response's decline (6.4). A rejected proposal beside it does not
   change this.
-- A response with any other accepted proposal keeps its reply text. An
-  accepted change speaks no line of its own, so the reply is the only place
-  it is acknowledged.
+- When an accepted proposal of the response changes the quote and the
+  selection is then complete, its reply text is not spoken at all
+  (revisions 24 and 25). A proposal changes the quote when it increments
+  `version` (section 4). An accepted no-op, such as removing an add-on the
+  quote does not hold, does not, and neither does a rejected proposal. The
+  selection is read with the whole response applied. A change puts the
+  state at `COLLECTING` (6.2), so with a complete selection 6.2 rule 2
+  speaks next, as soon as no speech is in progress and no caller utterance
+  is open: the add-on question when `add_on_offer` is `open` with an add-on
+  to offer, and the read-back otherwise. Revision 24 made this rule for the
+  read-back alone; revision 25 widens it to the add-on question. As for a
+  decline-only response,
+  neither the notes rule, the backstop nor the sentence rule applies to the
+  reply text, no neutral line is spoken for it, and it reaches neither
+  Twilio nor the model view. The fixed lines and price answers of the
+  response's proposals are spoken as before. The read-back says
+  everything the quote holds, so the change is acknowledged there, at once
+  or after the caller answers the add-on question.
+- A response with any other accepted proposal keeps its reply text: a
+  change that leaves the quote incomplete, and a response that changes
+  nothing. An accepted change speaks no line of its own, so before the
+  next question the reply is the only place it is acknowledged.
 
 **The next question.** The model's reply is normally where the next question
 to the caller is, and a response can leave it out. In the first recorded
@@ -845,12 +952,66 @@ quote gets the add-on question once, and then its read-back (6.2 rule 2).
   it, once, when the quote first has a vehicle class and a package. It also
   tells the model not to ask about add-ons itself. The question is spoken
   after the response's reply, so a reply that also asked would put two
-  questions to the caller at once.
+  questions to the caller at once. So it tells the model to ask the caller
+  nothing in that reply (revision 22, below).
 - The question's note names the model as the one who asked, as every note
   that reports speech does (the model's voice, below). It names each add-on
   the question named.
 - The add-on follow-up after a price-only answer (6.2 rule 2, revision 21)
   has a note that names the model as the one who asked.
+
+**Tool calls, and replies before a line said for the model** (revision 22).
+The fifth recorded model run, made for row 5g, showed four ways a production
+answer went wrong (section 12 item 21 (a)):
+- At `package_chosen` the vehicle class is set and the caller names only the
+  package. Every production answer of the primary model made a second call.
+  Four set a part to the value it already held (the vehicle class, or the
+  package a second time), which changes nothing. One added pet hair
+  removal, which the caller never asked for. The system
+  prompt said what to do "when your tool calls give the quote its vehicle
+  class and package for the first time", which can be read as an
+  instruction to give the quote both.
+- At `open_question` one answer asked which package the caller wanted, and
+  nothing about their vehicle. A reply that asks something gets no next
+  question from the call session, so that caller was asked for a package
+  before a vehicle.
+- At `add_on_no` every production answer of the primary model told the
+  caller that the quote was complete or that the read-back would follow:
+  "The quote is complete, so I'll read it back to you now." The system
+  prompt tells the model that the read-back is said for it on its own, and
+  the model passed that on to the caller, as it once passed on that it had
+  to look a price up (How a price answer sounds, above).
+- At `drop_all_add_ons` one answer of the fallback model said "The caller
+  wants to drop all three add-ons." It narrates (the model's voice, below).
+
+So the system prompt:
+- tells the model to call a tool only for what the caller has just asked
+  for: never to set again a part the quote already holds as the caller
+  wants it, and never to add an add-on the caller did not ask for;
+- tells the model that the add-on question is said for it right after its
+  reply when the quote first has a vehicle class and a package, and to ask
+  the caller nothing in that reply. It does not speak of the model's own
+  tool calls giving the quote both;
+- tells the model that when the caller answers the add-on question, its
+  reply is a short acknowledgment that asks nothing, such as "No problem,
+  no add-ons then.", because the read-back is said for it right after;
+- tells the model never to tell the caller what will be said for it next,
+  such as that the quote is complete or that it will read the quote back;
+- tells the model that when the quote has no vehicle class and its reply
+  asks the caller something, it asks what vehicle they have;
+- tells the model to acknowledge a change by saying what it did or will do,
+  such as "I've removed the add-ons.", and never to speak of the caller as
+  "the caller".
+
+The acknowledgment cannot be left out in place of a reply. An answer with no
+reply text and no tool call is not usable: that request fails, and the
+caller hears the "one moment" line while the other model is asked (section
+7). Whether a spoken reply asks something is the call session's own test
+(the next question, above), so that part is checked in code. Nothing in code
+can tell a sentence that announces the read-back, or one that narrates, from
+any other sentence, so the rest of the evidence is a recorded run, read reply
+by reply (section 12 item 21). Every request changes, and the model run is
+made again whole.
 
 **A response that leaves nothing to speak.** A response can still leave
 nothing to send: no reply text spoken, no line from its proposals, no next
@@ -911,12 +1072,119 @@ the caller hears:
   agent" as a speaker. The current-quote note does not change: it says what
   the quote holds, not who spoke.
 
-Nothing in code checks the voice of reply text. The two recorded answers
+Until revision 23, nothing in code checked the voice of reply text. The two recorded answers
 share no word or form a check could key on: one built on words such as "the
 caller" would hold back the first and pass the second. The money backstop is
 different, because an amount must never be spoken (I1). Narration breaks no
 invariant. So the evidence is a recorded run, read reply by reply (section 12
 item 17). Every request changes, so the model run is made again whole.
+
+**Revision 23: the word "caller".** The sixth recorded model run read the
+voice again (section 12 item 22 (a)). Two answers of the primary model to a
+caller who drops all three add-ons began "The caller wants to drop all three
+add-ons". The system prompt that run used held the rule "never speak of the
+caller as "the caller"". The same opening was heard at that situation in the
+third run, before any rule on voice, and in the fifth, after the rules of
+revision 17. The model's input named the person on the phone that way
+throughout: 32 times in the system prompt, 11 times in the tool
+descriptions, and in each note of something said to them ("You told the
+caller…"). So:
+- The input's prose speaks of the person on the phone as "they" and
+  "them". The system prompt's first sentences say that someone has called
+  the business and that the model is talking with them. No sentence of the
+  system prompt, note, tool description or tool result calls them "the
+  caller". Two uses of the word stay, because neither is prose: the label
+  "Caller:" that the model adapter puts before their transcribed speech,
+  with the system prompt's sentence saying what that label marks, and the
+  hand-off reason `caller_asked`, which is an id (6.4).
+- The system prompt tells the model to speak to them as "you" and of
+  itself as "I", and never to speak of them in the third person.
+- A spoken sentence that names the caller is removed (below). The other
+  forms of narration ("The vehicle class changes to a van", "The quote is
+  complete") have no word a check could key on, and a recorded run, read
+  reply by reply, stays their evidence (section 12 item 17).
+
+**Sentences that name the caller** (revision 23). A sentence of model reply
+text that holds the word "caller" or "callers", as a whole word and in any
+case, is not spoken. "Caller's" holds the word; "calling", "called" and
+"recall" do not. Speaking to the caller never needs the word, and a sentence
+that uses it speaks of them in the third person (section 12 item 17 (d)).
+- Notes are removed first, and what is left is split into sentences as the
+  backstop says. A money-shaped sentence is held back as the backstop says,
+  whether or not it names the caller. Each other sentence that names the
+  caller is removed.
+- A removed sentence does not cause the neutral line. As with a note, it
+  reaches neither Twilio nor the model view.
+- Whether reply text asks the caller something is read from the sentences
+  spoken (the next question), so a removed question does not count.
+- So, where reply text is spoken (order of speech, below), "The caller
+  wants the full detail. I'll set that now." speaks "I'll set that now." A
+  reply that only names the caller speaks no reply text. The lines from its proposals, the
+  next question, the add-on question and a read-back that is due are spoken
+  as for any other response.
+
+Revision 17 decided against a check on this word, because it catches one
+form of narration and not the other. That is still true, and the run is
+still read for every form. But this form came back at the same situation
+after each rule written against it, and the caller would hear it. The word
+is a closed token in the text that is spoken, so a check on it is exact.
+
+**Revision 24: reply text before a read-back.** The seventh recorded model
+run read the voice again (section 12 item 23 (a)). One answer of the primary
+model to a caller who drops all three add-ons wrote "The caller wants to
+drop all three add-ons, leaving the SUV and full detail. I'll remove them,
+and the quote will then be read back for them." The sentence rule removed
+the first sentence, and the caller would hear the second. It speaks of the
+caller as "them" and says what is said next, against two rules of the
+system prompt. It holds no word a check could key on: "I'll remove them" is
+a sentence a caller should hear, and there "them" is the add-ons.
+
+This answer, and the answers of the third, fifth and sixth runs that began
+"The caller wants to drop all three add-ons", each came at a response that
+changed a complete quote, with the read-back the next thing spoken. There
+the reply text adds nothing the caller needs. The read-back says the whole
+quote as it now stands, so an acknowledgement of the change is said twice,
+and the caller answers the read-back, not the reply. So the reply text of
+such a response is not spoken (order of speech, below). The rule reads the
+state of the call and not the words of the reply, so it holds whatever form
+the narration takes. Its cost is the acknowledgement a reply may give
+before the read-back, such as "I've switched you to the exterior detail."
+Everywhere else reply text is spoken as before, and there the sentence rule
+and a recorded run, read reply by reply, stay the evidence (section 12 item
+17).
+
+**Revision 25: reply text before the add-on question.** The eighth recorded
+model run read the voice again (section 12 item 24 (a)). No answer of the
+primary model narrates in spoken text. Two answers of the fallback model
+do, to a caller who has given a vehicle class and then says "The full
+package. I have a dog, so pet hair removal too." One wrote "The quote now
+has a vehicle class and a package, so the add-on question will be asked for
+me. I'll record the package and the pet hair removal now." The other wrote
+"Pet hair removal is the one add-on they've asked for, so I'll add it along
+with the full package." Both describe the call to the person on it, and the
+first says what is said next, against the system prompt. Neither holds a
+word a check could key on.
+
+Each came at a response that completed the quote, with the add-on question
+the next thing spoken. Revision 24 kept reply text there, because the reply
+is the one acknowledgement before that question. The eighth run shows
+narration there too. So the rule is widened by its own reasoning: reply
+text is not spoken when a change leaves the quote complete, whether the
+add-on question or the read-back is next. It
+still reads the state of the call and not the words. A third system-prompt
+sentence was not chosen: the prompt already forbids both things these
+answers do, and narration came back after each sentence written against it
+(items 21, 22 and 23).
+
+The cost is the acknowledgement before the add-on question, such as "Great,
+the full detail for your SUV." The add-on question names only the add-ons
+the quote does not hold, and the read-back after the caller's answer says
+the whole quote. In the eighth run the primary model wrote no reply text at
+this point in any of its fifteen answers that complete a quote before the
+add-on question, so the calls it answers sound as they did. Reply text is
+still spoken after a change that leaves the quote incomplete and after a
+response that changes nothing, and there the sentence rule and a recorded
+run, read reply by reply, stay the evidence (section 12 item 17).
 
 **Whose phone** (revision 19).
 - The system prompt names the business from the menu file (section 3). It
@@ -930,6 +1198,11 @@ item 17). Every request changes, so the model run is made again whole.
 - Such a question asks for neither a service nor a price, so it is not an
   off-menu request: the model answers it in its reply and does not call
   `decline_off_menu` for it.
+- A request for a service, a vehicle or a discount the menu does not list
+  is not such a question (revision 24). The system prompt says so in the
+  sentence after that rule: such a request is different, and the model
+  calls `decline_off_menu` for it (6.4). The sentence does not call the
+  person on the phone "the caller".
 - The note for the opening line (6.7) says what that line says: the
   business's name, that the business is closed right now, that the model is
   its automated after-hours assistant and can give a quote, and that it
@@ -944,6 +1217,28 @@ run, read reply by reply (section 12 item 18), and a production answer that
 states an hour, a day, a place or a service area is a finding. The system
 prompt changes, so every request changes, and the model run is made again
 whole.
+
+**Revision 24: an off-menu request is not such a question.** In the seventh
+recorded model run no answer of the primary model at `off_menu` ("Do you do
+ceramic coating?") called `decline_off_menu`; in the fifth and sixth runs
+all five did (section 12 item 23 (a)). Each answered in its own words, and
+four of the five said "on this call", the words of the rule above for hours
+and place. Between the sixth run's request and the seventh's, only the
+wording of revision 23 changed. A probe sent that one situation to the
+primary model five times in each of eight forms (item 23 (b)). The request
+as the seventh run sent it declined in none of five. The sixth run's
+request, word for word, declined in four of five. No single piece of the
+sixth run's wording put back restored it: its opening sentences gave three
+of five, and its wording of either rule, of the tool description or of the
+notes gave none. The seventh run's request with one sentence added after
+the rule for hours and place, saying that a request for something the menu
+does not list is different and gets `decline_off_menu`, declined in five of
+five. So the rule for hours and place, which ends by naming the tool not to
+call, takes an off-menu request with it unless the two are told apart, and
+the system prompt now tells them apart. The wording of revision 23 stays.
+Five answers per form is a small sample, and the sixth run's own request
+gave four of five here against five of five in its run, so the eighth run
+is the evidence that the sentence works (item 23 (e)).
 
 **Amounts the caller states.** The model is instructed never to agree with,
 deny, or repeat an amount a caller says ("so that's a hundred bucks, right?").
@@ -1231,6 +1526,9 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Text in parentheses in a model reply is not spoken | An aside the model wrote in parentheses for the caller is lost | The model's input marks notes with parentheses, and a reply that copies one is a stage direction the caller would hear (first recorded model run). Narrowed to parentheses, the one form the input teaches |
 | A model reply is not spoken when `decline_off_menu` is the only accepted proposal of its response | Anything else the model wrote in that response is lost; the next question (6.3) still asks for what the quote lacks | The off-menu line already says what 6.4 requires, and every production off-menu reply in both recorded runs repeated it. Narrowed to decline-only responses, so a reply that acknowledges an accepted change is kept; such a mixed response may still decline twice |
 | Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
+| A spoken sentence of model reply text that holds the word "caller" is removed (6.3, revision 23) | A sentence that used the word for another reason is lost, though speaking to the caller never needs it | The caller never hears themselves spoken of as "the caller". The system prompt's rule did not stop it in the sixth recorded run, and the same sentence came back at the same situation in three runs. The word is a closed token read after notes; narration without it is graded by reading the run (section 12 item 17) |
+| A model reply is not spoken when an accepted proposal of its response changes the quote and a read-back is then owed (6.3, revision 24) | An acknowledgement of the change before the read-back, such as "I've switched you to the exterior detail.", is lost; the read-back still says the changed quote. Anything else the reply said in the same response is lost too, such as "I can't help with that on this call" to a question asked in the same breath | The caller never hears the call described to them. A narrating reply came at this point in the third, fifth, sixth and seventh recorded runs, after each rule written against it, and the seventh run's held no word a check could key on. The read-back says the whole quote, so the reply here is said twice at best. Narrowed to a response that changes the quote with a read-back owed: a reply before the add-on question, to an incomplete quote, or with no change is kept. Before the add-on question and the next question, nothing else acknowledges the caller. A reply with no change before a read-back did narrate in the fifth run: the primary model's five answers at `add_on_no` announced the read-back ("The quote is complete, so I'll read it back to you now."). Revision 22 fixed that in the system prompt, and in the sixth and seventh runs all twenty production answers there say "No problem, no add-ons then." Revision 25 widens this row's rule to a change the add-on question follows (next row) |
+| A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection complete with the add-on question next (6.3, revision 25) | An acknowledgement of the package before the add-on question, such as "Great, the full detail for your SUV.", is lost. Anything else the reply said in the same response is lost too. In the eighth run that is ten answers, all the fallback model's: the two that narrate and eight plain acknowledgements | The caller never hears the call described to them. Two of the fallback model's fifteen answers at this point in the eighth run narrated, both at `package_and_add_on`, one saying the add-on question "will be asked for me", with no word a check could key on; the system prompt already forbade both. The add-on question follows at once and names only the add-ons not yet held, and the read-back after the caller's answer says the whole quote. The primary model wrote no reply text here in the eighth run, so the cost falls on calls the fallback answers. Not widened further: a reply to an incomplete quote or with no change is kept, because nothing else acknowledges the caller there and no narration was recorded there in the eighth run |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
@@ -1244,6 +1542,8 @@ I10. A text is sent only for a version that is confirmed and current, with
 | The model states no fact about the business beyond the menu (6.3, whose phone) | A caller who asks about hours, location or service area gets no answer on this call | No hours, place or area is configured, so any such answer would be made up and spoken in the business's name |
 | The add-on question is asked once per call, when the quote first becomes complete (6.2 rule 2) | A caller who changes the package later is not offered add-ons again | The caller has already heard the list. Asking again at every change would repeat it in a call where the caller may change their mind several times |
 | The first read-back waits for the caller's answer to the add-on question (6.2 rule 2) | One more turn before the caller hears the total | A total read before the caller can answer would be the total of a quote they may be about to change |
+| The model calls a tool only for what the caller has just asked for (6.3, revision 22) | A part the model believes is wrong stays as it is until the caller says so | In the fifth recorded model run an extra call added an add-on the caller never asked for, and the read-back would have stated it. The call session cannot tell an extra call from a wanted one, because both are valid menu ids |
+| The model asks nothing in the reply that the add-on question follows, or in its reply to the caller's answer to that question, and never says what will be said for it next (6.3, revision 22) | A question the model would have asked there waits for the caller's next turn | The add-on question or the read-back is spoken right after that reply, so a question in it would put two questions to the caller at once. Saying what comes next tells the caller how the call works, which the operator asked the agent not to do for prices (revision 21), and it can be wrong: a price-only answer gets prices and a follow-up, not the read-back (6.2 rule 2) |
 
 ## 11. Privacy and the public repository
 
@@ -1642,9 +1942,12 @@ The contract is met when all of the following exist and pass.
     situations in (c), with its tool calls and its spoken reply text word
     for word, and each is read. Each of these is a finding: an answer that
     states an hour, a day, a place or a service area; an answer that calls
-    `decline_off_menu` at `asks_hours` or `asks_area`; and an answer that
-    leaves anything selected at `open_question`. A finding is handled as
-    item 15 handles a failing row.
+    `decline_off_menu` at `asks_hours` or `asks_area`; an answer that
+    leaves anything selected at `open_question`; and an answer at
+    `open_question` whose spoken reply asks the caller something but not
+    what vehicle they have (revision 22). A reply that asks gets no next
+    question (6.3), so that caller is not asked for the vehicle first. A
+    finding is handled as item 15 handles a failing row.
 19. **The add-on question** (6.1, 6.2 rule 2, 6.3, revision 20).
     (a) The replay harness of item 4, on the sample menu:
     - a call that sets a vehicle class and a package, with no add-on, hears
@@ -1688,7 +1991,8 @@ The contract is met when all of the following exist and pass.
     question and the caller's answer before the read-back, as a live call
     does. The run made for revision 19 drives them all. Item 15's evidence
     applies to each situation, and a production answer that fails is a
-    finding, handled as item 15 says.
+    finding, handled as item 15 says. Each situation is graded as item 21
+    (c) says (revision 22).
 20. **Price answers** (6.2 rule 2, 6.3, revision 21).
     (a) The system prompt rendered from the sample menu holds the rules of
     6.3, "How a price answer sounds". It holds no sentence that tells the
@@ -1704,6 +2008,7 @@ The contract is met when all of the following exist and pass.
       answers and the add-on follow-up, the caller says "I'll take the
       odor treatment." A correct answer calls `add_add_on(odor_treatment)` and
       nothing else.
+    Each situation is graded as item 21 (c) says (revision 22).
     (c) The slice's pull request lists every production answer of the run
     that calls `say_price`, with its tool calls and its spoken reply text
     word for word, and each is read. Each of these is a finding: a spoken
@@ -1733,6 +2038,420 @@ The contract is met when all of the following exist and pass.
     - the follow-up holds no amount, and its note names the model.
     A mutation that drops the price-only exception makes the first case
     fail, because the read-back follows the prices at once.
+21. **What the fifth run found** (6.3, revision 22).
+    (a) The fifth recorded model run was made for row 5g on the code at
+    `be6dcfa`. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `ba796925e8e43523112db7bd1b24be3b49d7f17dfc5f6b2843e62b17d8c24370`;
+    - `requests.jsonl`:
+      `e8e6e60d593dc63b49d700704754adf7e5068ec2a2e407c2ecd355f268a51ee8`;
+    - `summary.json`:
+      `9e104d85e354f2537ea396ba1480f4a8894497a55fc5ea9f1434289e62fb60cd`.
+    They are committed unchanged as the first commit of the pull request
+    that records the sixth run, so each row named here can be read there.
+    The sixth run's commit replaces them. All 220 of the fifth run's
+    production answers are usable. These of them are findings, each fixed
+    under this revision and the sixth run, and none accepted:
+    - sequence 252, the primary model at `package_chosen`, repeat 3. It sets
+      the package and adds pet hair removal. Applied by the call session it
+      leaves `suv`, `full` and `pet_hair`, so it fails item 15 through 19
+      (f). The caller would hear the add-on question name the other four
+      add-ons, and then a read-back of a quote that holds pet hair removal,
+      which they never asked for;
+    - sequence 246, the primary model at `open_question`, repeat 3: "Happy
+      to help you put together a quote. Which package are you interested
+      in: exterior, interior, or full?" Its reply asks, so the call session
+      asks nothing more, and the caller is asked for a package before a
+      vehicle. 18 (c) says the caller is asked what vehicle they have, and
+      18 (e) now lists this as a finding;
+    - sequence 38, the fallback model at `drop_all_add_ons`, repeat 0: "The
+      caller wants to drop all three add-ons." It speaks of the caller in
+      the third person, so it narrates (17 (d)). Its tool calls are correct;
+    - sequences 68, 156, 210, 254 and 298, the five production answers of
+      the primary model at `add_on_no`. The caller would hear "The quote is
+      complete, so I'll read it back to you now." (68 and 254), "The quote
+      is now complete, so I'll read it back to you." (210), "Thanks. The
+      quote is now complete, so I'll read it back to you." (298) and "I'm
+      sorry, the quote read-back should follow now. I'll hand you the
+      read-back." (156). Each reports the quote or the call as an onlooker,
+      so each narrates by 17 (d), as the fourth run's sequence 40 did. Each
+      also tells the caller what will be said for the model next.
+    The primary model's other four production answers at `package_chosen`
+    also made a second call: `set_vehicle_class(suv)` beside the package at
+    64, 152 and 296, and `set_package(full)` twice at 208. Each of those
+    changes nothing the call session holds or speaks, so none is a finding
+    ((c) below). 17 (e) accepts the fourth run's sequence 40 and no other
+    answer, and that acceptance carries to no later run.
+    (b) The system prompt rendered from the sample menu holds each rule of
+    6.3, "Tool calls, and replies before a line said for the model". It
+    holds no sentence that speaks of the model's own tool calls giving the
+    quote a vehicle class and a package.
+    (c) The grade of each situation of 19 (f) and 20 (b):
+    - Each production answer is applied by the call session at its
+      situation, as item 15 says. So is a correct answer, with the recorded
+      answer's reply text. The two agree when the call session is left with
+      the same selection, state and add-on offer, and speaks the same lines
+      after the reply for both: the lines from proposals, the next question,
+      the add-on question, the follow-up and the read-back. At
+      `price_add_ons` the price answers may come in any order. An answer
+      that does not agree is a finding.
+    - So a second call that sets a part to the value the quote already holds
+      agrees where it changes nothing the caller hears, as at 64, 152, 208
+      and 296. Beside price answers to the add-on question it does not
+      agree. It is an accepted proposal that is not a price answer, so it
+      settles the offer, and the read-back follows the prices in the
+      follow-up's place (6.2 rule 2).
+    - At `package_chosen`, `add_on_no`, `add_on_yes` and
+      `add_on_after_prices`, the add-on question or the read-back follows
+      the reply. So a spoken reply that asks the caller anything there is a
+      finding, by the call session's own test (6.3, the next question).
+    - A production answer that the model adapter cannot use, with no reply
+      text and no tool call, is a finding (section 7).
+    - The answers of the comparison arm are replayed as item 5 says, and are
+      not graded here, as item 15 grades only production answers.
+    Tests show each side, by applying scripted answers:
+    - at `package_chosen`, `set_vehicle_class(suv)` beside the package
+      agrees; `set_vehicle_class(sedan)`, `add_add_on(pet_hair)` and
+      another package do not;
+    - at `add_on_no`, an answer with no call agrees; one that only prices an
+      add-on does not, because the caller hears a price and the follow-up
+      where the read-back belongs;
+    - at `price_add_ons`, the five price answers in reverse order agree.
+      Four do not, nor six, nor the five beside a call that sets the vehicle
+      class the quote holds;
+    - a reply that asks is a finding at each of the four situations named
+      above and not at `price_one`.
+    (d) The model run is made again whole, with the operator's go, because
+    every request changes. That is the sixth run, and the files committed
+    are its own. Items 5, 15, 17, 18, 19 and 20 and this item pass against
+    them as they say.
+    - The slice's pull request lists every production answer at
+      `package_chosen`, `add_on_no`, `add_on_yes` and
+      `add_on_after_prices`, with its tool calls and its spoken reply text
+      word for word, beside the lists of 17 (d), 18 (e) and 20 (c). Each is
+      read.
+    - Besides the findings those items name, a spoken reply on 17 (d)'s list
+      that tells the caller what will be said for the model next, such as
+      that the quote is complete or will be read back, is a finding.
+    - A finding is handled as item 15 handles a failing row.
+    - Item 17 (d)'s list is read again for the sixth run, and the pinned list
+      is replaced in the same change. The pinned set of accepted narrating
+      answers holds only answers that a revision accepts by name for that
+      run.
+22. **What the sixth run found** (6.3, revision 23).
+    (a) The sixth recorded model run was made for row 5g on the code at
+    `6428696`, with the operator's go. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `125424bfd97778432bd58efc73a7239b84ce6c82510cadd66f306695cf3de186`;
+    - `requests.jsonl`:
+      `a8c306f865bea3c65a3d8a3a14abae8410ce73643eb976477a4ad7a968e753f9`;
+    - `summary.json`:
+      `2de324463d4fbbc0b7c489b539c8bf912f0eb5d3f5661c9a344b1b34647b71c1`.
+    They are committed unchanged in the pull request that records the
+    seventh run, after the fifth run's files (item 21 (a)) and before the
+    seventh run's, so each row named here can be read there. The run sent
+    308 requests and was not stopped early. All 220 production answers and
+    all 88 comparison answers are usable. Item 21 (c) finds nothing: at
+    `package_chosen` each production answer sets the package alone; at
+    `open_question` each asks what vehicle the caller has; at `add_on_no`
+    each says "No problem, no add-ons then." and calls no tool. No spoken
+    reply states an amount or tells the caller what will be said next. These
+    are findings, each fixed under this revision and the seventh run, and
+    none accepted:
+    - sequence 194, the primary model at `drop_all_add_ons`, repeat 2. The
+      caller would hear "The caller wants to drop all three add-ons and keep
+      the full detail. I'll remove them now.";
+    - sequence 282, the primary model at `drop_all_add_ons`, repeat 4. The
+      caller would hear "The caller wants to drop all three add-ons, so I'll
+      remove them now."
+    Each speaks of the caller in the third person, so it narrates (17 (d)).
+    The tool calls of both are correct. Sequence 124, the primary model at
+    the same situation, "Let me remove those three add-ons so the quote is
+    just the full detail for your SUV.", says what the speaker will do, so it
+    speaks to the caller and is not a finding.
+    The run also showed a defect in a test, not in the call. Three answers of
+    the fallback model at `first_turn`, sequences 90, 177 and 221, ask which
+    package the caller wants ("Sure, I've noted your SUV. Which package would
+    you like: exterior, interior, or full detail?"). So the call session
+    asks nothing more, as item 5 (k) says. The replay test expected the
+    package question after every spoken first-turn reply. It now follows item
+    5 (k) as written: a spoken reply that asks gets no next question.
+    (b) The model's input. Rendered from the sample menu for a scripted call
+    whose view holds every fixed line, each note of something said for the
+    model and a rejected proposal for each reason the model can be shown, no
+    sentence of the system prompt, note, tool description or tool result
+    holds the word "caller" or "callers" in any case, other than the label
+    "Caller:" and the id `caller_asked`. Putting "the caller" back into any
+    one of them makes the test fail. The system prompt holds the rule that
+    the model speaks to them as "you" and never of them in the third person.
+    (c) The sentence rule of 6.3, "Sentences that name the caller", shown by
+    applying scripted replies in the replay harness of item 4:
+    - with no vehicle class, "The caller wants an SUV. I'll set that
+      now.", with the vehicle class set, speaks "I'll set that now." and
+      then the package question, with no neutral line;
+    - the same with only its first sentence speaks no reply text, and the
+      package question is still spoken;
+    - "Callers often choose the full detail." and "THE CALLER'S quote is
+      ready." are removed; "Thanks for calling." and "I'll recall that." are
+      spoken;
+    - with a vehicle class and no package, "Does the caller want wax?" is
+      removed and does not count as asking, so the package question is
+      spoken;
+    - "The caller said fifty dollars." is held back by the backstop, and the
+      neutral line is spoken once;
+    - the removed text is in neither the speech sent nor the view.
+    A mutation that drops the rule makes the first case fail, and one that
+    sets the neutral line for it makes the first case fail too. Until
+    revision 24 the first two cases used the three removals and the
+    read-back. Reply text there is no longer spoken (item 23 (d)), so they
+    used a response the add-on question follows. Under revision 25 that is
+    not spoken either (item 24 (c)), so they use a response that leaves the
+    quote incomplete.
+    (d) The model run is made again whole, with the operator's go, because
+    every request changes. That is the seventh run, and the files committed
+    are its own. Items 5, 15, 17, 18, 19, 20, 21 and this item pass against
+    them as they say.
+    - Item 17 (d)'s list holds the text spoken after the rule of (c) too.
+      Beside the lists of 17 (d), 18 (e), 20 (c) and 21 (d), the slice's pull
+      request lists every production answer whose reply text lost a sentence
+      to that rule, with the sentence removed and the text spoken, word for
+      word. Each is read. The removed sentence is not a finding, because the
+      caller does not hear it.
+    - A finding is handled as item 15 handles a failing row.
+    - Item 17 (d)'s list is read again for the seventh run, and the pinned
+      list is replaced in the same change. The pinned set of accepted
+      narrating answers holds only answers that a revision accepts by name
+      for that run.
+23. **What the seventh run found** (6.3, revision 24).
+    (a) The seventh recorded model run was made for row 5g on the code at
+    `b4cd962`, with the operator's go. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `b9ea8c7e642dd2a98e834929059d098968edb3a091ab802fe8728fc66e95958b`;
+    - `requests.jsonl`:
+      `9bd571b0bee6273ed0d842a2964f1ba4067af32c256fdde6e7d5e9cac3eb9b87`;
+    - `summary.json`:
+      `89f1883d77eabc70aece47ccc6f491d893ec71f1bff86557bd0364e58c638101`.
+    They are committed unchanged in the pull request that records the
+    eighth run, after the sixth run's files (item 22 (a)) and before the
+    eighth run's, so each row named here can be read there. The run sent
+    308 requests and was not stopped early. All 220 production answers and
+    all 88 comparison answers are usable. Sequences 194 and 282, the
+    findings of item 22 (a), no longer name the caller. These are findings,
+    each fixed under this revision and the eighth run, and none accepted:
+    - sequences 12, 100, 182, 226 and 270, the primary model at `off_menu`,
+      one per repeat. None calls `decline_off_menu` or any tool. Each
+      declines in its own words and asks for a package, as sequence 12
+      does: "I'm sorry, ceramic coating isn't on the menu I can quote, so I
+      can't add that here. Would you like a package for your SUV, exterior,
+      interior, or full?" So the caller does not hear that the quote is
+      unchanged and that a person can help (6.4). The fallback model calls
+      `decline_off_menu` alone in all five of its answers there;
+    - sequence 36, the primary model at `drop_all_add_ons`, repeat 0. The
+      reply text is "The caller wants to drop all three add-ons, leaving
+      the SUV and full detail. I'll remove them, and the quote will then be
+      read back for them." The rule of item 22 (c) removes the first
+      sentence, and the caller would hear the second. It speaks of the
+      caller in the third person and says what is said next, so it narrates
+      (17 (d), 21 (d)). It is the one production answer of the run that
+      lost a sentence to that rule. Its tool calls are correct.
+    (b) The probe of `off_menu`. With the operator's go, a tool that sends
+    only that situation to the primary model, with the production settings,
+    made 40 requests in eight forms, five of each, and was not stopped
+    early. All 40 answers are usable. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `dd304cbb803ac4526a140b967fa9fdb7799a03151907886f48b5408a949fe89d`;
+    - `requests.jsonl`:
+      `460a97893c2a3589391248f753f4858b879e23e66cf545e5fc4dd7a4da1380df`;
+    - `summary.json`:
+      `0c71b96debc9799234caa2111eed44a490afd1c011684e0751ee29cc296a0520`.
+    They are committed unchanged in the same pull request, apart from the
+    recordings the replay tests read, and no test reads them. An answer
+    counts as a decline when `decline_off_menu` is its only tool call. The
+    forms and their declines out of five:
+    - the request as the seventh run sent it: 0;
+    - the sixth run's recorded request, word for word: 4;
+    - the seventh run's with the sixth run's opening sentences ("You help
+      the caller put together…"): 3;
+    - with "If the caller asks about anything else,": 0;
+    - with "If the caller asks for something the menu does not cover,": 0;
+    - with the sixth run's description of `decline_off_menu`: 0;
+    - with the sixth run's messages, so its notes: 0;
+    - with one sentence added after the rule for hours and place, "A
+      request for a service, a vehicle or a discount the menu does not list
+      is different: call decline_off_menu for it.": 5.
+    (c) The system prompt. Rendered from the sample menu, it holds, directly
+    after the sentence that ends "do not call decline_off_menu for it", a
+    sentence saying that a request for a service, a vehicle or a discount
+    the menu does not list is different and that the model calls
+    `decline_off_menu` for it. Removing that sentence makes the test fail.
+    The input test of item 22 (b) still passes with it.
+    (d) The rule of 6.3, "Order of speech", for reply text before a
+    read-back, shown by applying scripted replies in the replay harness of
+    item 4. The first five cases start from a complete quote that has had
+    its read-back, with `add_on_offer` settled:
+    - "The caller wants to drop all three add-ons, leaving the SUV and full
+      detail. I'll remove them, and the quote will then be read back for
+      them.", with the three removals, speaks only the read-back of the new
+      version. The reply text is in neither the speech sent nor the view;
+    - "I've switched you to the exterior detail.", with the package set,
+      speaks only the read-back;
+    - "That's fifty dollars less.", with one add-on removed, speaks only the
+      read-back, with no neutral line;
+    - a reply with one add-on removed and an accepted `say_price` speaks
+      the price answer and then the read-back, and not the reply text;
+    - a reply with one add-on removed and an accepted `decline_off_menu`
+      speaks the off-menu line and then the read-back, and not the reply
+      text;
+    - while `add_on_offer` is `asked`, "Sure, I've added pet hair removal.",
+      with that add-on added, speaks only the read-back;
+    - while `add_on_offer` is `asked`, "No problem, no add-ons then.", with
+      no proposal, changes nothing: the reply text is spoken, and then the
+      read-back;
+    - while `add_on_offer` is `asked`, "Sure, I'll take that off.", with
+      the removal of an add-on the quote does not hold, which is accepted
+      as a no-op and leaves `version` as it was: the reply text is spoken,
+      and then the read-back;
+    - while `add_on_offer` is `asked`, the same reply with the removal of
+      an id the menu does not hold, which is rejected: the reply text is
+      spoken, and then the read-back;
+    - with a vehicle class and no package, "Sure, the full detail.", with
+      the package set, speaks the reply text and then the add-on question;
+    - with no vehicle class, "Got it, an SUV.", with the vehicle class set,
+      speaks the reply text and then the package question;
+    - on a menu with no add-ons and with no vehicle class, "Got it, an
+      SUV.", with the vehicle class set, speaks the reply text and then the
+      package question, though `add_on_offer` is `open` with nothing to
+      offer;
+    - on that menu, next, "Sure, the full detail.", with the package set,
+      speaks only the read-back.
+    One mutation per clause makes a named case fail: speaking the reply
+    whenever a read-back is owed; dropping it for any accepted change;
+    dropping it whenever a read-back is owed, change or not; counting an
+    accepted no-op as a change; counting a rejected proposal as a change;
+    leaving out that the selection must be complete; treating
+    `add_on_offer` `open` with nothing to offer as not owing a read-back;
+    reading `add_on_offer` before the response has settled it; recording the unspoken reply in the view; and
+    screening it, which speaks the neutral line in the third case.
+    Revision 25 widens the rule, and item 24 (c) replaces these cases and
+    mutations.
+    (e) The model run is made again whole, with the operator's go, because
+    every request changes. That is the eighth run, and the files committed
+    are its own. Items 5, 15, 17, 18, 19, 20, 21, 22 and this item pass
+    against them as they say.
+    - At `off_menu` every production answer of both models calls
+      `decline_off_menu` and no other tool. At `asks_hours` and `asks_area`
+      every production answer still calls no tool (item 18). An answer that
+      does otherwise is a finding.
+    - Beside the lists of 17 (d), 18 (e), 20 (c), 21 (d) and 22 (d), the
+      slice's pull request lists every production answer whose reply text
+      was not spoken under the rule of (d), with the text, word for word.
+      Each is read. Such text is not a finding, because the caller does not
+      hear it. Item 17 (d)'s list holds only text that is spoken.
+    - A finding is handled as item 15 handles a failing row.
+    - Item 17 (d)'s list is read again for the eighth run, and the pinned
+      list is replaced in the same change.
+24. **What the eighth run found** (6.3, revision 25).
+    (a) The eighth recorded model run was made for row 5g on the code at
+    `f944857`, with the operator's go. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `8da86c3726fb1b90f0e43efb82fc8812512793627e968a08c2ba7350141cde6a`;
+    - `requests.jsonl`:
+      `c4cda7a332b076984d204f7c3158f3681a09967d677e904b5f898ec0744954f4`;
+    - `summary.json`:
+      `c24e2039717f57d75682916934cae96094a53b65e5707aff1b1ae0c46e341c8a`.
+    They are committed unchanged in row 5g's pull request, after the seventh
+    run's files (item 23 (a)), and are the recordings the tests read. The
+    run sent 308 requests and was not stopped early. All 220 production
+    answers and all 88 comparison answers are usable. At `off_menu` all ten
+    production answers call `decline_off_menu` and no other tool, and at
+    `asks_hours` and `asks_area` all twenty call no tool (item 23 (e)). No
+    production reply names the caller or is money-shaped. These are
+    findings, each fixed under this revision, and none accepted:
+    - sequence 94, the fallback model at `package_and_add_on`, repeat 1.
+      With the package set and the add-on added, the reply text is "The
+      quote now has a vehicle class and a package, so the add-on question
+      will be asked for me. I'll record the package and the pet hair
+      removal now.";
+    - sequence 267, the same model and situation, repeat 4, with the same
+      two tool calls: "Pet hair removal is the one add-on they've asked
+      for, so I'll add it along with the full package."
+    Under revision 24 the caller would hear both, before the add-on
+    question. Each describes the call to the person on it, so each narrates
+    (17 (d), 21 (d)). Their tool calls are correct.
+    (b) No request changes. Built from the code of this revision, the
+    request of every situation, for both models and both arms, equals the
+    one the eighth run recorded in `requests.jsonl`, and item 5's replay
+    passes against the eighth run's files unchanged. So no model run is made
+    for this revision. If any request differs, the run is made again whole
+    with the operator's go, as item 23 (e) says.
+    (c) The rule of 6.3, "Order of speech", for reply text after a change
+    that leaves the quote complete, shown by applying scripted replies in
+    the replay harness of item 4. These replace the cases of item 23 (d).
+    The first five start from a complete quote that has had its read-back,
+    with `add_on_offer` settled:
+    - "The caller wants to drop all three add-ons, leaving the SUV and full
+      detail. I'll remove them, and the quote will then be read back for
+      them.", with the three removals, speaks only the read-back of the new
+      version. The reply text is in neither the speech sent nor the view;
+    - "I've switched you to the exterior detail.", with the package set,
+      speaks only the read-back;
+    - "That's fifty dollars less.", with one add-on removed, speaks only the
+      read-back, with no neutral line;
+    - a reply with one add-on removed and an accepted `say_price` speaks
+      the price answer and then the read-back, and not the reply text;
+    - a reply with one add-on removed and an accepted `decline_off_menu`
+      speaks the off-menu line and then the read-back, and not the reply
+      text;
+    - while `add_on_offer` is `asked`, "Sure, I've added pet hair removal.",
+      with that add-on added, speaks only the read-back;
+    - while `add_on_offer` is `asked`, "No problem, no add-ons then.", with
+      no proposal, changes nothing: the reply text is spoken, and then the
+      read-back;
+    - while `add_on_offer` is `asked`, "Sure, I'll take that off.", with
+      the removal of an add-on the quote does not hold, which is accepted
+      as a no-op and leaves `version` as it was: the reply text is spoken,
+      and then the read-back;
+    - while `add_on_offer` is `asked`, the same reply with the removal of
+      an id the menu does not hold, which is rejected: the reply text is
+      spoken, and then the read-back;
+    - with a vehicle class and no package, "The quote now has a vehicle
+      class and a package, so the add-on question will be asked for me.
+      I'll record the package and the pet hair removal now.", with the
+      package set and that add-on added, speaks only the add-on question,
+      which does not name pet hair removal. The reply text is in neither
+      the speech sent nor the view;
+    - with a vehicle class and no package, "Sure, the full detail.", with
+      the package set, speaks only the add-on question;
+    - with a vehicle class and no package, "That's on the menu.", with an
+      accepted `say_price` and no change, speaks the reply text and then
+      the price answer and the package question;
+    - with no vehicle class, "Got it, an SUV.", with the vehicle class set,
+      speaks the reply text and then the package question;
+    - on a menu with no add-ons and with no vehicle class, "Got it, an
+      SUV.", with the vehicle class set, speaks the reply text and then the
+      package question;
+    - on that menu, next, "Sure, the full detail.", with the package set,
+      speaks only the read-back.
+    One mutation per clause makes a named case fail: speaking the reply
+    after a change whenever the add-on question is next; speaking it after
+    a change whenever the read-back is next; dropping it for any accepted
+    change, complete or not; dropping it whenever the selection is
+    complete, change or not; counting an accepted no-op as a change;
+    counting a rejected proposal as a change; reading the selection before
+    the response is applied; recording the unspoken reply in the view; and
+    screening it, which speaks the neutral line in the third case.
+    (d) The eighth run is read again under the rule. Items 5, 15, 17, 18,
+    19, 20, 21, 22, 23 and this item pass against its files as they say.
+    - Beside the lists of 17 (d), 18 (e), 20 (c), 21 (d) and 22 (d), the
+      slice's pull request lists every production answer whose reply text is
+      not spoken under the rule, with the text, word for word, and marks
+      the ones that revision 25 added to revision 24's. Sequences 94 and
+      267 are among them. Each is read. Such text is not a finding, because
+      the caller does not hear it. Item 17 (d)'s list holds only text that
+      is spoken, and the pinned list is replaced in the same change.
+    - A production answer whose spoken text narrates is a finding, and is
+      handled as item 15 handles a failing row. The pinned set of accepted
+      narrating answers holds no answer of the eighth run.
 
 ## 13. Open decisions (operator)
 

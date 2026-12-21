@@ -4,6 +4,7 @@ as a marker, `say_price` answers from the template, and the backstop holds
 back money-shaped model sentences."""
 
 import dataclasses
+import json
 import typing
 from itertools import combinations
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 
 from phone_quote_agent import model_view
 from phone_quote_agent.amounts import amount_words
-from phone_quote_agent.menu import load_menu
+from phone_quote_agent.menu import load_menu, parse_menu
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
@@ -42,6 +43,7 @@ from phone_quote_agent.reply_screen import (
 from phone_quote_agent.session import (
     MODEL_HANDOFF_REASONS,
     AddAddOn,
+    AddOnOffer,
     CallSession,
     Confirm,
     DeclineOffMenu,
@@ -292,9 +294,9 @@ def test_templated_money_appears_in_the_view_only_as_its_marker(call):
         1, "How much is pet hair removal?"
     )
     assert CallerSpeech(5, "So a hundred bucks?") in view
+    # Turn 3 completed the quote, so its "Got it." was not spoken (6.3).
     assert [e.text for e in view if isinstance(e, ModelReply)] == [
         "Sure.",
-        "Got it.",
         "Let me read it again.",
         "Great.",
     ]
@@ -314,12 +316,18 @@ def test_events_are_recorded_when_sent_not_when_played(call):
     take = call._take
     take(call.session.on_client_speaking_on())
     take(call.session.on_prompt("An SUV, full detail.", last=True))
-    take(call.session.on_model_result(1, 1, [SetVehicleClass("suv"), SetPackage("full")], "Okay."))
-    # "Okay." has been sent and not yet reported played; the add-on question,
-    # in the read-back's place, waits behind it.
-    assert ModelReply(1, "Okay.") in call.session.view
+    take(
+        call.session.on_model_result(
+            1, 1, [SetVehicleClass("suv"), SetPackage("full"), SayPrice("pet_hair")], "Okay."
+        )
+    )
+    # The price answer has been sent and not yet reported played; the add-on
+    # question, in the read-back's place, waits behind it. The response
+    # completed the quote, so its "Okay." is not spoken (6.3).
+    assert [s.kind for s in call.sent] == [SpeechKind.PRICE]
+    assert PriceSpoken("pet_hair", "suv") in call.session.view
     assert not any(isinstance(e, AddOnsOffered) for e in call.session.view)
-    take(call.session.on_tokens_played("Okay."))
+    take(call.session.on_tokens_played(call.sent[-1].text))
     take(call.session.on_agent_speaking_off())
     every_add_on = tuple(item.id for item in call.menu.add_ons)
     assert call.session.view[-1] == AddOnsOffered(every_add_on)  # sent, not yet heard
@@ -328,6 +336,7 @@ def test_events_are_recorded_when_sent_not_when_played(call):
     take(call.session.on_client_speaking_on())
     take(call.session.on_prompt("No, that's all.", last=True))
     take(call.session.on_model_result(2, 1, [], "Fine."))
+    assert ModelReply(2, "Fine.") in call.session.view
     assert not any(isinstance(e, QuoteRead) for e in call.session.view)
     take(call.session.on_tokens_played("Fine."))
     take(call.session.on_agent_speaking_off())
@@ -584,7 +593,26 @@ def test_screen_reply_joins_what_is_left_with_single_spaces():
 # --- (f) order of speech -----------------------------------------------------------------
 
 
-def test_order_reply_text_then_neutral_then_proposal_lines_then_the_add_on_question(call):
+def test_order_reply_text_then_neutral_then_proposal_lines_then_the_next_question(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn(
+        "Boats? And how much is pet hair, and the clay bar?",
+        [SayPrice("pet_hair"), DeclineOffMenu(), SayPrice("clay_wax")],
+        "Sure thing. That is 40 dollars.",
+    )
+    assert _kinds(says) == [
+        SpeechKind.MODEL_REPLY,
+        SpeechKind.NEUTRAL,
+        SpeechKind.PRICE,
+        SpeechKind.OFF_MENU,
+        SpeechKind.PRICE,
+        SpeechKind.ASK_PACKAGE,
+    ]
+    assert says[0].text == "Sure thing."
+    assert "Pet hair" in says[2].text and "Clay bar" in says[4].text
+
+
+def test_order_proposal_lines_then_the_add_on_question_in_the_read_backs_place(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn(
         "Full detail. Boats? And how much is pet hair?",
@@ -592,21 +620,32 @@ def test_order_reply_text_then_neutral_then_proposal_lines_then_the_add_on_quest
         "Sure thing. That is 40 dollars.",
     )
     # The quote is complete for the first time: the add-on question is sent
-    # after all of the response's speech, in the read-back's place (6.3).
+    # after all of the response's speech, in the read-back's place. The
+    # change completed the quote, so the reply text is not spoken, and
+    # nothing is held back from it (6.3).
     assert _kinds(says) == [
-        SpeechKind.MODEL_REPLY,
-        SpeechKind.NEUTRAL,
         SpeechKind.PRICE,
         SpeechKind.OFF_MENU,
         SpeechKind.PRICE,
         SpeechKind.ASK_ADD_ONS,
     ]
-    assert says[0].text == "Sure thing."
-    assert "Pet hair" in says[2].text and "Clay bar" in says[4].text
     assert call.session.state is State.COLLECTING
-    # The answer's reply, then the read-back.
-    says = call.turn("No, that's all.", [], "Okay.")
-    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+
+
+def test_order_reply_text_then_proposal_lines_then_the_read_back(call):
+    call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert call.session.add_on_offer is AddOnOffer.ASKED
+    says = call.turn(
+        "No. Do you do boats? What's the exterior detail?",
+        [DeclineOffMenu(), SayPrice("exterior")],
+        "Okay.",
+    )
+    assert _kinds(says) == [
+        SpeechKind.MODEL_REPLY,
+        SpeechKind.OFF_MENU,
+        SpeechKind.PRICE,
+        SpeechKind.READ_BACK,
+    ]
     assert call.session.state is State.READ_BACK
 
 
@@ -1125,24 +1164,23 @@ def _texts_heard_and_viewed(call):
     return [s.text for s in call.sent] + replies
 
 
+WANTS_FULL = "The caller wants the full detail."
+WANTS_SUV = "The caller wants an SUV."
+
+
 def test_a_sentence_naming_the_caller_is_removed_and_the_rest_is_spoken(call):
-    _read_back_with_three_add_ons(call)
-    says = call.turn(
-        "Never mind the add-ons, just the full detail.",
-        REMOVE_ALL,
-        f"{DROP_ALL} I'll remove them now.",
-    )
-    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
-    assert says[0].text == "I'll remove them now."
-    assert ModelReply(call.session.turn, "I'll remove them now.") in call.session.view
+    # The quote stays incomplete, so reply text is spoken (item 24 (c)).
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], f"{WANTS_SUV} I'll set that now.")
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]
+    assert says[0].text == "I'll set that now."
+    assert ModelReply(call.session.turn, "I'll set that now.") in call.session.view
     assert FixedLineSpoken("neutral") not in call.session.view
     assert not any("caller" in text.lower() for text in _texts_heard_and_viewed(call))
 
 
 def test_a_reply_that_only_names_the_caller_speaks_no_reply_text(call):
-    _read_back_with_three_add_ons(call)
-    says = call.turn("Never mind the add-ons, just the full detail.", REMOVE_ALL, DROP_ALL)
-    assert _kinds(says) == [SpeechKind.READ_BACK]
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], WANTS_SUV)
+    assert _kinds(says) == [SpeechKind.ASK_PACKAGE]
     assert not [e for e in call.session.view if isinstance(e, ModelReply)]
     assert FixedLineSpoken("neutral") not in call.session.view
 
@@ -1242,3 +1280,163 @@ def test_the_word_inside_a_note_goes_with_the_note(call):
 )
 def test_the_screened_reply_for_a_sentence_naming_the_caller(reply, text, held_back, asks):
     assert screen_reply(reply) == ScreenedReply(text, held_back, asks)
+
+
+# --- item 24 (c): reply text after a change that leaves the quote complete --------------
+
+NARRATED = (
+    "The caller wants to drop all three add-ons, leaving the SUV and full detail. "
+    "I'll remove them, and the quote will then be read back for them."
+)
+
+
+def _replies_viewed(call):
+    return [e.text for e in call.session.view if isinstance(e, ModelReply)]
+
+
+def _only_the_read_back(call, says, reply):
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert reply not in _texts_heard_and_viewed(call)
+    assert FixedLineSpoken("neutral") not in call.session.view
+
+
+def _to_the_add_on_question(call):
+    says = call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert call.session.add_on_offer is AddOnOffer.ASKED
+
+
+def test_a_reply_that_narrates_a_change_before_the_read_back_is_not_spoken(call):
+    _read_back_with_three_add_ons(call)
+    version = call.session.version
+    says = call.turn("Never mind the add-ons.", REMOVE_ALL, NARRATED)
+    _only_the_read_back(call, says, NARRATED)
+    assert call.session.version > version
+    assert _replies_viewed(call) == []
+    assert not any("read back" in text for text in _texts_heard_and_viewed(call))
+
+
+def test_an_acknowledged_change_before_the_read_back_speaks_only_the_read_back(call):
+    _read_back_with_three_add_ons(call)
+    reply = "I've switched you to the exterior detail."
+    _only_the_read_back(
+        call, call.turn("Exterior instead.", [SetPackage("exterior")], reply), reply
+    )
+    assert _replies_viewed(call) == []
+
+
+def test_a_money_reply_before_the_read_back_brings_no_neutral_line(call):
+    _read_back_with_three_add_ons(call)
+    reply = "That's fifty dollars less."
+    says = call.turn("Drop the pet hair.", [RemoveAddOn("pet_hair")], reply)
+    _only_the_read_back(call, says, reply)
+    assert NEUTRAL not in [s.text for s in call.sent]
+
+
+def test_a_price_answer_beside_a_change_is_spoken_before_the_read_back(call):
+    _read_back_with_three_add_ons(call)
+    reply = "Sure, I've taken that off."
+    says = call.turn(
+        "Drop the pet hair. What's the clay bar?",
+        [RemoveAddOn("pet_hair"), SayPrice("clay_wax")],
+        reply,
+    )
+    assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.READ_BACK]
+    assert reply not in _texts_heard_and_viewed(call)
+
+
+def test_a_decline_beside_a_change_is_spoken_before_the_read_back(call):
+    _read_back_with_three_add_ons(call)
+    reply = "I've taken that off, and we don't do boats."
+    says = call.turn(
+        "Drop the pet hair. Do you do boats?", [RemoveAddOn("pet_hair"), DeclineOffMenu()], reply
+    )
+    assert _kinds(says) == [SpeechKind.OFF_MENU, SpeechKind.READ_BACK]
+    assert reply not in _texts_heard_and_viewed(call)
+
+
+def test_an_add_on_added_in_answer_to_the_question_speaks_only_the_read_back(call):
+    _to_the_add_on_question(call)
+    reply = "Sure, I've added pet hair removal."
+    _only_the_read_back(call, call.turn("Pet hair.", [AddAddOn("pet_hair")], reply), reply)
+    assert call.session.add_on_offer is AddOnOffer.SETTLED
+
+
+@pytest.mark.parametrize(
+    ("proposals", "reply", "accepted"),
+    [
+        ([], "No problem, no add-ons then.", []),
+        ([RemoveAddOn("pet_hair")], "Sure, I'll take that off.", [True]),
+        ([RemoveAddOn("tinting")], "Sure, I'll take that off.", [False]),
+    ],
+    ids=["no-proposal", "accepted-no-op", "rejected"],
+)
+def test_a_reply_with_no_change_before_the_read_back_is_spoken(call, proposals, reply, accepted):
+    _to_the_add_on_question(call)
+    version = call.session.version
+    says = call.turn("No thanks.", proposals, reply)
+    assert [(s.kind, s.text) for s in says[:1]] == [(SpeechKind.MODEL_REPLY, reply)]
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+    assert call.session.version == version
+    assert [o.accepted for o in _outcomes(call) if o.turn == call.session.turn] == accepted
+    assert _replies_viewed(call) == [reply]
+
+
+# Sequence 94 of the eighth run, word for word (item 24 (a)).
+NARRATED_BEFORE_THE_QUESTION = (
+    "The quote now has a vehicle class and a package, so the add-on question will be "
+    "asked for me. I'll record the package and the pet hair removal now."
+)
+
+
+def test_a_reply_that_narrates_a_change_before_the_add_on_question_is_not_spoken(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn(
+        "The full package. I have a dog, so pet hair removal too.",
+        [SetPackage("full"), AddAddOn("pet_hair")],
+        NARRATED_BEFORE_THE_QUESTION,
+    )
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert "pet hair" not in says[0].text.lower()
+    assert _replies_viewed(call) == []
+    assert NARRATED_BEFORE_THE_QUESTION not in _texts_heard_and_viewed(call)
+    assert not any("asked for me" in text for text in _texts_heard_and_viewed(call))
+    assert FixedLineSpoken("neutral") not in call.session.view
+
+
+def test_an_acknowledged_package_before_the_add_on_question_speaks_only_the_question(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    reply = "Sure, the full detail."
+    says = call.turn("Full.", [SetPackage("full")], reply)
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert reply not in _texts_heard_and_viewed(call)
+    assert _replies_viewed(call) == []
+
+
+def test_a_price_answer_with_no_change_keeps_its_reply(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    reply = "That's on the menu."
+    says = call.turn("How much is the full detail?", [SayPrice("full")], reply)
+    assert [(s.kind, s.text) for s in says[:1]] == [(SpeechKind.MODEL_REPLY, reply)]
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]
+    assert _replies_viewed(call) == [reply]
+
+
+def test_a_reply_to_an_incomplete_quote_is_spoken(call):
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.MODEL_REPLY, "Got it, an SUV."),
+        (SpeechKind.ASK_PACKAGE, package_question([i.label for i in call.menu.packages])),
+    ]
+
+
+def test_on_a_menu_with_no_add_ons_the_reply_is_dropped_only_once_the_quote_is_complete(raw_menu):
+    raw_menu["add_ons"] = []
+    raw_menu["add_on_price_cents"] = {}
+    call = Call(parse_menu(json.dumps(raw_menu)))
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
+    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    reply = "Sure, the full detail."
+    _only_the_read_back(call, call.turn("Full.", [SetPackage("full")], reply), reply)
+    assert _replies_viewed(call) == ["Got it, an SUV."]
