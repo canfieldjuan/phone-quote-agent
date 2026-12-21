@@ -13,17 +13,44 @@ Revision 23 was accepted by the operator at `2f3e39e` (merged as
 Revision 24 was accepted by the operator at `b08991d` (merged as
 `ec354bd`) on 2026-12-20: "Yes, I accept". Revision 25 was accepted by the
 operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
-Revision 26, this text, corrects one sentence of section 12 item 23 (b) and
-changes nothing else. The operator accepted that correction as it was
-described to him, before this text was written, on 2026-12-20: "Yes I
-accept".
-Item 23 (b) said of the off-menu probe's files that no test reads them. The
-replay tests do not. One test of the probe tool now reads them, to check
-that the tool rebuilds the requests the probe sent, so the sentence says
-that.
+Revision 26 was accepted by the operator, as the correction was described
+to him before its text was written, on 2026-12-20: "Yes I accept" (merged
+as `3115d75`). Revision 27, this text, was accepted by the operator at
+`84d6ca6` on 2026-12-21: "yes i accept".
+Revision 27 fixes the off-menu line where it says something false. The
+operator was shown what was left after row 5g and answered on 2026-12-21:
+"Let's clean up, and tackle issue 73".
+- When one model response holds an accepted `decline_off_menu` and an
+  accepted change, the caller hears that the current quote has not changed,
+  and then a read-back or a question about a quote that has just changed.
+  The note of that line in the model's input says the same. No recorded
+  answer does this; it was found in the review of revision 24. The off-menu
+  line now has two forms (6.4). A response that changes the quote speaks
+  the second, which says nothing about whether the quote changed. A
+  response that does not change it speaks the line as before, word for
+  word.
+- Section 6.4 said that a response with an accepted change beside the
+  decline keeps its reply. Since revisions 24 and 25 it does not when the
+  change leaves the quote complete (6.3, order of speech), and 6.4 now
+  says so.
+- The paragraph below on revision 25 said the eighth run's files were not
+  yet committed to main. They are on main since row 5g merged, and the
+  paragraph says so. The paragraphs on revisions 23 and 24 said the same of
+  the sixth and seventh runs. Those files were replaced by the eighth
+  run's before row 5g merged, so the paragraphs now say that they were not
+  committed to main and where they are.
+The first form and its note do not change, and no scripted history of the
+run tool holds a decline, so no request changes and no model run is made
+for this revision (section 12 item 25 (b)). The operator can still order
+one. Section 10 gets no row: this revision restricts nothing.
+Revision 26 corrected one sentence of section 12 item 23 (b) and changed
+nothing else. Item 23 (b) said of the off-menu probe's files that no test
+reads them. The replay tests do not. One test of the probe tool reads them,
+to check that the tool rebuilds the requests the probe sent, so the
+sentence says that.
 Revision 25 fixes what the eighth recorded model run showed. That run is the
-one revision 24 required, made for row 5g; its files are not yet committed
-to main (section 12 item 24 (a)). Both fixes of revision 24 held in it. It
+one revision 24 required, made for row 5g; its files are on main since row
+5g merged (section 12 item 24 (a)). Both fixes of revision 24 held in it. It
 showed one thing more, and the operator was asked whether to fix it or to
 accept it by name, and answered on 2026-12-20: "Fix the rerun chief".
 - Two answers of the fallback model, to a caller who names a package and an
@@ -45,8 +72,9 @@ requests. The eighth run's files are therefore the evidence, read again
 under the rule (item 24 (b) and (d)), and no model run is made for this
 revision. The operator can still order one.
 Revision 24 fixes what the seventh recorded model run showed. That run is
-the one revision 23 required, made for row 5g; its files are not yet
-committed to main (section 12 item 23 (a)). It showed two things, and the
+the one revision 23 required, made for row 5g; its files were not
+committed to main and are in the history of row 5g's pull request (section
+12 item 23 (a)). It showed two things, and the
 operator was asked whether to fix them, knowing it needs one more model run,
 or to accept them, and answered on 2026-12-19: "Fix and rerun".
 - At `off_menu` no answer of the primary model called `decline_off_menu`.
@@ -67,8 +95,9 @@ or to accept them, and answered on 2026-12-19: "Fix and rerun".
 Every request changes, so the model run is made again whole: the eighth
 recorded model run is the one this revision requires (item 23 (e)).
 Revision 23 fixes what the sixth recorded model run showed. That run is the
-one revision 22 required, made for row 5g; its files are not yet committed to
-main (section 12 item 22 (a)). Two answers of the primary model, to a caller
+one revision 22 required, made for row 5g; its files were not committed to
+main and are in the history of row 5g's pull request (section 12 item
+22 (a)). Two answers of the primary model, to a caller
 who drops all three add-ons, began "The caller wants to drop all three
 add-ons", and the caller would hear it. The same opening was heard at that
 situation in the third and the fifth runs. The operator was asked whether to
@@ -1306,9 +1335,27 @@ proposal with no recorded name, as the fixed line of 6.3), and nothing
 else changes. Proposals from one model response are applied in order; a
 rejected one does not stop later ones.
 
-`decline_off_menu` makes the call session speak a fixed line: it cannot quote
-that, the current quote is unchanged, and a person can help if the caller
-wants. It changes no state. Requests outside the menu (a boat, an RV, a second
+`decline_off_menu` makes the call session speak a fixed line, the off-menu
+line. It changes no state. The line has two forms, and the response the
+decline came in decides which (revision 27):
+- When no accepted proposal of the response changes the quote, the line
+  says that it cannot quote that, that the current quote is unchanged, and
+  that a person can help if the caller wants. This is the first form.
+- When an accepted proposal of the response changes the quote, the line
+  says that it cannot quote that and that a person can help if the caller
+  wants, and nothing about whether the quote changed. This is the second
+  form. What the quote now holds is said by the read-back or by the
+  question that comes next.
+
+A proposal changes the quote when it increments `version` (section 4), as in
+6.3, order of speech: an accepted no-op does not, and neither does a
+rejected proposal. The response is read whole, so a change applied after the
+decline counts as one applied before it does. Each form has its own note in
+the model's input (6.3, whose voice), and the note says what that form said:
+only the first form's note tells the model that it said the quote had not
+changed.
+
+Requests outside the menu (a boat, an RV, a second
 vehicle, a discount) never get an improvised price and never end the quote in
 progress. When `decline_off_menu` is the only accepted proposal of its
 response, the reply text of that response is not spoken and not recorded
@@ -1316,7 +1363,9 @@ response, the reply text of that response is not spoken and not recorded
 recorded model runs, all ten production answers to an off-menu request were
 decline-only responses. In the first run all ten also declined in their own
 reply text; in the second, nine did and one wrote no reply. A response that
-also makes an accepted change keeps its reply, and may still decline twice.
+also makes an accepted change keeps its reply when the change leaves the
+quote incomplete, and may still decline twice. When the change leaves the
+quote complete, its reply is not spoken (6.3, order of speech).
 
 ### 6.5 SMS
 
@@ -1681,7 +1730,8 @@ The contract is met when all of the following exist and pass.
    off-menu line and nothing from the reply, with no neutral line, and
    records no model reply. A rejected proposal beside the decline does not
    change this. The same reply and decline with an accepted
-   `set_vehicle_class` speaks the reply, then the off-menu line. Every
+   `set_vehicle_class` speaks the reply, then the off-menu line in its
+   second form (6.4, revision 27). Every
    recorded off-menu answer, replayed through the call session,
    speaks the off-menu line once, no reply text, and then the package
    question.
@@ -2410,8 +2460,8 @@ The contract is met when all of the following exist and pass.
     - a reply with one add-on removed and an accepted `say_price` speaks
       the price answer and then the read-back, and not the reply text;
     - a reply with one add-on removed and an accepted `decline_off_menu`
-      speaks the off-menu line and then the read-back, and not the reply
-      text;
+      speaks the off-menu line, in its second form since revision 27, and
+      then the read-back, and not the reply text;
     - while `add_on_offer` is `asked`, "Sure, I've added pet hair removal.",
       with that add-on added, speaks only the read-back;
     - while `add_on_offer` is `asked`, "No problem, no add-ons then.", with
@@ -2462,6 +2512,50 @@ The contract is met when all of the following exist and pass.
     - A production answer whose spoken text narrates is a finding, and is
       handled as item 15 handles a failing row. The pinned set of accepted
       narrating answers holds no answer of the eighth run.
+25. **The off-menu line beside a change** (6.4, revision 27).
+    (a) The two forms of the off-menu line, shown by applying scripted
+    replies in the replay harness of item 4 on the sample menu. Each case
+    also reads the note of the line in the model's next input.
+    - with a vehicle class and no package, `decline_off_menu` alone speaks
+      the first form and then the package question. The line and its note
+      are the ones before this revision, word for word;
+    - with a complete quote that has had its read-back, `decline_off_menu`
+      and then the removal of an add-on the quote holds speaks the second
+      form and then the read-back of the new version. Nothing sent says the
+      quote is unchanged, and neither does the note;
+    - the same two proposals in the other order speak the same;
+    - with no vehicle class, `decline_off_menu` and an accepted
+      `set_vehicle_class` speaks the second form and then the package
+      question: a change that leaves the quote incomplete counts;
+    - with a complete quote, `decline_off_menu` beside the removal of an id
+      the menu does not hold, which is rejected, speaks the first form;
+    - with a complete quote, `decline_off_menu` beside the removal of an
+      add-on the quote does not hold, which is accepted as a no-op and
+      leaves `version` as it was, speaks the first form;
+    - with a vehicle class and no package, `decline_off_menu` beside an
+      accepted `say_price` speaks the first form and the price answer;
+    - with a complete quote that has had its read-back, two
+      `decline_off_menu` and the removal of an add-on the quote holds speak
+      the second form twice and then the read-back: the response decides
+      the form, not each decline.
+    One mutation per clause makes a named case fail: speaking the first
+    form in every response; speaking the second form in every response;
+    choosing the form when the decline is applied, which misses a change
+    applied after it; counting an accepted no-op as a change; counting a
+    rejected proposal as a change; and giving either form the other's note.
+    (b) No request changes. Built from the code of this revision, the
+    request of every situation, for both models and both arms, equals the
+    one the eighth run recorded in `requests.jsonl`, by the test of item
+    24 (b), and item 5's replay passes against the eighth run's files
+    unchanged: every recorded off-menu answer is a decline alone and speaks
+    the first form. So no model run is made for this revision. If any
+    request differs, the work stops there, and a run is the operator's to
+    order.
+    (c) The model's input. The scripted call of item 22 (b), whose view
+    holds every fixed line, holds both forms, and that item's check covers
+    both notes.
+    (d) Neither form states money. A test applies the money-shape check of
+    6.3 to every fixed line, both forms among them.
 
 ## 13. Open decisions (operator)
 
