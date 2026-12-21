@@ -15,7 +15,7 @@ Revision 24 was accepted by the operator at `b08991d` (merged as
 operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
 Revision 26, this text, corrects one sentence of section 12 item 23 (b) and
 changes nothing else. The operator accepted that correction as it was
-described to him, before this text was written, on 2026-12-21 (UTC): "Yes I
+described to him, before this text was written, on 2026-12-20: "Yes I
 accept".
 Item 23 (b) said of the off-menu probe's files that no test reads them. The
 replay tests do not. One test of the probe tool now reads them, to check
