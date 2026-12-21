@@ -12,8 +12,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from phone_quote_agent.menu import Menu
+from phone_quote_agent.menu import Item, Menu
 from phone_quote_agent.model_view import (
+    AddOnsOffered,
     CallerSpeech,
     CurrentQuote,
     FixedLineSpoken,
@@ -39,7 +40,13 @@ from phone_quote_agent.speech import (
     StretchEnded,
     watchdog_seconds,
 )
-from phone_quote_agent.spoken_lines import package_question, price_text, read_back_text
+from phone_quote_agent.spoken_lines import (
+    add_on_follow_up,
+    add_on_question,
+    package_question,
+    price_text,
+    read_back_text,
+)
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -70,7 +77,26 @@ class SpeechKind(Enum):
     PRICE = "price"
     ASK_VEHICLE = "ask_vehicle"
     ASK_PACKAGE = "ask_package"
+    ASK_ADD_ONS = "ask_add_ons"
+    ADD_ON_FOLLOW_UP = "add_on_follow_up"
     NEUTRAL = "neutral"
+
+
+# Speech the model view records as its own event: the model's reply, a price
+# answer, the read-back and the add-on question. Every other kind is a fixed
+# line, recorded by its kind alone and given a note (6.3).
+OWN_EVENT_KINDS = frozenset(
+    {SpeechKind.MODEL_REPLY, SpeechKind.PRICE, SpeechKind.READ_BACK, SpeechKind.ASK_ADD_ONS}
+)
+
+
+class AddOnOffer(Enum):
+    """6.1's `add_on_offer`: the add-on question is asked once, when the quote
+    first becomes complete, and the read-back waits until it is settled."""
+
+    OPEN = "open"
+    ASKED = "asked"
+    SETTLED = "settled"
 
 
 # One piece of speech waiting to be sent: what it is, its text, and the model
@@ -196,6 +222,10 @@ class Timing:
     watchdog_seconds_per_character: float = WATCHDOG_SECONDS_PER_CHARACTER
 
 
+def _recorded_as(kind: SpeechKind) -> str:
+    return "its own event" if kind in OWN_EVENT_KINDS else "a fixed-line marker"
+
+
 class CallSession:
     def __init__(self, call_sid: str, menu: Menu, lines: Lines, timing: Timing) -> None:
         self._call_sid = call_sid
@@ -219,6 +249,7 @@ class CallSession:
         self.state = State.COLLECTING
         self.state_version: int | None = None
         self.pending_read_back: int | None = None
+        self.add_on_offer = AddOnOffer.OPEN
         self.turn = 0
         self.snapshots: dict[int, Snapshot] = {}
         self.handoff_reason: str | None = None
@@ -298,6 +329,9 @@ class CallSession:
                 self._pump()
             return self._drain()
         self._mark_caller_activity()
+        if self._awaiting_model:
+            # The interrupt abandons the request: its wait has ended (6.2 rule 2).
+            self._answered_add_on_offer()
         self.turn += 1
         self._awaiting_model = False
         self._utterance_open = True
@@ -342,29 +376,39 @@ class CallSession:
         if not self._is_awaited(turn, attempt):
             return self._drain()
         self._awaiting_model = False
+        version_before = self._form.version
         lines: list[Queued] = []
-        accepted_names: list[ProposalName | None] = []
+        accepted: list[RecordedProposal] = []
         for index, proposal in enumerate(proposals):
             # Recorded against the state this proposal is applied to, after the
             # ones before it in the response.
             recorded = self._recorded(proposal)
-            accepted, reason = self._apply(proposal, lines)
-            self._effects.append(ProposalResult(turn, index, accepted, reason))
-            self.view.append(ProposalOutcome(turn, index, recorded, accepted, reason))
-            if accepted:
-                accepted_names.append(recorded.name)
+            was_accepted, reason = self._apply(proposal, lines)
+            self._effects.append(ProposalResult(turn, index, was_accepted, reason))
+            self.view.append(ProposalOutcome(turn, index, recorded, was_accepted, reason))
+            if was_accepted:
+                accepted.append(recorded)
+        accepted_names = [recorded.name for recorded in accepted]
+        follow_up = 0
+        if self.add_on_offer is AddOnOffer.ASKED:
+            follow_up = len(self._add_ons_priced_only(accepted))
+            if not follow_up:
+                self._answered_add_on_offer()
         if self.state is not State.HANDOFF:
             # Order of speech from one response (6.3): reply text, the neutral
             # line if the backstop held anything back, the proposals' lines, then
-            # the next question if the spoken reply text asks nothing. A response
-            # whose only accepted proposal is decline_off_menu answers with the
-            # off-menu line alone: its reply text is not spoken, screened or
-            # recorded.
+            # the next question if the spoken reply text asks nothing. Two
+            # responses speak no reply text, and it is not screened or recorded:
+            # one whose only accepted proposal is decline_off_menu, which answers
+            # with the off-menu line alone, and one that changed the quote and
+            # left the selection complete. There the add-on question or the
+            # read-back is next, and either says what the caller needs.
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
+            changed = self._form.version != version_before
             screened = ScreenedReply("", held_back=False, asks=False)
-            if not declined_only:
+            if not declined_only and not (changed and self._form.selection.is_complete):
                 screened = screen_reply(reply_text or "")
             if screened.text:
                 self._queue.append(
@@ -375,14 +419,30 @@ class CallSession:
             self._queue.extend(lines)
             if not screened.asks:
                 self._ask_next_question(lines)
+                if follow_up:
+                    # A price-only answer leaves the offer asked: the caller
+                    # has heard prices and not yet chosen (6.2 rule 2).
+                    self._queue.append(
+                        (SpeechKind.ADD_ON_FOLLOW_UP, add_on_follow_up(follow_up), None)
+                    )
         self._pump()
         return self._drain()
+
+    def _add_ons_priced_only(self, accepted: Sequence[RecordedProposal]) -> frozenset[str]:
+        """The add-ons a price-only answer priced, or none when the response is
+        not one: at least one accepted say_price, each for an add-on the
+        selection does not hold, and no other accepted proposal (6.2 rule 2)."""
+        not_held = self._menu.add_on_ids() - self._form.selection.add_ons
+        priced = [r.argument for r in accepted if r.name is ProposalName.SAY_PRICE]
+        if len(priced) != len(accepted) or not all(item in not_held for item in priced):
+            return frozenset()
+        return frozenset(item for item in priced if isinstance(item, str))
 
     def _ask_next_question(self, lines: Sequence[Queued]) -> None:
         """6.3 "The next question": no spoken reply text of the response asks the
         caller anything, so ask for the first missing part of an incomplete
-        quote while collecting. Add-ons are optional, and a complete quote gets
-        its read-back instead."""
+        quote while collecting. Add-ons are optional: a complete quote gets the
+        add-on question once, and then its read-back (6.2 rule 2)."""
         selection = self._form.selection
         if self.state is not State.COLLECTING or selection.is_complete:
             return
@@ -407,6 +467,8 @@ class CallSession:
             self._queue.append((SpeechKind.ONE_MOMENT, self._lines.one_moment, None))
             self._request_model()
         else:
+            # The model-failure row ends the wait for this turn (6.2 rule 2).
+            self._answered_add_on_offer()
             # The line owed for attempt 1 may still be waiting behind earlier
             # speech. The caller hears it before the hand-off (section 7).
             owed = SpeechKind.ONE_MOMENT in (kind for kind, _, _ in self._queue)
@@ -618,10 +680,22 @@ class CallSession:
             if not self._end_sent:
                 self._end_sent = True
                 self._effects.append(EndCall(self.handoff_reason or ""))
-        elif self._read_back_due():
+        elif self._quote_awaits_read_back():
+            if self.add_on_offer is AddOnOffer.OPEN:
+                not_held = self._add_ons_not_held()
+                if not_held:
+                    # The add-on question takes the read-back's place (6.2 rule 2).
+                    labels = [item.label for item in not_held]
+                    ids = tuple(item.id for item in not_held)
+                    self._say(SpeechKind.ASK_ADD_ONS, add_on_question(labels), AddOnsOffered(ids))
+                    self.add_on_offer = AddOnOffer.ASKED
+                    return
+                self.add_on_offer = AddOnOffer.SETTLED
+            if self.add_on_offer is not AddOnOffer.SETTLED:
+                return
             version = self._form.version
             selection = self._form.selection
-            assert selection.vehicle_class is not None  # is_complete, checked by _read_back_due
+            assert selection.vehicle_class is not None  # is_complete, checked just above
             text = read_back_text(
                 quote(selection, self._menu), self._menu.label(selection.vehicle_class)
             )
@@ -631,7 +705,10 @@ class CallSession:
             )
             self.pending_read_back = version  # rule 2
 
-    def _read_back_due(self) -> bool:
+    def _quote_awaits_read_back(self) -> bool:
+        """Every condition of 6.2 rule 2 but the last: the read-back is due when
+        these hold and `add_on_offer` is settled, and the add-on question is
+        spoken in its place when these hold and the offer is open."""
         return (
             self.state is State.COLLECTING
             and self._form.selection.is_complete
@@ -640,10 +717,25 @@ class CallSession:
             and not self._utterance_open
         )
 
+    def _add_ons_not_held(self) -> list[Item]:
+        """The menu's add-ons the selection does not hold, in menu order."""
+        held = self._form.selection.add_ons
+        return [item for item in self._menu.add_ons if item.id not in held]
+
+    def _answered_add_on_offer(self) -> None:
+        """The wait for a model result has ended (6.2 rule 2). The add-on
+        question is sent only when no result is due and no utterance is open,
+        so while it is asked, every result waited for is for a turn that began
+        after it: the caller has answered it."""
+        if self.add_on_offer is AddOnOffer.ASKED:
+            self.add_on_offer = AddOnOffer.SETTLED
+
     def _say(self, kind: SpeechKind, text: str, event: ViewEvent | None = None) -> None:
-        stretch_id = self._speech.begin(text)
         # Recorded when sent, not when reported played (6.3). A read-back's
         # version is the one its event records.
+        if (event is None) != (kind not in OWN_EVENT_KINDS):
+            raise ValueError(f"{kind.value} speech must be recorded as {_recorded_as(kind)}")
+        stretch_id = self._speech.begin(text)
         if event is None:
             event = FixedLineSpoken(kind.value)
         version = event.version if isinstance(event, QuoteRead) else None
