@@ -77,6 +77,10 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
         "You told them you cannot give a price for that here, that their current "
         "quote has not changed, and that a person can help if they want."
     ),
+    SpeechKind.OFF_MENU_CHANGED.value: (
+        "You told them you cannot give a price for that here, and that a person "
+        "can help if they want."
+    ),
     SpeechKind.ASK_VEHICLE.value: (
         "You asked them what kind of vehicle they have, because no vehicle class is set yet."
     ),

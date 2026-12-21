@@ -67,6 +67,7 @@ OPENING = opening_line(load_menu(MENU_PATH).business_name)
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
 OFF_MENU = "I can't quote that."
+OFF_MENU_CHANGED = "I can't quote that here."
 
 
 class Call:
@@ -77,6 +78,7 @@ class Call:
             menu,
             Lines(
                 off_menu=OFF_MENU,
+                off_menu_changed=OFF_MENU_CHANGED,
                 read_back_failed="A person will help you.",
                 one_moment="One moment.",
                 ask_vehicle=ASK_VEHICLE,
@@ -625,7 +627,7 @@ def test_order_proposal_lines_then_the_add_on_question_in_the_read_backs_place(c
     # nothing is held back from it (6.3).
     assert _kinds(says) == [
         SpeechKind.PRICE,
-        SpeechKind.OFF_MENU,
+        SpeechKind.OFF_MENU_CHANGED,
         SpeechKind.PRICE,
         SpeechKind.ASK_ADD_ONS,
     ]
@@ -659,7 +661,7 @@ def test_order_lines_from_proposals_then_the_next_question(call):
     )
     assert _kinds(says) == [
         SpeechKind.NEUTRAL,
-        SpeechKind.OFF_MENU,
+        SpeechKind.OFF_MENU_CHANGED,
         SpeechKind.PRICE,
         SpeechKind.ASK_PACKAGE,
     ]
@@ -908,7 +910,7 @@ def test_two_declines_are_still_a_decline_only_response(call):
     ("other", "lines"),
     [
         # The reply asks nothing, so the next question follows the off-menu line.
-        (SetVehicleClass("suv"), [SpeechKind.OFF_MENU, SpeechKind.ASK_PACKAGE]),
+        (SetVehicleClass("suv"), [SpeechKind.OFF_MENU_CHANGED, SpeechKind.ASK_PACKAGE]),
         # say_price with no vehicle asks for it, so the next question is not asked again.
         (SayPrice("pet_hair"), [SpeechKind.ASK_VEHICLE, SpeechKind.OFF_MENU]),
     ],
@@ -927,7 +929,7 @@ def test_a_decline_before_another_accepted_proposal_keeps_the_reply(call):
     assert _kinds(says) == [
         SpeechKind.MODEL_REPLY,
         SpeechKind.NEUTRAL,
-        SpeechKind.OFF_MENU,
+        SpeechKind.OFF_MENU_CHANGED,
         SpeechKind.ASK_PACKAGE,
     ]
 
@@ -1164,7 +1166,6 @@ def _texts_heard_and_viewed(call):
     return [s.text for s in call.sent] + replies
 
 
-WANTS_FULL = "The caller wants the full detail."
 WANTS_SUV = "The caller wants an SUV."
 
 
@@ -1351,7 +1352,7 @@ def test_a_decline_beside_a_change_is_spoken_before_the_read_back(call):
     says = call.turn(
         "Drop the pet hair. Do you do boats?", [RemoveAddOn("pet_hair"), DeclineOffMenu()], reply
     )
-    assert _kinds(says) == [SpeechKind.OFF_MENU, SpeechKind.READ_BACK]
+    assert _kinds(says) == [SpeechKind.OFF_MENU_CHANGED, SpeechKind.READ_BACK]
     assert reply not in _texts_heard_and_viewed(call)
 
 

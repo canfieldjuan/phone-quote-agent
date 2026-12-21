@@ -314,7 +314,7 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
 
 
 # An accepted change beside the decline keeps the reply (contract 6.3), so the
-# off-menu line goes out behind it.
+# off-menu line goes out behind it, in its second form (6.4).
 REPLY_THEN_OFF_MENU = [SetVehicleClass("sedan"), DeclineOffMenu()]
 # The next question once a vehicle class is set and no package is (contract 6.3).
 PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
@@ -336,7 +336,7 @@ def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):
         assert socket.sent == []
         socket.gate.set()
         await settle()
-        assert socket.texts() == ["Sure thing.", FIXED_LINES.off_menu]
+        assert socket.texts() == ["Sure thing.", FIXED_LINES.off_menu_changed]
         socket.hang_up()
         await task
 
@@ -478,7 +478,7 @@ def test_after_a_send_fails_later_messages_are_dropped_and_the_call_goes_on(menu
         await settle()
         socket.push(played("Sure thing."), AGENT_OFF)  # the off-menu line follows
         await settle()
-        socket.push(played(FIXED_LINES.off_menu), AGENT_OFF)  # then the package question
+        socket.push(played(FIXED_LINES.off_menu_changed), AGENT_OFF)  # then the package question
         await settle()
         socket.push(played(PACKAGE_QUESTION), AGENT_OFF, prompt("A truck."))
         await settle()

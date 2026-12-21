@@ -115,6 +115,7 @@ def test_the_opening_line_is_not_configuration():
 def _session(menu) -> CallSession:
     lines = Lines(
         off_menu="Off menu.",
+        off_menu_changed="I can't quote that. A person can help.",
         read_back_failed="Trouble.",
         one_moment="One moment.",
         ask_vehicle="Which vehicle?",
