@@ -34,7 +34,10 @@ operator was shown what was left after row 5g and answered on 2026-12-21:
   says so.
 - The paragraph below on revision 25 said the eighth run's files were not
   yet committed to main. They are on main since row 5g merged, and the
-  paragraph says so.
+  paragraph says so. The paragraphs on revisions 23 and 24 said the same of
+  the sixth and seventh runs. Those files were replaced by the eighth
+  run's before row 5g merged, so the paragraphs now say that they were not
+  committed to main and where they are.
 The first form and its note do not change, and no scripted history of the
 run tool holds a decline, so no request changes and no model run is made
 for this revision (section 12 item 25 (b)). The operator can still order
@@ -68,8 +71,9 @@ requests. The eighth run's files are therefore the evidence, read again
 under the rule (item 24 (b) and (d)), and no model run is made for this
 revision. The operator can still order one.
 Revision 24 fixes what the seventh recorded model run showed. That run is
-the one revision 23 required, made for row 5g; its files are not yet
-committed to main (section 12 item 23 (a)). It showed two things, and the
+the one revision 23 required, made for row 5g; its files were not
+committed to main and are in the history of row 5g's pull request (section
+12 item 23 (a)). It showed two things, and the
 operator was asked whether to fix them, knowing it needs one more model run,
 or to accept them, and answered on 2026-12-19: "Fix and rerun".
 - At `off_menu` no answer of the primary model called `decline_off_menu`.
@@ -90,8 +94,9 @@ or to accept them, and answered on 2026-12-19: "Fix and rerun".
 Every request changes, so the model run is made again whole: the eighth
 recorded model run is the one this revision requires (item 23 (e)).
 Revision 23 fixes what the sixth recorded model run showed. That run is the
-one revision 22 required, made for row 5g; its files are not yet committed to
-main (section 12 item 22 (a)). Two answers of the primary model, to a caller
+one revision 22 required, made for row 5g; its files were not committed to
+main and are in the history of row 5g's pull request (section 12 item
+22 (a)). Two answers of the primary model, to a caller
 who drops all three add-ons, began "The caller wants to drop all three
 add-ons", and the caller would hear it. The same opening was heard at that
 situation in the third and the fifth runs. The operator was asked whether to
@@ -2527,7 +2532,11 @@ The contract is met when all of the following exist and pass.
       add-on the quote does not hold, which is accepted as a no-op and
       leaves `version` as it was, speaks the first form;
     - with a vehicle class and no package, `decline_off_menu` beside an
-      accepted `say_price` speaks the first form and the price answer.
+      accepted `say_price` speaks the first form and the price answer;
+    - with a complete quote that has had its read-back, two
+      `decline_off_menu` and the removal of an add-on the quote holds speak
+      the second form twice and then the read-back: the response decides
+      the form, not each decline.
     One mutation per clause makes a named case fail: speaking the first
     form in every response; speaking the second form in every response;
     choosing the form when the decline is applied, which misses a change
