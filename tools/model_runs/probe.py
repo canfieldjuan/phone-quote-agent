@@ -2,17 +2,23 @@
 the primary model stopped calling decline_off_menu once the input stopped
 saying "the caller" (contract revision 23).
 
-Each variant is the production request for that situation with one piece of
-wording changed, sent five times to the primary model. The control replays
-the request the sixth run recorded for the same situation, word for word.
+Each variant is the request the seventh run recorded for that situation with
+one piece of wording changed, sent five times to the primary model. The
+control replays the request the sixth run recorded for the same situation,
+word for word. Both baselines are read from the runs' own files and never
+built from the code, which has since changed: contract revision 24 put the
+`apart` wording into the system prompt, and a probe built from today's
+prompt would compare the fix with itself. A variant whose wording is already
+in its baseline refuses to start.
 Nothing here changes the call: the variants exist only in this tool, and
 their answers are evidence for the next contract revision, not recordings
 the replay tests read.
 
-    python -m model_runs.probe OUT_DIR RUN6_DIR
+    python -m model_runs.probe OUT_DIR RUN7_DIR RUN6_DIR
 
-OUT_DIR must not exist. RUN6_DIR holds the sixth run's files. The key is
-read from ANTHROPIC_API_KEY, as the run tool reads it.
+OUT_DIR must not exist. RUN7_DIR and RUN6_DIR hold the seventh and the sixth
+run's files. The key is read from ANTHROPIC_API_KEY, as the run tool reads
+it.
 """
 
 from __future__ import annotations
@@ -57,12 +63,15 @@ Body = dict[str, Any]
 
 
 def _system(body: Body, old: str, new: str) -> Body:
-    """The body with `old` replaced in the system prompt. `old` must be
-    there exactly once, so a variant can never silently equal the baseline."""
+    """The body with `old` replaced by `new` in the system prompt. `old` must
+    be there exactly once and `new` not at all, so a variant can never
+    silently equal its baseline or repeat wording the baseline already has."""
     body = copy.deepcopy(body)
     [block] = body["system"]
     if block["text"].count(old) != 1:
         raise ValueError(f"not exactly once in the system prompt: {old!r}")
+    if new in block["text"]:
+        raise ValueError(f"already in the system prompt: {new!r}")
     block["text"] = block["text"].replace(old, new)
     return body
 
@@ -76,7 +85,7 @@ def _tool(body: Body, name: str, description: str) -> Body:
     return body
 
 
-# Each variant changes one thing from the request as it is sent today.
+# Each variant changes one thing from the request the seventh run recorded.
 VARIANTS: dict[str, Callable[[Body], Body]] = {
     # The request as the seventh run sent it.
     "now": copy.deepcopy,
@@ -138,7 +147,7 @@ def recorded_body(run_dir: Path) -> Body:
 def bodies(now: Body, control: Body) -> dict[str, Body]:
     """Every body the probe sends, built and checked before anything is sent."""
     built = {name: change(now) for name, change in VARIANTS.items()}
-    # Today's system prompt and tools with the sixth run's messages: its
+    # The seventh run's system prompt and tools with the sixth run's messages: its
     # notes of what was said, which the other variants leave as they are.
     built[MESSAGES] = {**copy.deepcopy(now), "messages": copy.deepcopy(control["messages"])}
     built[CONTROL] = control
@@ -240,10 +249,10 @@ def main(
     inner: httpx2.AsyncBaseTransport | None = None,
 ) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if len(args) != 2:
-        print("usage: python -m model_runs.probe OUT_DIR RUN6_DIR", file=sys.stderr)
+    if len(args) != 3:
+        print("usage: python -m model_runs.probe OUT_DIR RUN7_DIR RUN6_DIR", file=sys.stderr)
         return 2
-    out_dir, run_dir = Path(args[0]), Path(args[1])
+    out_dir, run7_dir, run6_dir = Path(args[0]), Path(args[1]), Path(args[2])
     key = env.get("ANTHROPIC_API_KEY", "")
     refusal = None
     if not key:
@@ -256,8 +265,6 @@ def main(
         print(f"model_runs.probe: not starting: {refusal}", file=sys.stderr)
         return 2
 
-    menu = load_menu(MENU_PATH)
-    request, view = scenario_request(menu, SCENARIO)
     transport = GuardedTransport(inner or httpx2.AsyncHTTPTransport(), MAX_REQUESTS, MAX_DOLLARS)
     try:
         client = create_client(
@@ -265,8 +272,7 @@ def main(
             CLIENT_TIMEOUT_SECONDS,
             http_client=anthropic.DefaultAsyncHttpxClient(transport=transport),
         )
-        now = ClaudeModel(client, menu_view(menu)).request_body(request, view)
-        built = bodies(now, recorded_body(run_dir))
+        built = bodies(recorded_body(run7_dir), recorded_body(run6_dir))
     except (ClientEnvironmentError, ValueError, OSError) as exc:
         print(f"model_runs.probe: not starting: {exc}", file=sys.stderr)
         return 2

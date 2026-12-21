@@ -1,10 +1,11 @@
-"""The off-menu probe: it sends the production request for one situation with
-one piece of wording changed per variant, within caps fixed in code, and it
-refuses to start when a variant would not change what it says it changes. No
-test reaches the network."""
+"""The off-menu probe: it sends the request the seventh run recorded for one
+situation with one piece of wording changed per variant, within caps fixed in
+code, and it refuses to start when a variant would not change what it says it
+changes. No test reaches the network."""
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 from test_model_runs import FAKE_KEY, HAIKU, Inner, lines, stream
@@ -27,16 +28,36 @@ def no_sdk_environment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def now_body():
+# What contract revision 24 added to the system prompt after the seventh run:
+# the wording the `apart` variant tries.
+APART = (
+    " A request for a service, a vehicle or a discount the menu does not list is "
+    "different: call decline_off_menu for it."
+)
+PROBE_FILES = Path(__file__).resolve().parents[2] / "tests" / "recordings" / "model_probe_off_menu"
+
+
+def head_body():
+    """The request the code builds today, which holds revision 24's sentence."""
     menu = load_menu(probe.MENU_PATH)
     request, view = probe.scenario_request(menu, probe.SCENARIO)
     adapter = ClaudeModel(create_client(FAKE_KEY, 5), menu_view(menu))
     return json.loads(json.dumps(adapter.request_body(request, view)))
 
 
+def now_body():
+    """A stand-in for the seventh run's recorded request: today's without the
+    sentence revision 24 added."""
+    body = head_body()
+    [block] = body["system"]
+    assert block["text"].count(APART) == 1
+    block["text"] = block["text"].replace(APART, "")
+    return body
+
+
 def earlier_body():
-    """A stand-in for the sixth run's recorded request: today's, with a word
-    of the system prompt changed and the stream flag the recording holds."""
+    """A stand-in for the sixth run's recorded request: the seventh's, with a
+    word of the system prompt changed and the stream flag the recording holds."""
     body = now_body()
     body["system"][0]["text"] = body["system"][0]["text"].replace("Someone", "A caller", 1)
     note = body["messages"][0]["content"][0]
@@ -45,10 +66,8 @@ def earlier_body():
     return {**body, "stream": True}
 
 
-@pytest.fixture
-def run_dir(tmp_path):
+def write_run(directory, body):
     """A run's files holding the recorded request, among others."""
-    directory = tmp_path / "run6"
     directory.mkdir()
     rows = [
         {"request": "other", "scenario": "first_turn", "model": HAIKU, "arm": "production"},
@@ -58,7 +77,7 @@ def run_dir(tmp_path):
     ]
     requests = [
         {"request": "other", "body": {"model": HAIKU}},
-        {"request": "wanted", "body": earlier_body()},
+        {"request": "wanted", "body": body},
         {"request": "low", "body": {"model": HAIKU}},
     ]
     (directory / "exchanges.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -66,11 +85,20 @@ def run_dir(tmp_path):
     return directory
 
 
+@pytest.fixture
+def run_dir(tmp_path):
+    """The seventh run's files and the sixth's, in that order."""
+    return (
+        write_run(tmp_path / "run7", {**now_body(), "stream": True}),
+        write_run(tmp_path / "run6", earlier_body()),
+    )
+
+
 def run(tmp_path, capsys, run_dir, respond=None, env=None, argv=None):
     inner = Inner(respond)
     out = tmp_path / "out"
     code = probe.main(
-        [str(out), str(run_dir)] if argv is None else argv,
+        [str(out), *map(str, run_dir)] if argv is None else argv,
         {"ANTHROPIC_API_KEY": FAKE_KEY} if env is None else env,
         inner,
     )
@@ -179,10 +207,48 @@ def test_an_unchanged_tool_description_is_refused():
         probe._tool(body, "decline_off_menu", tool["description"])
 
 
-def test_a_missing_run_directory_refuses_to_start(tmp_path, capsys):
-    code, inner, out, printed = run(tmp_path, capsys, tmp_path / "absent")
+@pytest.mark.parametrize("missing", [0, 1], ids=["run7", "run6"])
+def test_a_missing_run_directory_refuses_to_start(tmp_path, capsys, run_dir, missing):
+    dirs = list(run_dir)
+    dirs[missing] = tmp_path / "absent"
+    code, inner, out, printed = run(tmp_path, capsys, dirs)
     assert (code, inner.requests, out.exists()) == (2, [], False)
     assert FAKE_KEY not in printed
+
+
+def test_a_baseline_built_from_todays_code_refuses_to_start(tmp_path, capsys, run_dir):
+    """Today's prompt already holds the wording `apart` tries (revision 24), so
+    a probe from it would compare the fix with itself."""
+    assert APART in head_body()["system"][0]["text"]
+    with pytest.raises(ValueError, match="already in the system prompt"):
+        probe.bodies(head_body(), earlier_body())
+    today = write_run(tmp_path / "today", {**head_body(), "stream": True})
+    code, inner, out, printed = run(tmp_path, capsys, (today, run_dir[1]))
+    assert (code, inner.requests, out.exists()) == (2, [], False)
+    assert "already in the system prompt" in printed
+
+
+def test_wording_already_in_the_baseline_is_refused_and_absent_wording_is_not():
+    body = now_body()
+    assert probe._system(body, "Someone has called", "A person has called") != body
+    with pytest.raises(ValueError, match="already in the system prompt"):
+        probe._system(body, "Someone has called", "you are talking with them")
+
+
+def test_the_committed_probe_is_rebuilt_from_its_two_recorded_baselines():
+    """The probe that was run: from the `now` and `run6` bodies it recorded,
+    the tool rebuilds every other body it sent, exactly."""
+    recorded = {r["request"]: r["body"] for r in lines(PROBE_FILES / "requests.jsonl")}
+    sent = {r["arm"]: recorded[r["request"]] for r in lines(PROBE_FILES / "exchanges.jsonl")}
+    assert set(sent) == {*probe.VARIANTS, probe.MESSAGES, probe.CONTROL}
+
+    def unstreamed(body):
+        return {key: value for key, value in body.items() if key != "stream"}
+
+    built = probe.bodies(unstreamed(sent["now"]), unstreamed(sent[probe.CONTROL]))
+    assert {name: unstreamed(body) for name, body in sent.items()} == built
+    assert APART not in sent["now"]["system"][0]["text"]
+    assert APART in sent["apart"]["system"][0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -204,8 +270,8 @@ def test_an_existing_output_directory_is_never_written_into(tmp_path, capsys, ru
     assert (code, inner.requests, list(out.iterdir())) == (2, [], [])
 
 
-@pytest.mark.parametrize("argv", [[], ["one"], ["one", "two", "three"]])
-def test_it_takes_an_output_directory_and_a_run_directory(tmp_path, capsys, run_dir, argv):
+@pytest.mark.parametrize("argv", [[], ["one"], ["one", "two"], ["one", "two", "three", "four"]])
+def test_it_takes_an_output_directory_and_two_run_directories(tmp_path, capsys, run_dir, argv):
     code, inner, _, printed = run(tmp_path, capsys, run_dir, argv=argv)
     assert (code, inner.requests) == (2, []) and "usage" in printed
 
