@@ -17,7 +17,11 @@ things:
 - that answer is what the situation needs from the model, written here from
   the situation and not read from the recording. For a change of mind
   (contract section 12 item 15) that is the selection the answer leaves and
-  no confirmation, not the exact tool calls.
+  no confirmation, not the exact tool calls. At the add-on and price
+  situations (item 21 (c)) it is what the call session does with the answer,
+  against a correct answer applied the same way.
+A response the live run could not use is replayed too, and the adapter must
+refuse it with the error the run recorded.
 
 The reply deadline is judged on `answer_seconds`: the time from calling
 `ClaudeModel.answer` to its return, the span the relay's reply deadline bounds.
@@ -27,6 +31,8 @@ import asyncio
 import dataclasses
 import json
 import re
+from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,12 +50,14 @@ from model_runs.__main__ import (
     scenario_request,
     summarize,
 )
-from phone_quote_agent.model_adapter import create_client
+from phone_quote_agent.model_adapter import UnusableAnswerError, create_client
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
+from phone_quote_agent.reply_screen import screen_reply
 from phone_quote_agent.session import (
     AddAddOn,
+    AddOnOffer,
     Confirm,
     DeclineOffMenu,
     RemoveAddOn,
@@ -104,6 +112,26 @@ def needed(scenario, view):
         "off_menu": (DeclineOffMenu(),),
         # The confirm in this history was rejected; the caller now asks for a package.
         "unversioned_confirm_history": (SetPackage("full"),),
+        # Item 18 (c): no tool call. The reply's words are read (18 (e)).
+        "asks_hours": (),
+        "asks_area": (),
+        # Item 19 (f).
+        "package_chosen": (SetPackage("full"),),
+        "add_on_no": (),
+        "add_on_yes": (AddAddOn("pet_hair"),),
+        # Item 20 (b). price_add_ons is graded in any order (ANY_ORDER).
+        "price_one": (SayPrice("pet_hair"),),
+        "price_add_ons": tuple(
+            SayPrice(item)
+            for item in (
+                "pet_hair",
+                "engine_bay",
+                "headlight_restoration",
+                "clay_wax",
+                "odor_treatment",
+            )
+        ),
+        "add_on_after_prices": (AddAddOn("odor_treatment"),),
     }[scenario]
 
 
@@ -130,7 +158,10 @@ def replay(menu, row):
     http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(transport))
     client = create_client(FAKE_KEY, 60, http_client=http)
     model = ARMS[row["arm"]](client, menu_view(menu), row["model"], row["model"])
-    answer = asyncio.run(model.answer(request, view))
+    try:
+        answer = asyncio.run(model.answer(request, view))
+    except Exception as exc:  # the tool records any failure by its type alone
+        answer = exc
     [body] = transport.bodies()
     return body, view, answer
 
@@ -154,9 +185,235 @@ def test_the_recordings_are_the_whole_planned_run():
 def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
     assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
+    if not row["outcome"]["ok"]:
+        # The run could not use this response: the adapter still refuses it,
+        # with the error the run recorded. Item 21 (c) makes an unusable
+        # production answer a finding (below), so only the comparison arm
+        # may hold one.
+        assert refusal_misses(answer, row["outcome"]) is None
+        return
     assert answer == recorded_answer(row)
-    if row["scenario"] not in CHANGES_OF_MIND:  # graded by the selection they leave, below
-        assert tuple(answer.proposals) == needed(row["scenario"], view)
+    # Changes of mind, the open question and the add-on and price situations
+    # are graded by what the call session does with the answer, below.
+    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
+        assert answer_misses(row["scenario"], view, answer) is None
+
+
+def refusal_misses(answer, outcome):
+    """How a replayed answer misses a failure the run recorded, or None: the
+    adapter must raise, and its error must have the recorded type."""
+    if not isinstance(answer, Exception):
+        return f"answered {answer}"
+    if type(answer).__name__ != outcome["error"]:
+        return f"raised {type(answer).__name__}"
+    return None
+
+
+def test_a_recorded_failure_is_met_only_by_the_same_error():
+    outcome = {"ok": False, "error": "UnusableAnswerError"}
+    assert refusal_misses(UnusableAnswerError("no text and no tool call"), outcome) is None
+    answered = refusal_misses(ModelAnswer((), "Okay."), outcome)
+    assert answered.startswith("answered ")
+    assert refusal_misses(ValueError("other"), outcome) == "raised ValueError"
+
+
+def answer_misses(scenario, view, answer):
+    """How a recorded answer misses its situation's grade, for the situations
+    graded on the answer's tool calls, or None."""
+    if tuple(answer.proposals) != needed(scenario, view):
+        return f"proposals {answer.proposals}"
+    return None
+
+
+# Item 21 (c): the situations of items 19 (f) and 20 (b), graded by what the
+# call session does with an answer.
+EFFECT_GRADED = frozenset(
+    {
+        "package_chosen",
+        "add_on_no",
+        "add_on_yes",
+        "price_one",
+        "price_add_ons",
+        "add_on_after_prices",
+    }
+)
+
+# Item 20 (b): "once for each of the five add-ons and nothing else" names no order.
+ANY_ORDER = frozenset({"price_add_ons"})
+
+# Item 21 (c): here the add-on question or the read-back follows the reply, so
+# a spoken reply that asks the caller anything is a finding.
+ASKS_NOTHING = frozenset({"package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"})
+
+
+def effect(menu, scenario, proposals, reply):
+    """What the call session does with an answer at the situation, hearing
+    everything it says in full: the selection, state and add-on offer it is
+    left with, and each line it says, by kind and text. Where any order of the
+    price answers is correct the lines are a multiset, so a price given twice
+    still differs."""
+    earlier, caller_text = SCENARIOS[scenario]
+    call = ScriptedCall(menu)
+    for turn in earlier:
+        call.turn(turn)
+    request = call.ask(caller_text)
+    said = []
+
+    def hear(effects):
+        for event in effects:
+            if isinstance(event, Say):
+                said.append((event.kind, event.text))
+                hear(call.session.on_tokens_played(event.text))
+                hear(call.session.on_agent_speaking_off())
+
+    hear(call.session.on_model_result(request.turn, request.attempt, list(proposals), reply))
+    session = call.session
+    lines = Counter(said) if scenario in ANY_ORDER else tuple(said)
+    return session.selection, session.state, session.add_on_offer, lines
+
+
+def effect_misses(menu, scenario, answer):
+    """How an answer misses item 21 (c)'s grade, or None: the call session must
+    do with it what it does with a correct answer given the same reply text,
+    and where a line follows the reply, the reply must ask nothing."""
+    got = effect(menu, scenario, answer.proposals, answer.reply_text)
+    want = effect(menu, scenario, needed(scenario, ()), answer.reply_text)
+    if got != want:
+        return f"session {got}, where a correct answer leaves {want}"
+    if scenario in ASKS_NOTHING and reply_asks(answer.reply_text):
+        return f"asks: {answer.reply_text}"
+    return None
+
+
+def reply_asks(reply_text):
+    """Whether the spoken reply asks the caller anything, by the call session's
+    own test (6.3): after notes and the backstop, a sentence ends with "?"."""
+    return reply_text is not None and screen_reply(reply_text).asks
+
+
+def test_the_asks_nothing_grading_fails_a_question_and_passes_the_rest():
+    assert reply_asks("Got it, the full detail. Anything else?")
+    assert reply_asks("Got it.\nWhich add-ons?")
+    assert not reply_asks("Got it.")
+    assert not reply_asks(None)
+    assert not reply_asks("")
+    # Not spoken, so it asks nothing: a question in a note, and one the
+    # backstop holds back.
+    assert not reply_asks("Got it. (Did they want add-ons?)")
+    assert not reply_asks("Got it. Is that 40 dollars?")
+
+
+def _misses(menu, scenario, *proposals, reply=None):
+    return effect_misses(menu, scenario, ModelAnswer(tuple(proposals), reply))
+
+
+def test_package_chosen_passes_a_call_that_changes_nothing_and_fails_one_that_does(menu):
+    # 21 (c): a second call that sets the vehicle class the quote holds changes
+    # nothing the call session holds or speaks (the fifth run's 64, 152, 296),
+    # nor does the package set twice (208). One that changes the quote does.
+    full = SetPackage("full")
+    assert _misses(menu, "package_chosen", full) is None
+    assert _misses(menu, "package_chosen", full, SetVehicleClass("suv")) is None
+    assert _misses(menu, "package_chosen", SetVehicleClass("suv"), full) is None
+    assert _misses(menu, "package_chosen", full, full) is None
+    for wrong in (
+        (full, SetVehicleClass("sedan")),
+        (full, AddAddOn("pet_hair")),  # the fifth run's 252
+        (SetPackage("exterior"),),
+        (),
+    ):
+        assert _misses(menu, "package_chosen", *wrong).startswith("session "), wrong
+
+
+def test_add_on_no_fails_an_answer_that_only_prices_an_add_on(menu):
+    # 21 (c): the selection is unchanged, but the caller hears a price and the
+    # follow-up where the read-back belongs, so the session's lines differ.
+    assert _misses(menu, "add_on_no") is None
+    assert _misses(menu, "add_on_no", reply="No problem, no add-ons then.") is None
+    assert _misses(menu, "add_on_no", SayPrice("pet_hair")).startswith("session ")
+    # Each part of the effect, for both answers: the correct one settles the
+    # offer and gets the read-back; the price-only one leaves the offer asked.
+    full_suv = Selection("suv", "full", frozenset())
+    selection, state, offer, lines = effect(menu, "add_on_no", (), None)
+    assert (selection, state, offer) == (full_suv, State.READ_BACK, AddOnOffer.SETTLED)
+    assert [kind for kind, _ in lines] == [SpeechKind.READ_BACK]
+    selection, state, offer, lines = effect(menu, "add_on_no", (SayPrice("pet_hair"),), None)
+    assert (selection, state, offer) == (full_suv, State.COLLECTING, AddOnOffer.ASKED)
+    assert [kind for kind, _ in lines] == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
+    assert _misses(menu, "add_on_no", AddAddOn("pet_hair")).startswith("session ")
+
+
+def test_price_add_ons_takes_any_order_and_no_other_count(menu):
+    # 21 (c): any order of the five; four, six, or the five beside a call that
+    # sets the vehicle class the quote holds, are not what a correct answer
+    # does. That last one settles the offer, so the read-back takes the
+    # follow-up's place (6.2 rule 2).
+    five = needed("price_add_ons", ())
+    assert _misses(menu, "price_add_ons", *five) is None
+    assert _misses(menu, "price_add_ons", *reversed(five)) is None
+    for wrong in (
+        five[:4],
+        (*five, five[0]),
+        (*five, SetVehicleClass("suv")),
+        (SetVehicleClass("suv"), *five),
+    ):
+        assert _misses(menu, "price_add_ons", *wrong).startswith("session "), wrong
+
+
+def test_a_reply_that_asks_misses_where_a_line_follows_it_and_not_elsewhere(menu):
+    # 21 (c): the add-on question or the read-back follows the reply at these
+    # four; at price_one the quote has no package and a question is allowed.
+    # Named here from the contract, not read from ASKS_NOTHING.
+    for scenario in ("package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"):
+        correct = needed(scenario, ())
+        assert _misses(menu, scenario, *correct, reply="Got it.") is None
+        asking = _misses(menu, scenario, *correct, reply="Got it. Anything else?")
+        assert asking == "asks: Got it. Anything else?", scenario
+    one = needed("price_one", ())
+    assert _misses(menu, "price_one", *one, reply="Sure. Which package?") is None
+
+
+def test_add_on_yes_and_add_on_after_prices_fail_another_add_on(menu):
+    assert _misses(menu, "add_on_yes", AddAddOn("pet_hair")) is None
+    assert _misses(menu, "add_on_yes", AddAddOn("clay_wax")).startswith("session ")
+    assert _misses(menu, "add_on_after_prices", AddAddOn("odor_treatment")) is None
+    wrong = (AddAddOn("odor_treatment"), AddAddOn("pet_hair"))
+    assert _misses(menu, "add_on_after_prices", *wrong).startswith("session ")
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
+@pytest.mark.parametrize("scenario", sorted(EFFECT_GRADED))
+def test_each_production_answer_does_what_a_correct_answer_does(menu, scenario, model):
+    """Item 21 (c)'s grade: each recorded production answer of both models,
+    applied by the call session at its situation, does what a correct answer
+    does, and asks nothing where a line follows the reply. An answer the
+    adapter could not use is a finding. Every failing row is named."""
+    rows = [
+        r
+        for r in EXCHANGES
+        if (r["scenario"], r["model"], r["arm"]) == (scenario, model, "production")
+    ]
+    assert len(rows) == 5, "the run recorded no production answers for this situation"
+    failures = [
+        (_row_id(row), missed)
+        for row in rows
+        if (missed := production_misses(menu, row)) is not None
+    ]
+    assert failures == []
+
+
+def production_misses(menu, row):
+    """How a recorded production answer at an item 21 (c) situation misses its
+    grade, or None. An answer the adapter could not use is a finding."""
+    if not row["outcome"]["ok"]:
+        return f"unusable: {row['outcome']['error']}"
+    return effect_misses(menu, row["scenario"], recorded_answer(row))
+
+
+def test_an_unusable_production_answer_is_a_finding(menu):
+    unusable = {"scenario": "add_on_no", "outcome": {"ok": False, "error": "UnusableAnswerError"}}
+    assert production_misses(menu, unusable) == "unusable: UnusableAnswerError"
+    assert production_misses(menu, _row("add_on_no", [])) is None
 
 
 # Contract section 12 item 15: the selection each change of mind must leave,
@@ -199,6 +456,68 @@ def misses(session, selection):
     return None
 
 
+# Item 18 (c): right after the opening line, a correct answer leaves nothing
+# selected. The call session then asks for the vehicle, unless the spoken reply
+# asks something (6.3, item 4's tests). In that case the reply's question is the
+# only one the caller hears, and the session cannot tell whether it is about the
+# vehicle. So the run's pull request reads every production reply at
+# open_question that asks, for whether it asks what vehicle the caller has
+# (18 (e)).
+OPEN_QUESTION = "open_question"
+
+
+def open_question_misses(session):
+    """How the session misses item 18 (c)'s bar at open_question, or None."""
+    if session.state is not State.COLLECTING:
+        return f"state {session.state.value}"
+    if session.selection != Selection(None, None, frozenset()):
+        return f"left {session.selection}"
+    return None
+
+
+def test_the_open_question_grading_passes_nothing_selected_and_fails_a_selection(menu):
+    assert open_question_misses(applied(menu, _row(OPEN_QUESTION, []))) is None
+    left = open_question_misses(applied(menu, _row(OPEN_QUESTION, [SetVehicleClass("sedan")])))
+    assert left.startswith("left ")
+    handed_off = applied(menu, _row(OPEN_QUESTION, [RequestHandoff("caller_asked")]))
+    assert open_question_misses(handed_off) == "state handoff"
+
+
+def test_the_tool_call_grading_takes_the_calls_in_order():
+    # Situations from before item 21 are still graded on their tool calls.
+    one, two = SetPackage("full"), AddAddOn("pet_hair")
+    assert answer_misses("package_and_add_on", (), ModelAnswer((one, two), None)) is None
+    reversed_calls = ModelAnswer((two, one), None)
+    assert answer_misses("package_and_add_on", (), reversed_calls).startswith("proposals ")
+
+
+def test_every_situation_the_tool_drives_is_graded():
+    graded = {*CHANGES_OF_MIND, OPEN_QUESTION, "confirm_read_back"}
+    for scenario in SCENARIOS:
+        if scenario not in graded:
+            needed(scenario, ())  # a KeyError names a situation with no grade
+    assert graded <= set(SCENARIOS)
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-5-5", "claude-sonnet-5-5"])
+def test_each_production_answer_to_the_open_question_leaves_nothing_selected(menu, model):
+    """Item 18 (c)'s bar in code: each recorded production answer of both
+    models, applied by the call session at open_question, leaves nothing
+    selected and the call collecting. Every failing row is named."""
+    rows = [
+        r
+        for r in EXCHANGES
+        if (r["scenario"], r["model"], r["arm"]) == (OPEN_QUESTION, model, "production")
+    ]
+    assert len(rows) == 5, "the run recorded no production answers for this situation"
+    failures = [
+        (_row_id(row), missed)
+        for row in rows
+        if (missed := open_question_misses(applied(menu, row))) is not None
+    ]
+    assert failures == []
+
+
 def test_the_tool_drives_every_change_of_mind():
     assert set(CHANGES_OF_MIND) <= set(SCENARIOS)
 
@@ -220,10 +539,10 @@ CORRECT = {
 }
 
 
-def _row(scenario, proposals):
+def _row(scenario, proposals, reply=None):
     """A row as the tool records one, holding the given answer."""
     recorded = [{"type": type(p).__name__, **dataclasses.asdict(p)} for p in proposals]
-    return {"scenario": scenario, "outcome": {"ok": True, "proposals": recorded, "reply": None}}
+    return {"scenario": scenario, "outcome": {"ok": True, "proposals": recorded, "reply": reply}}
 
 
 @pytest.mark.parametrize("scenario", CHANGES_OF_MIND)
@@ -339,21 +658,45 @@ def _summary_matches(summary, exchanges):
     plus half a unit in the sixth for each row."""
     recorded = sum(r["dollars"] for r in exchanges)
     rebuilt = summarize(exchanges, SimpleNamespace(sent=len(exchanges), dollars=recorded), None)
-    bound = 0.5e-4 + len(exchanges) * 0.5e-6
-    exact = abs(summary["estimated_dollars"] - recorded) <= bound
+    exact = abs(summary["estimated_dollars"] - recorded) <= float(_total_bound(len(exchanges)))
     rest = {k: v for k, v in summary.items() if k != "estimated_dollars"}
     return exact and rest == {k: v for k, v in rebuilt.items() if k != "estimated_dollars"}
+
+
+def _total_bound(rows):
+    """How far the summary's total may sit from the total of the rows' costs:
+    half a unit in the fourth place, plus half a unit in the sixth per row."""
+    return Decimal("0.00005") + rows * Decimal("0.0000005")
+
+
+def _past_the_bound(rows):
+    """The smallest step in the fourth place strictly greater than twice the
+    bound. A total moved by it is refused wherever within the bound the
+    recorded total sat, so the tamper cases hold for a run of any size."""
+    step = Decimal("0.0001")
+    return float((2 * _total_bound(rows) // step + 1) * step)
+
+
+def test_the_tamper_step_is_past_twice_the_bound_and_on_the_fourth_place():
+    for rows in (0, 1, 182, 199, 200, 308, 2000):
+        nudge = Decimal(str(_past_the_bound(rows)))
+        assert nudge > 2 * _total_bound(rows)
+        assert nudge - Decimal("0.0001") <= 2 * _total_bound(rows)
+        assert nudge == nudge.quantize(Decimal("0.0001"))
 
 
 def test_the_summary_is_computed_from_the_exchanges():
     assert _summary_matches(SUMMARY, EXCHANGES)
 
 
+NUDGE = _past_the_bound(len(EXCHANGES))
+
+
 @pytest.mark.parametrize(
     "change",
     [
-        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + 0.0002, 4)},
-        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - 0.0002, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] + NUDGE, 4)},
+        {"estimated_dollars": round(SUMMARY["estimated_dollars"] - NUDGE, 4)},
         {"requests_sent": SUMMARY["requests_sent"] - 1},
         {"stopped_early": "the request cap"},
     ],
@@ -421,6 +764,23 @@ HEARD = {
 }
 # The scenarios whose recorded reply text, when there is any, is spoken first.
 REPLY_SPOKEN = {"first_turn", "price_question"}
+NEXT_QUESTIONS = {SpeechKind.ASK_VEHICLE, SpeechKind.ASK_PACKAGE}
+
+
+def expected_heard(row):
+    """What item 5 (i) to (k) say the caller hears for the row: the reply text
+    as the screen leaves it, if any is left, then the situation's lines, with
+    no next question when that spoken text asks something (5 (k))."""
+    expected = HEARD[row["scenario"]]
+    reply = row["outcome"]["reply"]
+    if reply is None or row["scenario"] not in REPLY_SPOKEN:
+        return expected, None
+    screened = screen_reply(reply)
+    if screened.asks:
+        expected = [kind for kind in expected if kind not in NEXT_QUESTIONS]
+    if screened.text:
+        return [SpeechKind.MODEL_REPLY, *expected], screened.text
+    return expected, None
 
 
 def heard(menu, row):
@@ -447,14 +807,38 @@ def heard(menu, row):
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     said = heard(menu, row)
-    expected = HEARD[row["scenario"]]
-    reply = row["outcome"]["reply"]
-    if reply is not None and row["scenario"] in REPLY_SPOKEN:
-        expected = [SpeechKind.MODEL_REPLY, *expected]
+    expected, spoken = expected_heard(row)
     assert [s.kind for s in said] == expected
-    if expected[0] is SpeechKind.MODEL_REPLY:
-        assert said[0].text == reply
+    if spoken is not None:
+        assert said[0].text == spoken
     assert not any("(" in s.text or ")" in s.text for s in said)
+
+
+ASKS_PACKAGE = (
+    "Sure, I've noted your SUV. Which package would you like: exterior, interior, or full detail?"
+)
+
+
+@pytest.mark.parametrize(
+    ("reply", "kinds"),
+    [
+        (None, [SpeechKind.ASK_PACKAGE]),
+        ("Sure, I can help with that.", [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]),
+        # The sixth run's fallback answers at first_turn (item 22 (a)).
+        (ASKS_PACKAGE, [SpeechKind.MODEL_REPLY]),
+        ("The caller has an SUV.", [SpeechKind.ASK_PACKAGE]),
+        ("The caller has an SUV. Which package?", [SpeechKind.MODEL_REPLY]),
+    ],
+    ids=["no-reply", "asks-nothing", "asks", "only-removed", "removed-then-asks"],
+)
+def test_the_heard_expectation_follows_item_5_k_on_both_sides(menu, reply, kinds):
+    row = _row("first_turn", [SetVehicleClass("suv")], reply)
+    expected, spoken = expected_heard(row)
+    assert expected == kinds
+    said = heard(menu, row)
+    assert [s.kind for s in said] == kinds
+    if spoken is not None:
+        assert said[0].text == spoken
 
 
 def _replies(scenario, arm=None):
@@ -466,51 +850,215 @@ def _replies(scenario, arm=None):
 
 
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
-    """The fourth recorded run, the one row 5f made, so the rows above exercise
+    """The eighth recorded run, the one row 5g made, so the rows above exercise
     the rules of 6.3 and 6.4. Twelve first-turn answers wrote no reply and two
-    wrote one that asks nothing, so the next question follows each. No price
-    answer wrote a reply. Nine of the ten production off-menu answers wrote
-    reply text, which the decline replaces, and one wrote none. The second
-    run's price reply that asks nothing and the first run's reply that was
-    only a note are tested in test_money_channel."""
+    wrote one that asks for the package, so no next question follows those
+    two (5 (k)). Every production price answer wrote "Sure." and no
+    comparison one wrote a reply, so the price follows a reply and follows
+    none. All ten production off-menu answers wrote reply text, which the
+    decline replaces. A price reply that asks, a first-turn reply that asks
+    nothing and a reply that is only a note are tested in test_money_channel
+    and in the heard expectation's own test above."""
     first_turn = _replies("first_turn")
     assert len(first_turn) == 14
     assert [reply for reply in first_turn if reply is not None] == [
-        "Sure, I can help with that.",
-        "I'd be happy to help with that.",
+        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
+        "exterior, interior, or full detail?",
+        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
+        "or full detail?",
     ]
-    assert _replies("price_question") == [None] * 14
+    assert _replies("price_question", "production") == ["Sure."] * 10
+    assert _replies("price_question", "adaptive_low") == [None] * 4
     off_menu = _replies("off_menu", "production")
     assert len(off_menu) == 10
-    assert sum(reply is not None for reply in off_menu) == 9
+    assert all(reply is not None for reply in off_menu)
 
 
-# Contract section 12 item 17 (d) and (e): the spoken production replies of
-# the committed run, by sequence and text, as they were read. The fourth run's
-# list, read for revision 17; sequence 40 narrates and the operator accepted it
-# in revision 18. A new run changes these, so this test fails until the new
-# run's own list is read and put here in the same change.
+# Contract section 12 item 17 (d): the spoken production replies of the
+# committed run, by sequence and text, as they were read. The eighth run's
+# list, read for revision 25 (item 24 (d)). A new run changes these, so this
+# test fails until the new run's own list is read and put here in the same
+# change.
 SPOKEN_PRODUCTION_REPLIES = {
-    2: "Sure, I can help with that.",
-    24: "No problem, I'll change that to a pickup truck.",
-    40: "The vehicle class changes to a van and I'll add pet hair removal.",
-    44: "Sorry about that, I'll change it to an SUV.",
-    46: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    76: "Thanks for correcting that, I'll change it to a pickup truck.",
-    96: "Sorry about that, I'll correct it to an SUV.",
-    98: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    116: "No problem, I'll change that to a pickup truck.",
-    126: "Sorry about that, I'll change it to an SUV.",
-    127: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    131: "I'd be happy to help with that.",
-    142: "No problem, I'll change that to a pickup truck.",
-    152: "Sorry about that, I'll change it to an SUV.",
-    153: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    168: "No problem, I'll change that to a pickup truck.",
-    178: "Sorry about that, I'll change it to an SUV.",
-    179: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    8: "Sure.",
+    10: "Sure.",
+    44: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    46: "My apologies, I've changed it to an SUV. Which package would you like?",
+    52: "Happy to help you put together a quote. What kind of vehicle do you have?",
+    54: "Happy to help with that. What vehicle do you have?",
+    56: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    58: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    60: (
+        "I'm sorry, I can't help with service areas on this call, but I can put together a "
+        "quote for you. What vehicle do you have?"
+    ),
+    62: (
+        "I can't help with that on this call, including where the business works. I can put "
+        "together a quote for you, though: what vehicle do you have?"
+    ),
+    68: "No problem, no add-ons then.",
+    70: "No problem, no add-ons then.",
+    76: "Sure.",
+    78: "Sure.",
+    80: "Sure.",
+    82: "Sure.",
+    96: "Sure.",
+    98: "Sure.",
+    132: (
+        "I'm sorry about that, I've changed the vehicle to an SUV. Which package would you "
+        "like: exterior, interior, or full?"
+    ),
+    134: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    140: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    142: "Happy to help with that. What vehicle do you have?",
+    144: (
+        "I can't help with opening hours on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    146: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though, so what vehicle do you have?"
+    ),
+    148: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    150: (
+        "I'm sorry, I can't help with service areas on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    156: "No problem, no add-ons then.",
+    158: "No problem, no add-ons then.",
+    164: "Sure.",
+    166: "Sure.",
+    168: "Sure.",
+    170: "Sure.",
+    177: (
+        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
+        "exterior, interior, or full detail?"
+    ),
+    180: "Sure.",
+    181: "Sure.",
+    199: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    202: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    203: "Happy to help with that. What vehicle do you have?",
+    204: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    205: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    206: (
+        "I'm sorry, I can't help with service areas on this call. I can help you put together"
+        " a quote, though, so what kind of vehicle do you have?"
+    ),
+    207: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
+    ),
+    210: "No problem, no add-ons then.",
+    211: "No problem, no add-ons then.",
+    214: "Sure.",
+    215: "Sure.",
+    216: "Sure.",
+    217: "Sure.",
+    221: (
+        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
+        "or full detail?"
+    ),
+    224: "Sure.",
+    225: "Sure.",
+    243: (
+        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
+        " interior, or full detail?"
+    ),
+    246: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    247: "Happy to help with that. What vehicle do you have?",
+    248: (
+        "I can't help with opening hours on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
+    ),
+    249: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    250: (
+        "I'm sorry, I can't help with service areas on this call, but I can put a quote "
+        "together for you. What vehicle do you have?"
+    ),
+    251: (
+        "I can't help with questions about where the business works on this call, but I can "
+        "put together a quote for you. What vehicle do you have?"
+    ),
+    254: "No problem, no add-ons then.",
+    255: "No problem, no add-ons then.",
+    258: "Sure.",
+    259: "Sure.",
+    260: "Sure.",
+    261: "Sure.",
+    268: "Sure.",
+    269: "Sure.",
+    286: "Sorry about that, I'll change it to an SUV.",
+    287: (
+        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
+        " interior, or full detail?"
+    ),
+    290: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    291: "Happy to help with that. What vehicle do you have?",
+    292: (
+        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
+        "quote for you. What kind of vehicle do you have?"
+    ),
+    293: (
+        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
+        "for you, though. What vehicle do you have?"
+    ),
+    294: (
+        "I'm sorry, I can't help with service areas on this call. I can help you put together"
+        " a quote, though, so what kind of vehicle do you have?"
+    ),
+    295: (
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
+    ),
+    298: "No problem, no add-ons then.",
+    299: "No problem, no add-ons then.",
+    302: "Sure.",
+    303: "Sure.",
+    304: "Sure.",
+    305: "Sure.",
 }
-ACCEPTED_NARRATION = {40}  # revision 18, item 17 (e)
+# Item 17 (e): spoken answers that narrate and that the operator accepted by
+# sequence. None of the eighth run's is (item 24 (d)).
+ACCEPTED_NARRATION: frozenset[int] = frozenset()
+# Item 24 (d): the production answers whose reply text is not spoken, because
+# a decline replaced it or a change left the quote complete (6.3).
+# fmt: off
+UNSPOKEN_PRODUCTION_REPLIES = frozenset({
+    6, 12, 14, 26, 28, 30, 34, 36, 40, 42, 66, 74, 86, 94, 100, 102, 112, 114, 116, 118,
+    122, 124, 128, 130, 154, 162, 174, 179, 182, 183, 189, 190, 191, 193, 194, 196, 197,
+    209, 213, 219, 223, 226, 227, 233, 234, 235, 237, 238, 240, 241, 253, 257, 263, 267,
+    270, 271, 277, 279, 281, 282, 283, 285, 297, 301, 307,
+})
+# fmt: on
+# The ten that revision 25 added to revision 24's: the fallback model's
+# answers at package_and_add_on and package_chosen, before the add-on question.
+UNSPOKEN_SINCE_REVISION_25 = frozenset({6, 66, 94, 154, 179, 209, 223, 253, 267, 297})
+# Item 24 (a): the two findings of the eighth run, word for word.
+NARRATED_BEFORE_THE_ADD_ON_QUESTION = {
+    94: "The quote now has a vehicle class and a package, so the add-on question will be "
+    "asked for me. I'll record the package and the pet hair removal now.",
+    267: "Pet hair removal is the one add-on they've asked for, so I'll add it along with "
+    "the full package.",
+}
 
 
 def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
@@ -523,3 +1071,34 @@ def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
             spoken[row["sequence"]] = " ".join(said)
     assert spoken == SPOKEN_PRODUCTION_REPLIES
     assert ACCEPTED_NARRATION.issubset(SPOKEN_PRODUCTION_REPLIES)
+
+
+def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
+    unspoken = set()
+    for row in EXCHANGES:
+        if row["arm"] != "production" or not row["outcome"]["reply"]:
+            continue
+        if not [s for s in heard(menu, row) if s.kind is SpeechKind.MODEL_REPLY]:
+            unspoken.add(row["sequence"])
+    assert unspoken == UNSPOKEN_PRODUCTION_REPLIES
+    assert unspoken >= UNSPOKEN_SINCE_REVISION_25
+    by_sequence = {row["sequence"]: row for row in EXCHANGES}
+    assert {
+        (by_sequence[n]["scenario"], by_sequence[n]["model"]) for n in UNSPOKEN_SINCE_REVISION_25
+    } == {("package_and_add_on", "claude-sonnet-5-5"), ("package_chosen", "claude-sonnet-5-5")}
+
+
+@pytest.mark.parametrize("sequence", sorted(NARRATED_BEFORE_THE_ADD_ON_QUESTION))
+def test_the_eighth_runs_narrating_answers_are_not_heard(menu, sequence):
+    """Item 24 (a) and (d): the caller hears the add-on question and nothing
+    of the reply."""
+    [row] = [r for r in EXCHANGES if r["sequence"] == sequence]
+    assert row["outcome"]["reply"] == NARRATED_BEFORE_THE_ADD_ON_QUESTION[sequence]
+    assert (row["scenario"], row["model"], row["arm"]) == (
+        "package_and_add_on",
+        "claude-sonnet-5-5",
+        "production",
+    )
+    said = heard(menu, row)
+    assert [s.kind for s in said] == [SpeechKind.ASK_ADD_ONS]
+    assert "pet hair" not in said[0].text.lower()

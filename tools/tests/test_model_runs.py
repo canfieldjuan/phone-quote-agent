@@ -346,8 +346,8 @@ def lines(path):
 
 
 def test_the_plan_fits_the_caps_fixed_in_code():
-    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (200, 1.00)
-    assert len(entry.plan()) == 182 <= entry.MAX_REQUESTS
+    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (320, 1.50)
+    assert len(entry.plan()) == 308 <= entry.MAX_REQUESTS
 
 
 def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
@@ -365,10 +365,11 @@ def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
         for raw in ("req_header", "msg_test", "toolu_test", "Sig", "Red"):
             assert f"{raw}{n:04d}" not in everything
     rows = lines(out / "exchanges.jsonl")
-    assert len(rows) == 182 and all(row["outcome"]["ok"] for row in rows)
+    assert len(rows) == len(entry.plan()) and all(row["outcome"]["ok"] for row in rows)
     summary = json.loads(written["summary.json"])
-    assert summary["requests_sent"] == 182 and summary["stopped_early"] is None
-    assert summary["groups"][f"{SONNET} production"]["sent"] == 65
+    assert summary["requests_sent"] == len(entry.plan()) and summary["stopped_early"] is None
+    sent = len(entry.SCENARIOS) * entry.REPEATS["production"]
+    assert summary["groups"][f"{SONNET} production"]["sent"] == sent
 
 
 def test_the_production_arm_sends_the_adapters_own_request(tmp_path, capsys):
@@ -500,7 +501,7 @@ def test_an_http_error_skips_the_rest_of_that_situation_and_the_run_goes_on(tmp_
     assert code == 0
     rows = lines(out / "exchanges.jsonl")
     failed = [r for r in rows if r["status"] == 400]
-    assert len(failed) == 1 and len(rows) == 182 - 4
+    assert len(failed) == 1 and len(rows) == len(entry.plan()) - 4
     assert failed[0]["outcome"] == {"ok": False, "error": "BadRequestError"}
     assert failed[0]["response"]["request_id"].startswith("scrubbed_request_id_")
     assert "req_body" not in (out / "exchanges.jsonl").read_text()
@@ -600,7 +601,7 @@ def test_a_body_lost_mid_run_is_recorded_and_the_run_goes_on(tmp_path, capsys):
     assert entry.main([str(out)], {"ANTHROPIC_API_KEY": FAKE_KEY}, inner) == 0
     capsys.readouterr()
     rows = lines(out / "exchanges.jsonl")
-    assert len(rows) == len(inner.requests) == 182
+    assert len(rows) == len(inner.requests) == len(entry.plan())
     lost = rows[2]
     assert (lost["status"], lost["outcome"]) == (0, {"ok": False, "error": "APIConnectionError"})
     assert lost["response"] == {"unparsed_bytes": 0}

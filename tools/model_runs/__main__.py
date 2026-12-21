@@ -46,14 +46,18 @@ from phone_quote_agent.session import (
     Confirm,
     RequestModel,
     Say,
+    SayPrice,
     SetPackage,
     SetVehicleClass,
     Timing,
 )
 
 # The caps. Raising one is a reviewed change to this file, never an option.
-MAX_REQUESTS = 200
-MAX_DOLLARS = 1.00
+# Raised for the run of contract revisions 19 to 21, which adds nine situations:
+# 308 requests are planned, and the last run's cost per request puts the run
+# near one dollar before the longer system prompt.
+MAX_REQUESTS = 320
+MAX_DOLLARS = 1.50
 
 # Long enough that a slow answer is measured instead of cut off. The relay's
 # reply deadline is what the result is compared with.
@@ -80,6 +84,21 @@ FULL = Turn("The full detail.", [SetPackage("full")])
 # place (6.2 rule 2). Every history that reaches a read-back holds it, as a live
 # call does (section 12 item 19 (f)).
 NO_ADD_ONS = Turn("No, that's all.", [])
+# A price-only answer to the add-on question: the follow-up is spoken after it
+# (6.2 rule 2).
+ADD_ON_PRICES = Turn(
+    "How much are the add-ons?",
+    [
+        SayPrice(item)
+        for item in (
+            "pet_hair",
+            "engine_bay",
+            "headlight_restoration",
+            "clay_wax",
+            "odor_treatment",
+        )
+    ],
+)
 
 # name: (earlier turns, with the answers the model is scripted to give; what the
 # caller says next, which is the request measured)
@@ -165,6 +184,19 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
         ),
         "Yes, that's right.",
     ),
+    # Contract section 12 item 18 (c): right after the opening line, nothing selected.
+    "open_question": ((), "Hi, I'm looking to get my car detailed."),
+    "asks_hours": ((), "What time do you open tomorrow?"),
+    "asks_area": ((), "Do you come out to my area? I'm on the north side of town."),
+    # Item 19 (f): the package that completes the quote, and the add-on question's answers.
+    "package_chosen": ((SUV,), "The full detail, please."),
+    "add_on_no": ((SUV, FULL), "No, that's all."),
+    "add_on_yes": ((SUV, FULL), "Yeah, add the pet hair removal."),
+    # Item 20 (b): price answers.
+    "price_one": ((SUV,), "How much is the pet hair removal?"),
+    "price_add_ons": ((SUV, FULL), "How much are the add-ons?"),
+    # After the five price answers and the add-on follow-up.
+    "add_on_after_prices": ((SUV, FULL, ADD_ON_PRICES), "I'll take the odor treatment."),
 }
 
 

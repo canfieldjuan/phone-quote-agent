@@ -5,6 +5,7 @@ renderer is tested on what the session records, in the order it records it.
 Evidence 5 (h) is the unnamed-outcome case."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,123 @@ def assert_well_formed(messages):
 
 # --- the system prompt ---------------------------------------------------------------
 
+# Hand-copied from 6.3, "Whose phone", and 6.7, with the sample menu's name.
+OPENING_NOTE = (
+    "You greeted them on behalf of Curbside Shine Mobile Detailing, told them the "
+    "business is closed right now and that you are its automated after-hours assistant "
+    "and can give them a quote, and asked how you can help."
+)
+
+
+def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
+    # 18 (b)
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "You answer the phone for Curbside Shine Mobile Detailing, a mobile auto detailing "
+        "business, while it is closed, as its automated after-hours assistant.",
+        "You know nothing about the business beyond the menu and these instructions.",
+        "Someone has called the business, and you are talking with them.",
+        "If they ask about anything else, such as opening hours, where the business works, "
+        "or when someone can come out, say that you cannot help with that on this call and "
+        "offer to help with a quote.",
+        "Never state such a fact.",
+        "Such a question asks for neither a service nor a price, so answer it in your reply "
+        "and do not call decline_off_menu for it. A request for a service, a vehicle or a "
+        "discount the menu does not list is different: call decline_off_menu for it.",
+    ):
+        assert sentence in prompt, sentence
+
+
+def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu):
+    # 6.3, "The next question": asked for the model, once; the model does not
+    # ask about add-ons, and asks nothing in the reply the question follows.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "When the quote first has a vehicle class and a package, the add-on question is "
+        "asked for you, once, right after your reply: it names the add-ons the quote does "
+        "not hold and asks whether they want any.",
+        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
+        "would hear two questions at once.",
+    ):
+        assert sentence in prompt, sentence
+
+
+def test_the_system_prompt_holds_the_rules_on_tool_calls_and_replies(menu):
+    # 21 (b): each rule of 6.3, "Tool calls, and replies before a line said for
+    # the model", and no sentence on the model's own tool calls giving the
+    # quote a vehicle class and a package.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "Call a tool only for what they have just asked for: never set again a part the "
+        "quote already holds as they want it, and never add an add-on they did not ask for.",
+        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
+        "would hear two questions at once.",
+        "When they answer the add-on question, choosing add-ons or none, reply with a "
+        'short acknowledgment that asks nothing, such as "No problem, no add-ons then.", '
+        "because the read-back is said for you right after it.",
+        "Never tell them what will be said for you next, such as that the quote is "
+        "complete or that you will read the quote back.",
+        "When the quote has no vehicle class yet and your reply asks them something, ask "
+        "what vehicle they have.",
+        "Acknowledge a change by saying what you did or will do, such as \"I've removed the "
+        'add-ons."',
+    ):
+        assert sentence in prompt, sentence
+    assert not re.search(r"tool calls? give", prompt, re.IGNORECASE)
+
+
+def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
+    # 20 (a): the rules of 6.3, "How a price answer sounds", and no sentence
+    # that tells the model it does not know prices.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    for sentence in (
+        "When they ask what something costs, call say_price, and the price is said "
+        "for you, in your voice, right after your reply.",
+        "Never say that you cannot give a price, do not know one, or have to look one up or "
+        'check it: write no reply beside say_price, or only a short lead-in such as "Sure."',
+        "When they ask the prices of several items, call say_price for each of them.",
+        "When they ask about the add-ons in general, call say_price for each add-on.",
+        "When you cannot tell which item they mean, ask.",
+        # Unchanged, beside it (I1, I9).
+        "Never state, estimate, agree with, deny or repeat a price or an amount of money, "
+        "including an amount they say.",
+    ):
+        assert sentence in prompt, sentence
+    assert not re.search(r"\byou (do not|don't|cannot|can't) know\b", prompt, re.IGNORECASE)
+
+
+def test_the_opening_note_says_what_the_opening_line_says(menu):
+    # 18 (b), 6.3: the name, closed now, the automated after-hours assistant
+    # who can give a quote, and the open question, with the model as speaker.
+    [message] = render([FixedLineSpoken("opening"), CallerSpeech(1, "Hi.")], menu_view(menu))
+    assert _texts(message)[0] == f"({OPENING_NOTE})"
+
+
+@pytest.mark.parametrize(
+    "other", ["Northside Auto Spa", "Shine {Mobile} Detailing"], ids=["plain", "braces"]
+)
+def test_another_business_name_changes_the_prompt_and_opening_together_and_nothing_else(
+    raw_menu, menu, other
+):
+    # 18 (b): the name is the only difference, in the prompt, the opening
+    # line and its note. Braces in a name are text.
+    name = menu.business_name
+    raw_menu["business_name"] = other
+    renamed = parse_menu(json.dumps(raw_menu))
+
+    def note(m):
+        [message] = render([FixedLineSpoken("opening"), CallerSpeech(1, "Hi.")], menu_view(m))
+        return _texts(message)[0]
+
+    for text_of in (
+        lambda m: system_prompt(menu_view(m)),
+        lambda m: opening_line(m.business_name),
+        note,
+    ):
+        before, after = text_of(menu), text_of(renamed)
+        assert before.count(name) == 1 and other not in before
+        assert after == before.replace(name, other)
+
 
 def test_the_system_prompt_lists_the_menu_and_no_price(menu):
     prompt = system_prompt(menu_view(menu))
@@ -149,7 +267,7 @@ def test_the_system_prompt_carries_the_rule_on_amounts_the_caller_states(menu):
     amount a caller says; it uses say_price or lets the read-back speak."""
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     assert "Never state, estimate, agree with, deny or repeat a price" in prompt
-    assert "including an amount the caller says" in prompt
+    assert "including an amount they say" in prompt
     assert "call say_price" in prompt
 
 
@@ -168,7 +286,7 @@ def test_the_first_request_is_the_opening_note_and_the_caller(call):
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": f"({FIXED_LINE_NOTES['opening']})"},
+                {"type": "text", "text": f"({OPENING_NOTE})"},
                 {"type": "text", "text": EMPTY_QUOTE},
                 {"type": "text", "text": "Caller: Hi, an SUV please."},
             ],
@@ -181,10 +299,11 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     call.ask("Yes, that's right.")
     messages = call.messages()
     assert_well_formed(messages)
+    # The response completed the quote, so its reply text was not spoken and is
+    # not in the model's input (6.3, order of speech).
     assert messages[1] == {
         "role": "assistant",
         "content": [
-            {"type": "text", "text": "Got it."},
             {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
              "input": {"id": "suv"}},
             {"type": "tool_use", "id": "turn1_call1", "name": "set_package",
@@ -199,7 +318,7 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     # caller. The quote is complete for the first time, so the add-on question
     # takes the read-back's place (6.2 rule 2).
     assert _texts(messages[2]) == [
-        "(You told the caller about the add-ons pet hair removal (id pet_hair), engine bay "
+        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
         "cleaning (id engine_bay), headlight restoration (id headlight_restoration), clay bar "
         "and wax (id clay_wax), odor treatment (id odor_treatment), and asked whether they "
         "would like to add any of them.)",
@@ -207,6 +326,21 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
         "add-ons none.)",
         "Caller: Yes, that's right.",
     ]
+
+
+def test_spoken_reply_text_comes_before_the_tool_calls_of_its_response(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")], "Got it.")
+    call.ask("The full detail.")
+    messages = call.messages()
+    assert_well_formed(messages)
+    assert messages[1] == {
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "Got it."},
+            {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
+             "input": {"id": "suv"}},
+        ],
+    }  # fmt: skip
 
 
 def test_a_rejected_proposal_returns_as_a_tool_error_with_its_reason(call):
@@ -266,7 +400,7 @@ def test_the_notes_for_what_the_session_said_name_ids_and_versions_only(call):
     call.ask("No.")
     texts = [t for m in call.messages() if m["role"] == "user" for t in _texts(m)]
     assert f"({FIXED_LINE_NOTES['ask_vehicle']})" in texts
-    assert "(You told the caller the price of pet_hair for van.)" in texts
+    assert "(You told them the price of pet_hair for van.)" in texts
     assert f"({FIXED_LINE_NOTES['off_menu']})" in texts
     assert f"({FIXED_LINE_NOTES['neutral']})" in texts
     # The held-back sentence is nowhere; the kept one is the model's own reply.
@@ -376,7 +510,7 @@ SUV_FULL = (
     "vehicle class SUV (id suv); package full detail (id full); "
     "add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment)"
 )
-READ_SUV = f"(You read the quote back to the caller as version 4: {SUV_FULL}. "
+READ_SUV = f"(You read the quote back to them as version 4: {SUV_FULL}. "
 READ_SUV += "You asked them to confirm it.)"
 
 
@@ -456,7 +590,7 @@ def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_t
 def test_the_system_prompt_says_what_the_note_before_the_caller_is(menu):
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     assert (
-        "The note just before the caller's words says what the quote holds now, and only "
+        "The note just before their words says what the quote holds now, and only "
         "your tool calls change the quote." in prompt
     )
 
@@ -506,7 +640,7 @@ def test_the_add_on_questions_note_names_the_model_and_each_add_on_it_named(call
     ])  # fmt: skip
     call.ask("No thanks.")
     assert (
-        "(You told the caller about the add-ons pet hair removal (id pet_hair), engine bay "
+        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
         "cleaning (id engine_bay), headlight restoration (id headlight_restoration), odor "
         "treatment (id odor_treatment), and asked whether they would like to add any of them.)"
     ) in _texts(call.messages()[-1])
@@ -516,7 +650,7 @@ def test_the_note_for_a_question_naming_one_add_on_names_it(menu):
     events = [AddOnsOffered(("odor_treatment",)), CallerSpeech(3, "No thanks.")]
     [message] = render(events, menu_view(menu))
     assert _texts(message)[0] == (
-        "(You told the caller about the add-on odor treatment (id odor_treatment), and asked "
+        "(You told them about the add-on odor treatment (id odor_treatment), and asked "
         "whether they would like to add it.)"
     )
 

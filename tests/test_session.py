@@ -323,7 +323,7 @@ def test_yes_begun_before_the_speech_end_is_not_eligible(call):
     call.client("off")
     call.final("Yes.")
     out = call.model([Confirm(2)])
-    assert _results(out) == [(False, "the caller began before the quote had been heard")]
+    assert _results(out) == [(False, "they began speaking before the quote had been heard")]
     assert call.session.state is State.READ_BACK
     call.say("Yes.")
     assert _results(call.model([Confirm(2)])) == [(True, "confirmed")]
@@ -338,7 +338,7 @@ def test_yes_with_a_partial_prompt_before_the_speech_end_is_not_eligible(call):
     call.client("off")
     call.final("Yes.")
     assert _results(call.model([Confirm(2)])) == [
-        (False, "the caller began before the quote had been heard")
+        (False, "they began speaking before the quote had been heard")
     ]
     assert call.session.snapshots == {}
 
@@ -479,9 +479,13 @@ def test_read_back_due_while_other_speech_plays_waits_for_its_off(call):
     # conditions of rule 2: it waits for the reply's off too.
     call.hear(OPENING)
     call.say("A sedan, full detail.")
-    out = call.model([SetVehicleClass("sedan"), SetPackage("full")], reply="Got it.")
-    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.MODEL_REPLY]
-    assert call.played("Got it.") == []  # last played text: the stretch has not ended
+    # The response completes the quote, so its reply text is not spoken (6.3);
+    # the price answer is the speech the add-on question waits behind.
+    out = call.model(
+        [SetVehicleClass("sedan"), SetPackage("full"), SayPrice("pet_hair")], reply="Got it."
+    )
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.PRICE]
+    assert call.played(call.last_say().text) == []  # the stretch has not ended
     assert call.says(SpeechKind.ASK_ADD_ONS) == []
     out = call.agent_off()
     assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.ASK_ADD_ONS]

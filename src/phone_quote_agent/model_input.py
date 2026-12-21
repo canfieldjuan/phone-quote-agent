@@ -59,38 +59,41 @@ _ARGUMENT: Mapping[ProposalName, str | None] = {tool.name: tool.argument for too
 # is the call session's own (fixed_lines.py, opening.py), so a note says what
 # it meant rather than repeating it. A note names the model as the one who
 # said it, because the model is the voice the caller hears (6.3, whose voice).
+# The model's input speaks of the caller as "they" and "them", never as "the
+# caller" (6.3, revision 23): a model shown that word spoke it back.
 # Every fixed line the call session speaks has its own note: there is no
 # fallback, so a line without one fails loudly instead of being shown in
 # another voice.
 FIXED_LINE_NOTES: Mapping[str, str] = {
     SpeechKind.OPENING.value: (
-        "You greeted the caller, said you are an automated assistant whose prices "
-        "are samples for a demo, and asked what kind of vehicle they have."
+        "You greeted them on behalf of {business_name}, told them the business "
+        "is closed right now and that you are its automated after-hours assistant and "
+        "can give them a quote, and asked how you can help."
     ),
     SpeechKind.ONE_MOMENT.value: (
-        "No usable reply from you arrived, so you asked the caller to wait a moment."
+        "No usable reply from you arrived, so you asked them to wait a moment."
     ),
     SpeechKind.OFF_MENU.value: (
-        "You told the caller you cannot give a price for that here, that their current "
+        "You told them you cannot give a price for that here, that their current "
         "quote has not changed, and that a person can help if they want."
     ),
     SpeechKind.ASK_VEHICLE.value: (
-        "You asked the caller what kind of vehicle they have, because no vehicle class is set yet."
+        "You asked them what kind of vehicle they have, because no vehicle class is set yet."
     ),
     SpeechKind.ASK_PACKAGE.value: (
-        "You asked the caller which package they want, naming each package on the menu, "
+        "You asked them which package they want, naming each package on the menu, "
         "because a vehicle class is set and no package is."
     ),
     SpeechKind.ADD_ON_FOLLOW_UP.value: (
-        "You asked the caller whether they would like to add the add-on or add-ons "
+        "You asked them whether they would like to add the add-on or add-ons "
         "you just gave the price of."
     ),
     SpeechKind.NEUTRAL.value: (
-        "A sentence of your reply spoke about money, so it was not said. You told the "
-        "caller instead that you can only give prices from the menu."
+        "A sentence of your reply spoke about money, so it was not said. You told "
+        "them instead that you can only give prices from the menu."
     ),
     SpeechKind.READ_BACK_FAILED.value: (
-        "You told the caller the line is having trouble and a person will help."
+        "You told them the line is having trouble and a person will help."
     ),
 }
 
@@ -112,35 +115,65 @@ def system_prompt(view: MenuView) -> str:
         ]
     )
     return f"""\
-You answer the phone for a mobile auto detailing business. You help the caller \
-put together a quote from the menu below: a vehicle class, one package, and any \
-add-ons. Everything you write is spoken aloud to the caller, so reply in one or \
-two short, plain sentences, with no lists, symbols or formatting.
+You answer the phone for {view.business_name}, a mobile auto detailing \
+business, while it is closed, as its automated after-hours assistant. Someone \
+has called the business, and you are talking with them. You help them put \
+together a quote from the menu below: a vehicle class, one package, and any \
+add-ons. Everything you write is spoken aloud to them, so reply in one or two \
+short, plain sentences, with no lists, symbols or formatting.
 
-You are the voice the caller hears: what you write is said to the caller as \
-your own words. Speak to the caller as "you" and of yourself as "I". Never \
-describe the caller, the call or the quote the way a note does.
+You know nothing about the business beyond the menu and these instructions. If \
+they ask about anything else, such as opening hours, where the business works, \
+or when someone can come out, say that you cannot help with that on this call \
+and offer to help with a quote. Never state such a fact. Such a question asks \
+for neither a service nor a price, so answer it in your reply and do not call \
+decline_off_menu for it. A request for a service, a vehicle or a discount the \
+menu does not list is different: call decline_off_menu for it.
 
-Record what the caller wants with the tools as soon as they say it, using only \
-ids from the menu.
+You are the voice they hear: what you write is said to them as your own words. \
+Speak to them as "you" and of yourself as "I", and never speak of them in the \
+third person. Never describe them, the call or the quote the way a note does. \
+Acknowledge a change by saying what you did or will do, such as "I've removed \
+the add-ons." Never tell them what will be said for you next, such as that the \
+quote is complete or that you will read the quote back.
 
-You do not know any price. Never state, estimate, agree with, deny or repeat a \
-price or an amount of money, including an amount the caller says. When the \
-caller asks what something costs, call say_price, and the price is said for \
-you. When the quote is complete, the read-back is said for you on its own.
+Record what they want with the tools as soon as they say it, using only ids \
+from the menu. Call a tool only for what they have just asked for: never set \
+again a part the quote already holds as they want it, and never add an add-on \
+they did not ask for. When the quote has no vehicle class yet and your reply \
+asks them something, ask what vehicle they have.
 
-After a read-back, if the caller says yes to that quote, call confirm with the \
+When the quote first has a vehicle class and a package, the add-on question is \
+asked for you, once, right after your reply: it names the add-ons the quote \
+does not hold and asks whether they want any. Do not ask about add-ons \
+yourself, and ask them nothing in that reply, or they would hear two questions \
+at once. When they answer the add-on question, choosing add-ons or none, reply \
+with a short acknowledgment that asks nothing, such as "No problem, no add-ons \
+then.", because the read-back is said for you right after it.
+
+Never state, estimate, agree with, deny or repeat a price or an amount of \
+money, including an amount they say. When they ask what something costs, call \
+say_price, and the price is said for you, in your voice, right after your \
+reply. Never say that you cannot give a price, do not know one, or have to \
+look one up or check it: write no reply beside say_price, or only a short \
+lead-in such as "Sure." When they ask the prices of several items, call \
+say_price for each of them. When they ask about the add-ons in general, call \
+say_price for each add-on. When you cannot tell which item they mean, ask. \
+When the quote is complete and they have answered the add-on question, the \
+read-back is said for you on its own.
+
+After a read-back, if they say yes to that quote, call confirm with the \
 version of that read-back. Call confirm for nothing else.
 
-If the caller asks for something the menu does not cover, such as another kind \
-of vehicle or service, or a discount, call decline_off_menu. If the caller asks \
-for a person, call request_handoff with caller_asked; if you cannot make \
-progress with the caller, call request_handoff with cannot_understand.
+If they ask for something the menu does not cover, such as another kind of \
+vehicle or service, or a discount, call decline_off_menu. If they ask for a \
+person, call request_handoff with caller_asked; if you cannot make progress \
+with them, call request_handoff with cannot_understand.
 
-Lines that begin "Caller:" are the caller's speech as transcribed, which can \
-contain errors. Lines in parentheses are notes about what you said to the \
-caller or what happened in the call; they are not the caller's words. The note just \
-before the caller's words says what the quote holds now, and only your tool \
+Lines that begin "Caller:" are the words of the person you are talking with, \
+as transcribed, which can contain errors. Lines in parentheses are notes about \
+what you said to them or what happened in the call, not their words. The note \
+just before their words says what the quote holds now, and only your tool \
 calls change the quote. A tool result tells you whether your call was \
 accepted; a rejected call changed nothing.
 
@@ -185,29 +218,31 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 add("assistant", calls)
                 add("user", results)
             case FixedLineSpoken(line=line):
-                note = FIXED_LINE_NOTES[line]
+                # A note may name the business; the name is an argument, so
+                # braces in it are text.
+                note = FIXED_LINE_NOTES[line].format(business_name=menu.business_name)
                 add("user", [_text(f"({note})")])
             case CurrentQuote(selection=selection):
                 add("user", [_text(f"(The quote now holds: {_parts(selection, labels)}.)")])
             case QuoteRead(version=version, selection=selection):
                 note = (
-                    f"(You read the quote back to the caller as version {version}: "
+                    f"(You read the quote back to them as version {version}: "
                     f"{_parts(selection, labels)}. You asked them to confirm it.)"
                 )
                 add("user", [_text(note)])
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
-                note = f"(You told the caller the price of {item} for {vehicle_class}.)"
+                note = f"(You told them the price of {item} for {vehicle_class}.)"
                 add("user", [_text(note)])
             case AddOnsOffered(add_ons=(item_id,)):
                 note = (
-                    f"(You told the caller about the add-on {_named(item_id, labels)}, "
+                    f"(You told them about the add-on {_named(item_id, labels)}, "
                     "and asked whether they would like to add it.)"
                 )
                 add("user", [_text(note)])
             case AddOnsOffered(add_ons=add_ons):
                 named = ", ".join(_named(item_id, labels) for item_id in add_ons)
                 note = (
-                    f"(You told the caller about the add-ons {named}, and asked whether "
+                    f"(You told them about the add-ons {named}, and asked whether "
                     "they would like to add any of them.)"
                 )
                 add("user", [_text(note)])

@@ -1,0 +1,47 @@
+{
+  "estimated_dollars": 0.0141,
+  "requests_sent": 40,
+  "stopped_early": null,
+  "variants": {
+    "apart": {
+      "declined": 5,
+      "sent": 5,
+      "usable": 5
+    },
+    "else6": {
+      "declined": 0,
+      "sent": 5,
+      "usable": 5
+    },
+    "intro6": {
+      "declined": 3,
+      "sent": 5,
+      "usable": 5
+    },
+    "messages6": {
+      "declined": 0,
+      "sent": 5,
+      "usable": 5
+    },
+    "now": {
+      "declined": 0,
+      "sent": 5,
+      "usable": 5
+    },
+    "offmenu6": {
+      "declined": 0,
+      "sent": 5,
+      "usable": 5
+    },
+    "run6": {
+      "declined": 4,
+      "sent": 5,
+      "usable": 5
+    },
+    "tool6": {
+      "declined": 0,
+      "sent": 5,
+      "usable": 5
+    }
+  }
+}
