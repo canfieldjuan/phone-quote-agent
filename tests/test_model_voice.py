@@ -132,6 +132,10 @@ FIXED_LINE_NOTE_TEXT = {
         "You told them you cannot give a price for that here, that their current "
         "quote has not changed, and that a person can help if they want."
     ),
+    "off_menu_changed": (
+        "You told them you cannot give a price for that here, and that a person can help "
+        "if they want."
+    ),
     "ask_vehicle": (
         "You asked them what kind of vehicle they have, because no vehicle class is set yet."
     ),

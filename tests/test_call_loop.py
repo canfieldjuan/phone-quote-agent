@@ -53,6 +53,7 @@ class Rig:
     def __init__(self, menu, timing=None):
         lines = Lines(
             off_menu="I can't quote that.",
+            off_menu_changed="I can't quote that. A person can help.",
             read_back_failed="A person will help you.",
             one_moment=ONE_MOMENT,
             ask_vehicle=ASK_VEHICLE,

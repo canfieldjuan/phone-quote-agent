@@ -52,6 +52,7 @@ class Call:
     def __init__(self, menu):
         lines = Lines(
             off_menu=OFF_MENU,
+            off_menu_changed="I can't quote that. A person can help if you like.",
             read_back_failed=FAILED,
             one_moment=ONE_MOMENT,
             ask_vehicle=ASK_VEHICLE,

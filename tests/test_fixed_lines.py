@@ -30,10 +30,15 @@ def test_each_fixed_line_is_whole_sentences_in_the_traced_form(name):
 
 
 def test_each_line_says_what_the_contract_requires():
-    # 6.4: cannot quote it, the quote is unchanged, a person can help.
+    # 6.4, first form: cannot quote it, the quote is unchanged, a person can help.
     assert "can't give a price" in FIXED_LINES.off_menu
     assert "quote hasn't changed" in FIXED_LINES.off_menu
     assert "person can help" in FIXED_LINES.off_menu
+    # 6.4, second form: the same, and nothing on whether the quote changed.
+    assert "can't give a price" in FIXED_LINES.off_menu_changed
+    assert "person can help" in FIXED_LINES.off_menu_changed
+    assert "chang" not in FIXED_LINES.off_menu_changed
+    assert "quote" not in FIXED_LINES.off_menu_changed
     # 6.2a: the line is having trouble and a person will help.
     assert "having trouble" in FIXED_LINES.read_back_failed
     assert "person will help" in FIXED_LINES.read_back_failed

@@ -43,6 +43,7 @@ from phone_quote_agent.session import (
     CallSession,
     Confirm,
     DeclineOffMenu,
+    RemoveAddOn,
     RequestModel,
     Say,
     SayPrice,
@@ -682,3 +683,123 @@ def test_outcomes_render_in_proposal_order_whatever_their_order_in_the_view(menu
     messages = render(view, menu_view(menu))
     assert_well_formed(messages)
     assert [b["id"] for b in _blocks(messages, "tool_use")] == ["turn1_call0", "turn1_call1"]
+
+
+# --- 6.4, revision 27: the two forms of the off-menu line (evidence 25 (a)) ----------
+
+# Hand-copied: the first form and its note are the ones before revision 27.
+FIRST_FORM = (
+    "I can't give a price for that here, and your current quote hasn't changed. "
+    "A person can help with that if you'd like."
+)
+FIRST_NOTE = (
+    "(You told them you cannot give a price for that here, that their current "
+    "quote has not changed, and that a person can help if they want.)"
+)
+SECOND_FORM = "I can't give a price for that here. A person can help with that if you'd like."
+SECOND_NOTE = (
+    "(You told them you cannot give a price for that here, and that a person can help "
+    "if they want.)"
+)
+PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
+
+
+def _vehicle_only(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+
+
+def _read_back_with_pet_hair(call):
+    call.turn(
+        "An SUV, full detail, pet hair.",
+        [SetVehicleClass("suv"), SetPackage("full"), AddAddOn("pet_hair")],
+    )
+    call.turn("No, that's all.", [])  # the add-on question's answer (6.2 rule 2)
+    assert call.session.state is State.READ_BACK
+
+
+def _off_menu(call, proposals):
+    """The lines one response speaks, and the off-menu notes of the next input."""
+    before = len(call.sent)
+    call.turn("Do you do boats?", proposals)
+    spoken = call.sent[before:]
+    call.ask("Okay.")
+    texts = [t for m in call.messages() if m["role"] == "user" for t in _texts(m)]
+    return spoken, [t for t in texts if t in (FIRST_NOTE, SECOND_NOTE)]
+
+
+def test_the_two_forms_are_worded_apart_and_the_first_is_unchanged():
+    assert FIXED_LINES.off_menu == FIRST_FORM
+    assert FIXED_LINES.off_menu_changed == SECOND_FORM
+    assert f"({FIXED_LINE_NOTES['off_menu']})" == FIRST_NOTE
+    assert f"({FIXED_LINE_NOTES['off_menu_changed']})" == SECOND_NOTE
+
+
+def test_a_decline_alone_speaks_the_first_form(call):
+    _vehicle_only(call)
+    spoken, notes = _off_menu(call, [DeclineOffMenu()])
+    assert [s.text for s in spoken] == [FIRST_FORM, PACKAGE_QUESTION]
+    assert notes == [FIRST_NOTE]
+
+
+@pytest.mark.parametrize(
+    "proposals",
+    [
+        [DeclineOffMenu(), RemoveAddOn("pet_hair")],
+        [RemoveAddOn("pet_hair"), DeclineOffMenu()],
+    ],
+    ids=["decline_then_change", "change_then_decline"],
+)
+def test_a_decline_beside_a_change_speaks_the_second_form_in_either_order(call, proposals):
+    _read_back_with_pet_hair(call)
+    version = call.session.version
+    spoken, notes = _off_menu(call, proposals)
+    assert [s.kind for s in spoken] == [SpeechKind.OFF_MENU_CHANGED, SpeechKind.READ_BACK]
+    assert spoken[0].text == SECOND_FORM
+    assert call.session.version == version + 1
+    # Nothing sent in the response, and no note of it, says the quote is unchanged.
+    assert not any("changed" in s.text for s in spoken)
+    assert notes == [SECOND_NOTE]
+
+
+def test_a_change_that_leaves_the_quote_incomplete_counts(call):
+    spoken, notes = _off_menu(call, [DeclineOffMenu(), SetVehicleClass("suv")])
+    assert [s.text for s in spoken] == [SECOND_FORM, PACKAGE_QUESTION]
+    assert notes == [SECOND_NOTE]
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [RemoveAddOn("boat_wax"), RemoveAddOn("clay_wax")],
+    ids=["rejected", "accepted_no_op"],
+)
+def test_a_rejected_proposal_or_a_no_op_beside_the_decline_speaks_the_first_form(call, beside):
+    _read_back_with_pet_hair(call)
+    version = call.session.version
+    spoken, notes = _off_menu(call, [DeclineOffMenu(), beside])
+    accepted = [e.accepted for e in call.session.view if isinstance(e, ProposalOutcome)][-1]
+    assert accepted is (beside.id == "clay_wax")
+    assert call.session.version == version
+    assert spoken[0].text == FIRST_FORM
+    assert SECOND_FORM not in [s.text for s in spoken]
+    assert notes == [FIRST_NOTE]
+
+
+def test_a_price_answer_beside_the_decline_speaks_the_first_form(call):
+    _vehicle_only(call)
+    spoken, notes = _off_menu(call, [DeclineOffMenu(), SayPrice("pet_hair")])
+    assert [s.kind for s in spoken] == [
+        SpeechKind.OFF_MENU,
+        SpeechKind.PRICE,
+        SpeechKind.ASK_PACKAGE,
+    ]
+    assert spoken[0].text == FIRST_FORM
+    assert notes == [FIRST_NOTE]
+
+
+def test_two_declines_beside_a_change_speak_the_second_form_twice(call):
+    # The response decides the form, not each decline.
+    _read_back_with_pet_hair(call)
+    spoken, notes = _off_menu(call, [DeclineOffMenu(), RemoveAddOn("pet_hair"), DeclineOffMenu()])
+    assert [s.text for s in spoken[:2]] == [SECOND_FORM, SECOND_FORM]
+    assert [s.kind for s in spoken[2:]] == [SpeechKind.READ_BACK]
+    assert notes == [SECOND_NOTE, SECOND_NOTE]

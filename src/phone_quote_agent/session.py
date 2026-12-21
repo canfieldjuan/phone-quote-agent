@@ -72,6 +72,7 @@ class SpeechKind(Enum):
     READ_BACK = "read_back"
     MODEL_REPLY = "model_reply"
     OFF_MENU = "off_menu"
+    OFF_MENU_CHANGED = "off_menu_changed"
     ONE_MOMENT = "one_moment"
     READ_BACK_FAILED = "read_back_failed"
     PRICE = "price"
@@ -205,7 +206,8 @@ class Lines:
     """The fixed wording the session speaks. Templates belong to the money channel.
     The opening line is not here: it is fixed text, not configuration (6.7)."""
 
-    off_menu: str
+    off_menu: str  # 6.4, first form: the response changed nothing in the quote
+    off_menu_changed: str  # 6.4, second form: the response also changed the quote
     read_back_failed: str
     one_moment: str
     ask_vehicle: str  # spoken for a price question when no vehicle is chosen
@@ -389,6 +391,13 @@ class CallSession:
             if was_accepted:
                 accepted.append(recorded)
         accepted_names = [recorded.name for recorded in accepted]
+        changed = self._form.version != version_before
+        if changed:
+            # 6.4: the response decides the form of the off-menu line, not the
+            # decline, so a change applied after the decline counts too. The
+            # second form does not say the quote is unchanged.
+            second_form: Queued = (SpeechKind.OFF_MENU_CHANGED, self._lines.off_menu_changed, None)
+            lines = [second_form if line[0] is SpeechKind.OFF_MENU else line for line in lines]
         follow_up = 0
         if self.add_on_offer is AddOnOffer.ASKED:
             follow_up = len(self._add_ons_priced_only(accepted))
@@ -406,7 +415,6 @@ class CallSession:
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
-            changed = self._form.version != version_before
             screened = ScreenedReply("", held_back=False, asks=False)
             if not declined_only and not (changed and self._form.selection.is_complete):
                 screened = screen_reply(reply_text or "")

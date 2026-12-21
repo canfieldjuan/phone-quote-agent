@@ -294,6 +294,7 @@ def test_a_hand_off_is_one_end_whose_handoff_data_parses_to_the_reason(reason):
 def test_frames_read_in_order_drive_a_real_call_session(menu):
     lines = Lines(
         off_menu="Off menu.",
+        off_menu_changed="I can't quote that. A person can help.",
         read_back_failed="Trouble.",
         one_moment="One moment.",
         ask_vehicle="Which vehicle?",
