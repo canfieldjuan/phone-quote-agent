@@ -2642,7 +2642,7 @@ The contract is met when all of the following exist and pass.
     vehicle class, the package and the add-on held, and the add-ons
     offered. Item 22 (b)'s check covers it. Two mutations each make a named
     case fail: a note that leaves out what was acknowledged, and a note
-    that says it for a question that held no add-on.
+    that names the add-ons offered as the ones held.
     (d) The requests and the run. Built from the code of this revision, the
     system prompt and the tools equal the eighth run's. The request equals
     the one the eighth run recorded in each of these eleven situations:
