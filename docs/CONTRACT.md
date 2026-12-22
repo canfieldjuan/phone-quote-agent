@@ -17,7 +17,9 @@ Revision 26 was accepted by the operator, as the correction was described
 to him before its text was written, on 2026-12-20: "Yes I accept" (merged
 as `3115d75`). Revision 27 was accepted by the operator at `84d6ca6`
 (merged as `f1db720`) on 2026-12-21: "yes i accept". Revision 28, this
-text, is PROPOSED and not accepted.
+text, was accepted by the operator at `a03e6c0` on 2026-12-21: "Yes", and
+again at `b1e9ba6`, after a correction to section 12 item 26 (d) and (e),
+on 2026-12-21: "yes".
 Revision 28 makes the call acknowledge the caller's choice before the
 add-on question. The operator called the line after row 5g was deployed
 and said on 2026-12-21: "after i confirm the detail I want the model
