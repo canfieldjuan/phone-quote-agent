@@ -2665,10 +2665,33 @@ The contract is met when all of the following exist and pass.
     with the operator's go: the ninth recorded model run, on the slice's
     code. Its files are committed unchanged in the slice's pull request and
     become the recordings the tests read. Items 5, 15 and 17 to 25 pass
-    against them as they say, the lists of item 24 (d) are made again from
-    them and each answer on them is read, and a production answer that
-    fails is a finding, handled as item 15 handles a failing row. The code
-    does not merge before the run is read.
+    against them as they say, except where (e) replaces what they say. The
+    lists of item 24 (d) are made again from them and each answer on them
+    is read, and a production answer that fails is a finding, handled as
+    item 15 handles a failing row. The code does not merge before the run
+    is read.
+    (e) What this revision replaces in earlier items. Items 5, 15 and 17 to
+    25 were read for every statement that the acknowledgement or the
+    changed requests make false. These are all of them:
+    - Item 24 (b) and item 25 (b) say that every request equals the one the
+      eighth run recorded, and that item 5's replay passes against the
+      eighth run's files. Both are replaced by (d): the two lists against
+      the eighth run's requests, and then, with the ninth run's files
+      committed, every request equals the one the ninth run recorded and
+      item 5's replay passes against the ninth run's files.
+    - Item 24 (c) has the case that "speaks only the add-on question, which
+      does not name pet hair removal". It becomes: speaks only the add-on
+      question, which opens with the acknowledgement naming pet hair
+      removal, and whose list of add-ons offered does not name it.
+    - Item 19 (d) says the note "names the model and each add-on the
+      question named". It becomes: the note names the model, what was
+      acknowledged, and each add-on the question offered.
+    Nothing else changes. Where items 19, 24 (c) and 25 (a) say that the
+    add-on question is spoken, or name the add-ons it offers, they hold as
+    written: the acknowledgement is the opening sentence of that question,
+    in the same stretch of speech. Statements about an earlier run's own
+    files, sequences and hashes are that run's record and are not read
+    against the ninth run.
 
 ## 13. Open decisions (operator)
 
