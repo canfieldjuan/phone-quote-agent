@@ -28,6 +28,7 @@ The reply deadline is judged on `answer_seconds`: the time from calling
 """
 
 import asyncio
+import copy
 import dataclasses
 import json
 import re
@@ -166,6 +167,48 @@ def replay(menu, row):
     return body, view, answer
 
 
+# Contract section 12 item 26 (d): the situations whose history holds the add-on
+# question, so its note, and nothing else, changes their request under
+# revision 28. The other eleven situations send the recorded request.
+NOTE_CHANGED_BY_REVISION_28 = frozenset(
+    {
+        "confirm_read_back",
+        "change_vehicle",
+        "change_package",
+        "drop_one_add_on",
+        "drop_all_add_ons",
+        "two_changes",
+        "stale_yes",
+        "add_on_no",
+        "add_on_yes",
+        "price_add_ons",
+        "add_on_after_prices",
+    }
+)
+ACKNOWLEDGED = re.compile(
+    r"^\(You told them you have the package [^.]*\. (?=You told them about the add-on)"
+)
+
+
+def without_the_acknowledgement(body):
+    """The request with each add-on question's note as it was before revision
+    28: the sentence on what was acknowledged taken out, nothing else."""
+    body = copy.deepcopy(body)
+    for message in body["messages"]:
+        for block in message["content"]:
+            if block.get("type") == "text":
+                block["text"] = ACKNOWLEDGED.sub("(", block["text"])
+    return body
+
+
+def test_the_two_lists_of_item_26_d_are_every_situation():
+    scenarios = {row["scenario"] for row in EXCHANGES}
+    assert scenarios > NOTE_CHANGED_BY_REVISION_28
+    assert len(NOTE_CHANGED_BY_REVISION_28) == 11 and len(scenarios) == 22
+    changed = [r for r in EXCHANGES if r["scenario"] in NOTE_CHANGED_BY_REVISION_28]
+    assert len(changed) == 154 and len(EXCHANGES) == 308
+
+
 def _row_id(row):
     return f"{row['sequence']:02d}-{row['scenario']}-{row['model']}-{row['arm']}"
 
@@ -184,7 +227,16 @@ def test_the_recordings_are_the_whole_planned_run():
 @pytest.mark.parametrize("row", EXCHANGES, ids=_row_id)
 def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
-    assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
+    recorded = REQUESTS[row["request"]]
+    if row["scenario"] in NOTE_CHANGED_BY_REVISION_28:
+        # 26 (d): the request differs from the recorded one, and in the add-on
+        # question's note alone. With the acknowledgement taken out of that
+        # note, it is the recorded request.
+        assert body != recorded
+        assert without_the_acknowledgement(body) == recorded
+    else:
+        assert body == recorded, "the adapter no longer sends the recorded request"
+        assert without_the_acknowledgement(body) == body
     if not row["outcome"]["ok"]:
         # The run could not use this response: the adapter still refuses it,
         # with the error the run recorded. Item 21 (c) makes an unusable
@@ -1101,4 +1153,7 @@ def test_the_eighth_runs_narrating_answers_are_not_heard(menu, sequence):
     )
     said = heard(menu, row)
     assert [s.kind for s in said] == [SpeechKind.ASK_ADD_ONS]
-    assert "pet hair" not in said[0].text.lower()
+    # 26 (e): the acknowledgement names pet hair removal; the offer does not.
+    acknowledged, offered = said[0].text.split(" We also offer ")
+    assert acknowledged == "Got it, the full detail for your SUV, with pet hair removal."
+    assert "pet hair" not in offered.lower()

@@ -59,7 +59,7 @@ from phone_quote_agent.session import (
     State,
     Timing,
 )
-from phone_quote_agent.spoken_lines import package_question, price_text
+from phone_quote_agent.spoken_lines import acknowledgement, package_question, price_text
 
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
@@ -332,7 +332,8 @@ def test_events_are_recorded_when_sent_not_when_played(call):
     take(call.session.on_tokens_played(call.sent[-1].text))
     take(call.session.on_agent_speaking_off())
     every_add_on = tuple(item.id for item in call.menu.add_ons)
-    assert call.session.view[-1] == AddOnsOffered(every_add_on)  # sent, not yet heard
+    offered = AddOnsOffered(every_add_on, SelectionView("suv", "full", ()))
+    assert call.session.view[-1] == offered  # sent, not yet heard
     call.hear(call.sent[-1].text)
     # The caller's answer; "Fine." waits ahead of the read-back.
     take(call.session.on_client_speaking_on())
@@ -1398,7 +1399,11 @@ def test_a_reply_that_narrates_a_change_before_the_add_on_question_is_not_spoken
         NARRATED_BEFORE_THE_QUESTION,
     )
     assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
-    assert "pet hair" not in says[0].text.lower()
+    # 26 (e): the acknowledgement names pet hair removal, and the list of
+    # add-ons offered does not.
+    acknowledged, offered = says[0].text.split(" We also offer ")
+    assert acknowledged == "Got it, the full detail for your SUV, with pet hair removal."
+    assert "pet hair" not in offered.lower()
     assert _replies_viewed(call) == []
     assert NARRATED_BEFORE_THE_QUESTION not in _texts_heard_and_viewed(call)
     assert not any("asked for me" in text for text in _texts_heard_and_viewed(call))
@@ -1441,3 +1446,113 @@ def test_on_a_menu_with_no_add_ons_the_reply_is_dropped_only_once_the_quote_is_c
     reply = "Sure, the full detail."
     _only_the_read_back(call, call.turn("Full.", [SetPackage("full")], reply), reply)
     assert _replies_viewed(call) == ["Got it, an SUV."]
+
+
+# --- 6.2 rule 2, revision 28: the acknowledgement (evidence 26 (a) and (b)) ----------
+
+# Hand-copied from 6.2 rule 2, "The acknowledgement", and the sample menu.
+GOT_SUV_FULL = "Got it, the full detail for your SUV."
+GOT_SUV_FULL_PET_HAIR = "Got it, the full detail for your SUV, with pet hair removal."
+GOT_SUV_FULL_TWO = (
+    "Got it, the full detail for your SUV, with pet hair removal and engine bay cleaning."
+)
+OFFER_FIVE = (
+    "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
+    "clay bar and wax, and odor treatment. Would you like to add any of those?"
+)
+OFFER_FOUR = (
+    "We also offer engine bay cleaning, headlight restoration, clay bar and wax, "
+    "and odor treatment. Would you like to add any of those?"
+)
+OFFER_THREE = (
+    "We also offer headlight restoration, clay bar and wax, and odor treatment. "
+    "Would you like to add any of those?"
+)
+
+
+def _acknowledgements(call):
+    return [s for s in call.sent if "Got it, the " in s.text]
+
+
+@pytest.mark.parametrize(
+    "turns",
+    [
+        [[SetVehicleClass("suv")], [SetPackage("full")]],
+        [[SetPackage("full")], [SetVehicleClass("suv")]],
+    ],
+    ids=["vehicle_then_package", "package_then_vehicle"],
+)
+def test_the_add_on_question_opens_by_acknowledging_the_quote(call, turns):
+    # One stretch of speech: the sentence is read from the quote, so it is the
+    # same whichever change completed it.
+    call.turn("First.", turns[0])
+    says = call.turn("Second.", turns[1])
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.ASK_ADD_ONS, f"{GOT_SUV_FULL} {OFFER_FIVE}")
+    ]
+
+
+def test_an_add_on_held_is_acknowledged_and_not_offered(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")])
+    assert [s.text for s in says] == [f"{GOT_SUV_FULL_PET_HAIR} {OFFER_FOUR}"]
+
+
+def test_add_ons_held_are_acknowledged_in_menu_order(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn(
+        "Full, engine bay and pet hair.",
+        [AddAddOn("engine_bay"), AddAddOn("pet_hair"), SetPackage("full")],
+    )
+    assert [s.text for s in says] == [f"{GOT_SUV_FULL_TWO} {OFFER_THREE}"]
+
+
+def test_the_models_own_acknowledgement_is_not_spoken_beside_the_sessions(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn("Full.", [SetPackage("full")], "Great, the full detail.")
+    assert [s.text for s in says] == [f"{GOT_SUV_FULL} {OFFER_FIVE}"]
+    assert len(_acknowledgements(call)) == 1
+    assert "Great, the full detail." not in _texts_heard_and_viewed(call)
+
+
+def test_a_read_back_in_the_questions_place_has_no_acknowledgement(call, raw_menu):
+    every = [AddAddOn(item.id) for item in call.menu.add_ons]
+    says = call.turn("Everything.", [SetVehicleClass("suv"), SetPackage("full"), *every])
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert _acknowledgements(call) == []
+    raw_menu["add_ons"] = []
+    raw_menu["add_on_price_cents"] = {}
+    bare = Call(parse_menu(json.dumps(raw_menu)))
+    says = bare.turn("An SUV, full.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert _acknowledgements(bare) == []
+
+
+def test_a_later_change_gets_its_read_back_and_no_acknowledgement(call):
+    _to_read_back_state(call)
+    assert len(_acknowledgements(call)) == 1
+    says = call.turn("Make it the exterior.", [SetPackage("exterior")])
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert len(_acknowledgements(call)) == 1
+
+
+def test_the_add_on_follow_up_has_no_acknowledgement(call):
+    call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    says = call.turn("How much is pet hair?", [SayPrice("pet_hair")])
+    assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
+    assert says[-1].text == "Would you like to add that?"
+    assert len(_acknowledgements(call)) == 1
+
+
+def test_no_acknowledgement_states_an_amount(menu):
+    # 26 (b): every vehicle class, package and add-on subset of the sample menu.
+    count = 0
+    for vehicle in menu.vehicle_classes:
+        for package in menu.packages:
+            for size in range(len(menu.add_ons) + 1):
+                for held in combinations(menu.add_ons, size):
+                    line = acknowledgement(package.label, vehicle.label, [a.label for a in held])
+                    assert not is_money_shaped(line)
+                    assert not any(ch.isdigit() for ch in line)
+                    count += 1
+    assert count == len(menu.vehicle_classes) * len(menu.packages) * 2 ** len(menu.add_ons)

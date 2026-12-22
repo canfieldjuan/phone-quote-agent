@@ -133,9 +133,11 @@ class PriceSpoken:
 @dataclass(frozen=True, slots=True)
 class AddOnsOffered:
     """The add-on question was sent (6.2 rule 2). `add_ons` are the menu ids it
-    named, in menu order: each add-on the selection did not hold."""
+    offered, in menu order: each add-on the selection did not hold. `held` is
+    the selection its opening sentence acknowledged (revision 28)."""
 
     add_ons: tuple[str, ...]
+    held: SelectionView
 
 
 ViewEvent = (

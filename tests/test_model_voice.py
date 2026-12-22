@@ -58,7 +58,7 @@ def speech_events():
     return [
         *(FixedLineSpoken(kind.value) for kind in FIXED_LINE_KINDS),
         PriceSpoken("clay_wax", "suv"),
-        AddOnsOffered(("pet_hair", "engine_bay")),
+        AddOnsOffered(("pet_hair", "engine_bay"), suv_full),
         QuoteRead(2, suv_full),
     ]
 
@@ -188,7 +188,7 @@ def input_texts(view):
     events = [
         *speech_events(),
         # The add-on question's note for one add-on is worded apart.
-        AddOnsOffered(("odor_treatment",)),
+        AddOnsOffered(("odor_treatment",), SelectionView("suv", "full", ("pet_hair",))),
         CurrentQuote(SelectionView("suv", "full", ())),
         CallerSpeech(1, "Okay."),
         ModelReply(1, "Sure."),
@@ -237,8 +237,11 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     assert tools == {f"description of {t['name']}" for t in tool_definitions(view)}
     notes = [t for _, t in texts if t.startswith("(") and not t.startswith(CURRENT_QUOTE)]
     assert len(notes) == len(speech_events()) + 1
-    assert any(note.startswith("(You told them about the add-on ") for note in notes)
-    assert any(note.startswith("(You told them about the add-ons ") for note in notes)
+    # Both forms of the add-on question's note, each opening with what was
+    # acknowledged (item 26 (c)).
+    offered = [note for note in notes if note.startswith("(You told them you have the package ")]
+    assert any(". You told them about the add-on " in note for note in offered)
+    assert any(". You told them about the add-ons " in note for note in offered)
 
 
 def test_no_prompt_note_tool_or_result_calls_them_the_caller(view):

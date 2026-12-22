@@ -319,10 +319,11 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
     # caller. The quote is complete for the first time, so the add-on question
     # takes the read-back's place (6.2 rule 2).
     assert _texts(messages[2]) == [
-        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
-        "cleaning (id engine_bay), headlight restoration (id headlight_restoration), clay bar "
-        "and wax (id clay_wax), odor treatment (id odor_treatment), and asked whether they "
-        "would like to add any of them.)",
+        "(You told them you have the package full detail (id full) for the vehicle class "
+        "SUV (id suv). You told them about the add-ons pet hair removal (id pet_hair), "
+        "engine bay cleaning (id engine_bay), headlight restoration (id "
+        "headlight_restoration), clay bar and wax (id clay_wax), odor treatment (id "
+        "odor_treatment), and asked whether they would like to add any of them.)",
         "(The quote now holds: vehicle class SUV (id suv); package full detail (id full); "
         "add-ons none.)",
         "Caller: Yes, that's right.",
@@ -634,25 +635,32 @@ def test_a_response_of_only_unnamed_calls_adds_no_assistant_message(menu):
 # --- the view's other shapes ---------------------------------------------------------
 
 
-def test_the_add_on_questions_note_names_the_model_and_each_add_on_it_named(call):
-    # 19 (d): the session's event for the question it sent, as the model reads it.
+def test_the_add_on_questions_note_names_what_was_acknowledged_and_each_add_on_offered(call):
+    # 19 (d) and 26 (c): the session's event for the question it sent, as the
+    # model reads it. What was acknowledged and what was offered are each named
+    # by label and menu id, and the add-on held is not among those offered.
     call.turn("A sedan, full detail, clay bar.", [
         SetVehicleClass("sedan"), SetPackage("full"), AddAddOn("clay_wax")
     ])  # fmt: skip
     call.ask("No thanks.")
     assert (
-        "(You told them about the add-ons pet hair removal (id pet_hair), engine bay "
-        "cleaning (id engine_bay), headlight restoration (id headlight_restoration), odor "
-        "treatment (id odor_treatment), and asked whether they would like to add any of them.)"
+        "(You told them you have the package full detail (id full) for the vehicle class "
+        "sedan (id sedan), with clay bar and wax (id clay_wax). You told them about the "
+        "add-ons pet hair removal (id pet_hair), engine bay cleaning (id engine_bay), "
+        "headlight restoration (id headlight_restoration), odor treatment (id "
+        "odor_treatment), and asked whether they would like to add any of them.)"
     ) in _texts(call.messages()[-1])
 
 
 def test_the_note_for_a_question_naming_one_add_on_names_it(menu):
-    events = [AddOnsOffered(("odor_treatment",)), CallerSpeech(3, "No thanks.")]
+    held = SelectionView("van", "exterior", ("pet_hair", "clay_wax"))
+    events = [AddOnsOffered(("odor_treatment",), held), CallerSpeech(3, "No thanks.")]
     [message] = render(events, menu_view(menu))
     assert _texts(message)[0] == (
-        "(You told them about the add-on odor treatment (id odor_treatment), and asked "
-        "whether they would like to add it.)"
+        "(You told them you have the package exterior detail (id exterior) for the vehicle "
+        "class van (id van), with pet hair removal (id pet_hair), clay bar and wax (id "
+        "clay_wax). You told them about the add-on odor treatment (id odor_treatment), and "
+        "asked whether they would like to add it.)"
     )
 
 

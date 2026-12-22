@@ -41,11 +41,31 @@ def package_question(package_labels: Sequence[str]) -> str:
     return f"Which package would you like: {_one_of(package_labels, 'or')}?"
 
 
-def add_on_question(add_on_labels: Sequence[str]) -> str:
-    """The add-on question (6.2 rule 2): it names by menu label, in menu order,
-    each add-on the selection does not hold, and asks whether the caller wants
-    any. It holds no amount."""
-    return f"We also offer {_one_of(add_on_labels, 'and')}. {add_on_follow_up(len(add_on_labels))}"
+def add_on_question(
+    package_label: str,
+    vehicle_label: str,
+    held_labels: Sequence[str],
+    add_on_labels: Sequence[str],
+) -> str:
+    """The add-on question (6.2 rule 2). It opens with the acknowledgement of
+    what the quote holds, then names by menu label, in menu order, each add-on
+    the selection does not hold, and asks whether the caller wants any. It
+    holds no amount."""
+    return " ".join(
+        [
+            acknowledgement(package_label, vehicle_label, held_labels),
+            f"We also offer {_one_of(add_on_labels, 'and')}.",
+            add_on_follow_up(len(add_on_labels)),
+        ]
+    )
+
+
+def acknowledgement(package_label: str, vehicle_label: str, held_labels: Sequence[str]) -> str:
+    """The add-on question's opening sentence (6.2 rule 2, revision 28): the
+    package, the vehicle class and each add-on the selection holds, by menu
+    label. Built from the quote alone, so no word of it is the model's."""
+    held = f", with {_one_of(held_labels, 'and')}" if held_labels else ""
+    return f"Got it, the {package_label} for your {vehicle_label}{held}."
 
 
 def add_on_follow_up(count: int) -> str:
