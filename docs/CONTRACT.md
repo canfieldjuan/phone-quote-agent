@@ -15,8 +15,38 @@ Revision 24 was accepted by the operator at `b08991d` (merged as
 operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
 Revision 26 was accepted by the operator, as the correction was described
 to him before its text was written, on 2026-12-20: "Yes I accept" (merged
-as `3115d75`). Revision 27, this text, was accepted by the operator at
-`84d6ca6` on 2026-12-21: "yes i accept".
+as `3115d75`). Revision 27 was accepted by the operator at `84d6ca6`
+(merged as `f1db720`) on 2026-12-21: "yes i accept". Revision 28, this
+text, was accepted by the operator at `a03e6c0` on 2026-12-21: "Yes", and
+again at `b1e9ba6`, after a correction to section 12 item 26 (d) and (e),
+on 2026-12-21: "yes".
+Revision 28 makes the call acknowledge the caller's choice before the
+add-on question. The operator called the line after row 5g was deployed
+and said on 2026-12-21: "after i confirm the detail I want the model
+doesn't confirm it just goes straight to the add ons". That is the cost
+revision 25 took and section 10 lists. Asked whether the call itself should
+confirm the package before the add-on question, he answered on 2026-12-21:
+"Yes it should."
+- The add-on question now opens with one sentence that says what the quote
+  holds: the package, the vehicle class, and any add-on already chosen
+  (6.2 rule 2). The call session builds it from the quote, as it builds
+  the read-back. No word of it comes from the model, so revision 25 stays
+  as it is: the model's reply at that point is still not spoken.
+- Only the add-on question gets the sentence. Where a change completes the
+  quote and the read-back is next, the read-back already says everything
+  the quote holds.
+- The note of the add-on question in the model's input says what was
+  acknowledged as well as what was offered. The system prompt and the
+  tools do not change.
+The note changes, so the request changes in each of the eleven situations
+whose history holds the add-on question: 154 of the 308 requests of the
+eighth run. The other 154 stay equal to it. Because requests change, the
+model run is made again whole, with the operator's go: the ninth recorded
+model run is the one this revision requires (section 12 item 26 (d)). The
+eighth run sent 308 requests at an estimated $1.19. Section 10 gets no new
+row, and the row of revision 25 says what is no longer lost.
+The same call also raised narration that the operator heard. Where in the
+call is not yet known, and this revision does not address it.
 Revision 27 fixes the off-menu line where it says something false. The
 operator was shown what was left after row 5g and answered on 2026-12-21:
 "Let's clean up, and tackle issue 73".
@@ -420,6 +450,31 @@ Three further per-call fields: `pending_read_back` (a version or none),
    add-ons, and names by menu label, in menu order, each add-on the selection
    does not hold. When the selection already holds an add-on, it asks about
    the others. It holds no amount.
+
+   **The acknowledgement** (revision 28). The question opens with one
+   sentence that acknowledges what the quote holds, in the same stretch of
+   speech: it names, by menu label, the package, the vehicle class, and each
+   add-on the selection holds, in menu order. With the sample menu's labels
+   it is "Got it, the full detail for your SUV." and, with an add-on held,
+   "Got it, the full detail for your SUV, with pet hair removal." With two
+   held it is "Got it, the full detail for your SUV, with pet hair removal
+   and engine bay cleaning.", and three or more are joined as the question
+   joins the add-ons it offers. The call
+   session builds it from the selection, read when the question is sent,
+   and from nothing else: no word of it comes from the model. It holds no
+   amount. It is spoken with every add-on question, whichever change
+   completed the quote, and nowhere else: not before a read-back, which
+   says the whole quote itself, and not with the add-on follow-up below.
+   The reply text of the response that completed the quote is still not
+   spoken (6.3, order of speech), so the caller hears the choice
+   acknowledged once.
+
+   The note of the add-on question in the model's input (6.3, whose voice)
+   says, in the model's voice, that it told them what the quote holds,
+   naming the vehicle class, the package and the add-ons held, each by its
+   menu id and its label as the other notes name items, and then, as
+   before, which add-ons it told them about and that it asked whether they
+   would like to add any. The system prompt does not change.
 
    `asked` becomes `settled` when the caller has answered. That is the first
    of these:
@@ -1585,7 +1640,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | Spoken reply text counts as asking the caller something only when one of its spoken sentences ends with a question mark (6.3, the next question) | A question the model wrote without a question mark is followed by the session's own question as well; a sentence ending in one that asks nothing suppresses the next question | The model's output carries no other sign that it asked something, and adding one would change every request. The final mark of a sentence is a closed token read after notes and the backstop, and the second recorded run showed a reply that asks nothing leaving the caller with no question |
 | A spoken sentence of model reply text that holds the word "caller" is removed (6.3, revision 23) | A sentence that used the word for another reason is lost, though speaking to the caller never needs it | The caller never hears themselves spoken of as "the caller". The system prompt's rule did not stop it in the sixth recorded run, and the same sentence came back at the same situation in three runs. The word is a closed token read after notes; narration without it is graded by reading the run (section 12 item 17) |
 | A model reply is not spoken when an accepted proposal of its response changes the quote and a read-back is then owed (6.3, revision 24) | An acknowledgement of the change before the read-back, such as "I've switched you to the exterior detail.", is lost; the read-back still says the changed quote. Anything else the reply said in the same response is lost too, such as "I can't help with that on this call" to a question asked in the same breath | The caller never hears the call described to them. A narrating reply came at this point in the third, fifth, sixth and seventh recorded runs, after each rule written against it, and the seventh run's held no word a check could key on. The read-back says the whole quote, so the reply here is said twice at best. Narrowed to a response that changes the quote with a read-back owed: a reply before the add-on question, to an incomplete quote, or with no change is kept. Before the add-on question and the next question, nothing else acknowledges the caller. A reply with no change before a read-back did narrate in the fifth run: the primary model's five answers at `add_on_no` announced the read-back ("The quote is complete, so I'll read it back to you now."). Revision 22 fixed that in the system prompt, and in the sixth and seventh runs all twenty production answers there say "No problem, no add-ons then." Revision 25 widens this row's rule to a change the add-on question follows (next row) |
-| A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection complete with the add-on question next (6.3, revision 25) | An acknowledgement of the package before the add-on question, such as "Great, the full detail for your SUV.", is lost. Anything else the reply said in the same response is lost too. In the eighth run that is ten answers, all the fallback model's: the two that narrate and eight plain acknowledgements | The caller never hears the call described to them. Two of the fallback model's fifteen answers at this point in the eighth run narrated, both at `package_and_add_on`, one saying the add-on question "will be asked for me", with no word a check could key on; the system prompt already forbade both. The add-on question follows at once and names only the add-ons not yet held, and the read-back after the caller's answer says the whole quote. The primary model wrote no reply text here in the eighth run, so the cost falls on calls the fallback answers. Not widened further: a reply to an incomplete quote or with no change is kept, because nothing else acknowledges the caller there and no narration was recorded there in the eighth run |
+| A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection complete with the add-on question next (6.3, revision 25) | An acknowledgement of the package before the add-on question, such as "Great, the full detail for your SUV.", is lost in the model's words; since revision 28 the add-on question opens with the call session's own acknowledgement of the quote (6.2 rule 2). Anything else the reply said in the same response is lost too. In the eighth run that is ten answers, all the fallback model's: the two that narrate and eight plain acknowledgements | The caller never hears the call described to them. Two of the fallback model's fifteen answers at this point in the eighth run narrated, both at `package_and_add_on`, one saying the add-on question "will be asked for me", with no word a check could key on; the system prompt already forbade both. The add-on question follows at once and names only the add-ons not yet held, and the read-back after the caller's answer says the whole quote. The primary model wrote no reply text here in the eighth run, so the cost falls on calls the fallback answers. Not widened further: a reply to an incomplete quote or with no change is kept, because nothing else acknowledges the caller there and no narration was recorded there in the eighth run |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
@@ -2556,6 +2611,89 @@ The contract is met when all of the following exist and pass.
     both notes.
     (d) Neither form states money. A test applies the money-shape check of
     6.3 to every fixed line, both forms among them.
+26. **The acknowledgement before the add-on question** (6.2 rule 2,
+    revision 28).
+    (a) The replay harness of item 4, on the sample menu. Each case reads
+    the speech sent, word for word:
+    - a vehicle class and then a package, with no add-on: one stretch of
+      speech that opens "Got it, the full detail for your SUV." and then
+      names the five add-ons and asks, as before this revision;
+    - the package set first and the vehicle class second: the same
+      sentence, since it is read from the quote and not from the change;
+    - a package and one add-on in the response that completes the quote:
+      the sentence ends ", with pet hair removal.", and the question names
+      the other four;
+    - engine bay cleaning and then pet hair removal, added in the order
+      opposite to the menu's: the sentence is "Got it, the full detail for
+      your SUV, with pet hair removal and engine bay cleaning.";
+    - "Great, the full detail.", with the package set: the reply text is
+      not spoken, and the caller hears the acknowledgement once, in the
+      add-on question;
+    - a selection that holds all five add-ons, and a menu with no add-ons:
+      the read-back, and no acknowledgement sentence;
+    - after the first read-back, a change of package: its read-back, and no
+      acknowledgement sentence;
+    - a price-only answer while the offer is `asked`: the add-on follow-up,
+      with no acknowledgement sentence.
+    One mutation per clause makes a named case fail: dropping the
+    sentence; leaving out the vehicle class; leaving out the add-ons held;
+    naming the add-ons held in the order they were added; speaking the
+    sentence before a read-back as well; speaking it with the add-on
+    follow-up; sending it as a stretch of speech of its own; and speaking
+    the model's reply text beside it.
+    (b) No amount. For every vehicle class, package and add-on subset of the
+    sample menu, the acknowledgement is not money-shaped by the check of
+    6.3 and holds no digit.
+    (c) The note. Rendered for a call that reaches the add-on question with
+    one add-on held, the note names the model as the one who spoke, the
+    vehicle class, the package and the add-on held, each by its menu id
+    and its label, and the add-ons offered. Item 22 (b)'s check covers it.
+    Three mutations each make a named case fail: a note that leaves out
+    what was acknowledged, a note that names the add-ons offered as the
+    ones held, and a note that names what was acknowledged by label alone.
+    (d) The requests and the run. Built from the code of this revision, the
+    system prompt and the tools equal the eighth run's. The request equals
+    the one the eighth run recorded in each of these eleven situations:
+    `first_turn`, `package_and_add_on`, `price_question`, `off_menu`,
+    `unversioned_confirm_history`, `corrected_vehicle`, `open_question`,
+    `asks_hours`, `asks_area`, `package_chosen` and `price_one`. It differs,
+    in the add-on question's note alone, in the other eleven, whose history
+    holds the add-on question: `confirm_read_back`, `change_vehicle`,
+    `change_package`, `drop_one_add_on`, `drop_all_add_ons`, `two_changes`,
+    `stale_yes`, `add_on_no`, `add_on_yes`, `price_add_ons` and
+    `add_on_after_prices`. That is 154 of the 308 requests. A test shows
+    both lists against the eighth run's `requests.jsonl` before its files
+    are replaced. Because requests change, the run is made again whole,
+    with the operator's go: the ninth recorded model run, on the slice's
+    code. Its files are committed unchanged in the slice's pull request and
+    become the recordings the tests read. Items 5, 15 and 17 to 25 pass
+    against them as they say, except where (e) replaces what they say. The
+    lists of item 24 (d) are made again from them and each answer on them
+    is read, and a production answer that fails is a finding, handled as
+    item 15 handles a failing row. The code does not merge before the run
+    is read.
+    (e) What this revision replaces in earlier items. Items 5, 15 and 17 to
+    25 were read for every statement that the acknowledgement or the
+    changed requests make false. These are all of them:
+    - Item 24 (b) and item 25 (b) say that every request equals the one the
+      eighth run recorded, and that item 5's replay passes against the
+      eighth run's files. Both are replaced by (d): the two lists against
+      the eighth run's requests, and then, with the ninth run's files
+      committed, every request equals the one the ninth run recorded and
+      item 5's replay passes against the ninth run's files.
+    - Item 24 (c) has the case that "speaks only the add-on question, which
+      does not name pet hair removal". It becomes: speaks only the add-on
+      question, which opens with the acknowledgement naming pet hair
+      removal, and whose list of add-ons offered does not name it.
+    - Item 19 (d) says the note "names the model and each add-on the
+      question named". It becomes: the note names the model, what was
+      acknowledged, and each add-on the question offered.
+    Nothing else changes. Where items 19, 24 (c) and 25 (a) say that the
+    add-on question is spoken, or name the add-ons it offers, they hold as
+    written: the acknowledgement is the opening sentence of that question,
+    in the same stretch of speech. Statements about an earlier run's own
+    files, sequences and hashes are that run's record and are not read
+    against the ninth run.
 
 ## 13. Open decisions (operator)
 
