@@ -454,7 +454,10 @@ Three further per-call fields: `pending_read_back` (a version or none),
    speech: it names, by menu label, the package, the vehicle class, and each
    add-on the selection holds, in menu order. With the sample menu's labels
    it is "Got it, the full detail for your SUV." and, with an add-on held,
-   "Got it, the full detail for your SUV, with pet hair removal." The call
+   "Got it, the full detail for your SUV, with pet hair removal." With two
+   held it is "Got it, the full detail for your SUV, with pet hair removal
+   and engine bay cleaning.", and three or more are joined as the question
+   joins the add-ons it offers. The call
    session builds it from the selection, read when the question is sent,
    and from nothing else: no word of it comes from the model. It holds no
    amount. It is spoken with every add-on question, whichever change
@@ -466,7 +469,8 @@ Three further per-call fields: `pending_read_back` (a version or none),
 
    The note of the add-on question in the model's input (6.3, whose voice)
    says, in the model's voice, that it told them what the quote holds,
-   naming the vehicle class, the package and the add-ons held, and then, as
+   naming the vehicle class, the package and the add-ons held, each by its
+   menu id and its label as the other notes name items, and then, as
    before, which add-ons it told them about and that it asked whether they
    would like to add any. The system prompt does not change.
 
@@ -2617,8 +2621,9 @@ The contract is met when all of the following exist and pass.
     - a package and one add-on in the response that completes the quote:
       the sentence ends ", with pet hair removal.", and the question names
       the other four;
-    - two add-ons, added in the order opposite to the menu's: the sentence
-      names them in menu order;
+    - engine bay cleaning and then pet hair removal, added in the order
+      opposite to the menu's: the sentence is "Got it, the full detail for
+      your SUV, with pet hair removal and engine bay cleaning.";
     - "Great, the full detail.", with the package set: the reply text is
       not spoken, and the caller hears the acknowledgement once, in the
       add-on question;
@@ -2639,10 +2644,11 @@ The contract is met when all of the following exist and pass.
     6.3 and holds no digit.
     (c) The note. Rendered for a call that reaches the add-on question with
     one add-on held, the note names the model as the one who spoke, the
-    vehicle class, the package and the add-on held, and the add-ons
-    offered. Item 22 (b)'s check covers it. Two mutations each make a named
-    case fail: a note that leaves out what was acknowledged, and a note
-    that names the add-ons offered as the ones held.
+    vehicle class, the package and the add-on held, each by its menu id
+    and its label, and the add-ons offered. Item 22 (b)'s check covers it.
+    Three mutations each make a named case fail: a note that leaves out
+    what was acknowledged, a note that names the add-ons offered as the
+    ones held, and a note that names what was acknowledged by label alone.
     (d) The requests and the run. Built from the code of this revision, the
     system prompt and the tools equal the eighth run's. The request equals
     the one the eighth run recorded in each of these eleven situations:
