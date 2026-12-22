@@ -186,7 +186,7 @@ NOTE_CHANGED_BY_REVISION_28 = frozenset(
     }
 )
 ACKNOWLEDGED = re.compile(
-    r"^\(You told them you have the package [^.]*\. (?=You told them about the add-on)"
+    r"^\(You told them their quote has the package [^.]*\. (?=You told them about the add-on)"
 )
 
 

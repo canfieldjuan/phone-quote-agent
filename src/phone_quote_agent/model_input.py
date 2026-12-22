@@ -309,7 +309,7 @@ def _acknowledged(held: SelectionView, labels: Mapping[str, str]) -> str:
     assert held.package is not None and held.vehicle_class is not None
     add_ons = ", ".join(_named(item_id, labels) for item_id in held.add_ons)
     return (
-        f"You told them you have the package {_named(held.package, labels)} for the "
+        f"You told them their quote has the package {_named(held.package, labels)} for the "
         f"vehicle class {_named(held.vehicle_class, labels)}"
         + (f", with {add_ons}." if add_ons else ".")
     )

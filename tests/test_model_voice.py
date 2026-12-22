@@ -239,7 +239,9 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     assert len(notes) == len(speech_events()) + 1
     # Both forms of the add-on question's note, each opening with what was
     # acknowledged (item 26 (c)).
-    offered = [note for note in notes if note.startswith("(You told them you have the package ")]
+    offered = [
+        note for note in notes if note.startswith("(You told them their quote has the package ")
+    ]
     assert any(". You told them about the add-on " in note for note in offered)
     assert any(". You told them about the add-ons " in note for note in offered)
 
