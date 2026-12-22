@@ -20,7 +20,49 @@ as `3115d75`). Revision 27 was accepted by the operator at `84d6ca6`
 accepted by the operator at `a03e6c0` on 2026-12-21: "Yes", and
 again at `b1e9ba6`, after a correction to section 12 item 26 (d) and (e),
 on 2026-12-21: "yes" (merged as `01c7365`).
-Revision 28a, this text, is not yet accepted by the operator.
+Revision 28a is not yet accepted by the operator.
+Revision 29, this text, is not yet accepted by the operator.
+Revision 29 stops the model's own words from being spoken after any change
+to the quote, and has the call acknowledge the change itself. The ninth
+recorded model run has an answer whose spoken reply narrates, "They said
+SUV, so I'll record that now." (revision 28a, section 12 item 27). Told of
+it, and asked whether the next revision should have the call confirm every
+change itself, the operator answered on 2026-12-22: "yes, accept it and
+draft revision 29".
+- Since revisions 24 and 25 the reply text of a response is not spoken
+  when the response changes the quote and leaves it complete. Now it is not
+  spoken after any accepted change (6.3, order of speech). The rule reads
+  whether the quote changed, and no word of the reply.
+- When the change leaves the quote incomplete, the call session speaks one
+  sentence of its own where the reply would have been, built from the
+  quote: "Got it, your SUV." Then the lines of the response's proposals and
+  the next question follow as before (6.3, the acknowledgement of a
+  change). A change that completes the quote is acknowledged as it is now:
+  by the add-on question's opening sentence (revision 28) or by the
+  read-back.
+- The model's input gets a note of that sentence. The system prompt and the
+  tools do not change.
+- A screen on words such as "they" and "them" was considered and not
+  taken. Those words also refer to add-ons in replies that speak to the
+  caller ("I'll remove them"), and narration does not always use them.
+The cost is every word of the model's own after a change (section 10). In
+the ninth run that is eleven of the 80 spoken production replies: three at
+`first_turn`, the narrating one among them, and eight at
+`corrected_vehicle`, each a form of "Sorry about that, I've changed it to
+an SUV. Which package would you like?" The caller who corrects the vehicle
+hears "Got it, your SUV." and the package question, and no apology. The
+other 69 spoken replies are beside no change and are spoken as before:
+answers to price questions, to the open question, to questions about hours
+and area, and to "no" at the add-on question. None of those 69 narrates.
+Narration there stays possible, and stays graded by reading each run
+(section 12 item 17).
+The note is new and the model's reply beside a change is no longer in its
+input, so the request changes in eighteen of the 22 situations, 252 of the
+308 requests of the ninth run (section 12 item 28 (d)). So the model run is
+made again whole, with the operator's go: the tenth recorded model run. The
+ninth sent 308 requests at an estimated $1.19.
+This revision does not address the price that the same answer spoke
+unasked. Issue 82 tracks it.
 Revision 28a accepts, by name, one answer of the ninth recorded model run,
 the run revision 28 required. It changes no behavior of the call: no rule
 of section 6, no request, no spoken line and no restriction of section 10.
@@ -1013,28 +1055,69 @@ an add-on question that takes its place.
   applies to it, and no neutral line is spoken for it. The off-menu line is
   that response's decline (6.4). A rejected proposal beside it does not
   change this.
-- When an accepted proposal of the response changes the quote and the
-  selection is then complete, its reply text is not spoken at all
-  (revisions 24 and 25). A proposal changes the quote when it increments
-  `version` (section 4). An accepted no-op, such as removing an add-on the
-  quote does not hold, does not, and neither does a rejected proposal. The
-  selection is read with the whole response applied. A change puts the
-  state at `COLLECTING` (6.2), so with a complete selection 6.2 rule 2
-  speaks next, as soon as no speech is in progress and no caller utterance
-  is open: the add-on question when `add_on_offer` is `open` with an add-on
-  to offer, and the read-back otherwise. Revision 24 made this rule for the
-  read-back alone; revision 25 widens it to the add-on question. As for a
-  decline-only response,
-  neither the notes rule, the backstop nor the sentence rule applies to the
-  reply text, no neutral line is spoken for it, and it reaches neither
-  Twilio nor the model view. The fixed lines and price answers of the
-  response's proposals are spoken as before. The read-back says
-  everything the quote holds, so the change is acknowledged there, at once
-  or after the caller answers the add-on question.
-- A response with any other accepted proposal keeps its reply text: a
-  change that leaves the quote incomplete, and a response that changes
-  nothing. An accepted change speaks no line of its own, so before the
-  next question the reply is the only place it is acknowledged.
+- When an accepted proposal of the response changes the quote, its reply
+  text is not spoken at all (revisions 24, 25 and 29). A proposal changes
+  the quote when it increments `version` (section 4). An accepted no-op,
+  such as removing an add-on the quote does not hold, does not, and neither
+  does a rejected proposal. As for a decline-only response, neither the
+  notes rule, the backstop nor the sentence rule applies to the reply text,
+  no neutral line is spoken for it, and it reaches neither Twilio nor the
+  model view. The fixed lines and price answers of the response's
+  proposals are spoken as before. What acknowledges the change is read
+  from the selection with the whole response applied:
+  - The selection is complete. A change puts the state at `COLLECTING`
+    (6.2), so 6.2 rule 2 speaks next, as soon as no speech is in progress
+    and no caller utterance is open: the add-on question when
+    `add_on_offer` is `open` with an add-on to offer, and the read-back
+    otherwise. The add-on question opens with its own acknowledgement of
+    the quote (6.2 rule 2, revision 28), and the read-back says everything
+    the quote holds. Revision 24 made this rule for the read-back alone,
+    and revision 25 widened it to the add-on question.
+  - The selection is not complete (revision 29). The call session speaks
+    the acknowledgement of a change, below, where the reply text would
+    have been spoken.
+- A response that does not change the quote keeps its reply text, unless
+  it is a decline-only response, above, or hands the call off (6.6).
+
+**The acknowledgement of a change** (revision 29). When an accepted
+proposal of a response changes the quote, the selection with the whole
+response applied is not complete, and the state is not `HANDOFF`, the call
+session speaks one sentence that says what the quote now holds. It is a
+stretch of speech of its own, the first of that response: before the fixed
+lines and price answers of the response's proposals, and before the next
+question. It is spoken once for a response, however many of its proposals
+changed the quote.
+
+The call session builds the sentence from the selection and from nothing
+else: no word of it comes from the model, and it does not depend on whether
+the response had reply text. It names by menu label what the selection
+holds, and holds no amount. With the sample menu's labels:
+- a vehicle class: "Got it, your SUV.";
+- a package: "Got it, the full detail.";
+- either of those and add-ons: "Got it, your SUV, with pet hair removal."
+  and "Got it, the full detail, with pet hair removal and engine bay
+  cleaning.";
+- add-ons alone: "Got it, pet hair removal.";
+- nothing, when the change removed the last thing the quote held: "Got
+  it."
+Add-ons are named in menu order and joined as the add-on question's
+acknowledgement joins them (6.2 rule 2). A vehicle class and a package
+together are a complete selection, which this sentence never follows.
+
+The sentence says what the quote holds and not what changed, as the add-on
+question's does. So a caller who corrects "sedan" to "SUV" hears "Got it,
+your SUV.", the same words as a caller who names an SUV first.
+
+It is spoken nowhere else: not when the response changed nothing, not when
+the selection is complete, where the add-on question or the read-back
+acknowledges, and not when the response handed the call off.
+
+The model's input gets a note of it in the model's voice (whose voice,
+below): that it told them what their quote holds, naming each item by its
+menu id and its label as the other notes do, or that it told them it had
+taken the change and that their quote holds nothing yet. The model view
+records the sentence as an event of its own, which carries the selection
+and no text. The system prompt and the tools do not change.
 
 **The next question.** The model's reply is normally where the next question
 to the caller is, and a response can leave it out. In the first recorded
@@ -1046,7 +1129,10 @@ answer wrote only "I'll look up that price for you.", which asks nothing.
 
 So when a response is applied in `COLLECTING`, the quote is not complete, and
 no reply text that is spoken asks the caller anything, the call session asks
-for the first missing part after the response's other speech. Spoken reply
+for the first missing part after the response's other speech. Since
+revision 29 no reply text is spoken after a change, so a response that
+changes the quote and leaves it incomplete always gets the next question
+from the call session, after the acknowledgement of the change. Spoken reply
 text asks the caller something when one of its spoken sentences, after notes
 and the backstop, ends with a question mark, counting a question mark that
 only closing quotation marks follow. A question mark inside a removed note or
@@ -1266,7 +1352,8 @@ such a response is not spoken (order of speech, below). The rule reads the
 state of the call and not the words of the reply, so it holds whatever form
 the narration takes. Its cost is the acknowledgement a reply may give
 before the read-back, such as "I've switched you to the exterior detail."
-Everywhere else reply text is spoken as before, and there the sentence rule
+Everywhere else reply text was spoken as before, until revisions 25 and 29
+narrowed that further, and there the sentence rule
 and a recorded run, read reply by reply, stay the evidence (section 12 item
 17).
 
@@ -1298,10 +1385,39 @@ the full detail for your SUV." The add-on question names only the add-ons
 the quote does not hold, and the read-back after the caller's answer says
 the whole quote. In the eighth run the primary model wrote no reply text at
 this point in any of its fifteen answers that complete a quote before the
-add-on question, so the calls it answers sound as they did. Reply text is
-still spoken after a change that leaves the quote incomplete and after a
+add-on question, so the calls it answers sound as they did. Until revision
+29, reply text was still spoken after a change that leaves the quote
+incomplete. It is still spoken after a
 response that changes nothing, and there the sentence rule and a recorded
 run, read reply by reply, stay the evidence (section 12 item 17).
+
+**Revision 29: reply text after any change.** The ninth recorded model run
+read the voice again (section 12 item 27). One answer of the fallback
+model narrates in spoken text, to a caller whose first words are "Hi, I'd
+like a quote for detailing my SUV.": "They said SUV, so I'll record that
+now." The change it made leaves the quote incomplete, so its reply was
+spoken. Three rules have been written against narration: for sentences
+that name the caller (revision 23), for reply text before a read-back
+(revision 24) and for reply text before the add-on question (revision 25).
+Each was written for where narration had been found, and a later run
+found it in the place left open. The sentence rule keys on one word and
+this reply does not hold it.
+
+A reply beside a change is where the model describes what it is doing with
+the quote, and that is what narration is. So the rule now covers every
+change: reply text is not spoken when the response changes the quote
+(order of speech, above). What the caller needs to hear after a change is
+that it was taken, and the call session says that itself, from the quote,
+as the read-back and the add-on question already do.
+
+The cost is the model's own words after a change, and anything else the
+reply said in the same response. In the ninth run that is eleven spoken
+replies: "Let me note that down.", the narrating one, a reply that asks
+for the package, and eight apologies at `corrected_vehicle` such as "Sorry
+about that, I've changed it to an SUV. Which package would you like?"
+Reply text is still spoken after a response that changes nothing. There
+the reply answers the caller and describes no change, and the sentence rule
+and a recorded run, read reply by reply, stay the evidence.
 
 **Whose phone** (revision 19).
 - The system prompt names the business from the menu file (section 3). It
@@ -1442,10 +1558,10 @@ response, the reply text of that response is not spoken and not recorded
 (6.3, order of speech), so the caller hears the decline once. In both
 recorded model runs, all ten production answers to an off-menu request were
 decline-only responses. In the first run all ten also declined in their own
-reply text; in the second, nine did and one wrote no reply. A response that
-also makes an accepted change keeps its reply when the change leaves the
-quote incomplete, and may still decline twice. When the change leaves the
-quote complete, its reply is not spoken (6.3, order of speech).
+reply text; in the second, nine did and one wrote no reply. The reply of a
+response that also makes an accepted change is not spoken, whether the
+change leaves the quote complete or not (6.3, order of speech; revisions
+24, 25 and 29), so that caller hears the decline once as well.
 
 ### 6.5 SMS
 
@@ -1666,6 +1782,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | A spoken sentence of model reply text that holds the word "caller" is removed (6.3, revision 23) | A sentence that used the word for another reason is lost, though speaking to the caller never needs it | The caller never hears themselves spoken of as "the caller". The system prompt's rule did not stop it in the sixth recorded run, and the same sentence came back at the same situation in three runs. The word is a closed token read after notes; narration without it is graded by reading the run (section 12 item 17) |
 | A model reply is not spoken when an accepted proposal of its response changes the quote and a read-back is then owed (6.3, revision 24) | An acknowledgement of the change before the read-back, such as "I've switched you to the exterior detail.", is lost; the read-back still says the changed quote. Anything else the reply said in the same response is lost too, such as "I can't help with that on this call" to a question asked in the same breath | The caller never hears the call described to them. A narrating reply came at this point in the third, fifth, sixth and seventh recorded runs, after each rule written against it, and the seventh run's held no word a check could key on. The read-back says the whole quote, so the reply here is said twice at best. Narrowed to a response that changes the quote with a read-back owed: a reply before the add-on question, to an incomplete quote, or with no change is kept. Before the add-on question and the next question, nothing else acknowledges the caller. A reply with no change before a read-back did narrate in the fifth run: the primary model's five answers at `add_on_no` announced the read-back ("The quote is complete, so I'll read it back to you now."). Revision 22 fixed that in the system prompt, and in the sixth and seventh runs all twenty production answers there say "No problem, no add-ons then." Revision 25 widens this row's rule to a change the add-on question follows (next row) |
 | A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection complete with the add-on question next (6.3, revision 25) | An acknowledgement of the package before the add-on question, such as "Great, the full detail for your SUV.", is lost in the model's words; since revision 28 the add-on question opens with the call session's own acknowledgement of the quote (6.2 rule 2). Anything else the reply said in the same response is lost too. In the eighth run that is ten answers, all the fallback model's: the two that narrate and eight plain acknowledgements | The caller never hears the call described to them. Two of the fallback model's fifteen answers at this point in the eighth run narrated, both at `package_and_add_on`, one saying the add-on question "will be asked for me", with no word a check could key on; the system prompt already forbade both. The add-on question follows at once and names only the add-ons not yet held, and the read-back after the caller's answer says the whole quote. The primary model wrote no reply text here in the eighth run, so the cost falls on calls the fallback answers. Not widened further: a reply to an incomplete quote or with no change is kept, because nothing else acknowledges the caller there and no narration was recorded there in the eighth run |
+| A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection incomplete (6.3, revision 29). With revisions 24 and 25 that is every response that changes the quote | The model's own words after a change are lost: an apology on a correction ("Sorry about that, I've changed it to an SUV."), a remark, and a next question in the model's wording. The call session's acknowledgement ("Got it, your SUV.") and its own next question are heard in their place. Anything else the reply said in the same response is lost too, such as "I can't help with opening hours on this call" to a question asked in the same breath as the vehicle. In the ninth run that is eleven of the 80 spoken production replies | The caller never hears the call described to them. The ninth run's sequence 177 said "They said SUV, so I'll record that now." at this point, with no word the sentence rule keys on, and narration has come back at each point a rule left open, in the third to the ninth runs. A reply beside a change describes what is done with the quote, which is what narration is; a reply beside no change answers the caller. A screen on "they" and "them" was the lighter rule considered: it removes sentences that speak to the caller about add-ons and misses narration without those words. Replies beside no change, 69 of the ninth run's 80, stay spoken |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
 | English only | Other languages go to a person | V1 scope |
@@ -2782,6 +2899,150 @@ The contract is met when all of the following exist and pass.
     what the call session does with it, still fails it. Two mutations each
     make a named case fail: grading sequence 177 as every other first-turn
     answer is graded, and taking it out of the pinned set.
+28. **Reply text after any change, and the acknowledgement of a change**
+    (6.3, revision 29).
+    (a) The replay harness of item 4, on the sample menu. Each case reads
+    the speech sent, word for word, and the view:
+    - with no vehicle class, "Got it, an SUV. Which package would you
+      like?", with the vehicle class set: "Got it, your SUV." and then the
+      package question. The reply text is in neither the speech sent nor
+      the view;
+    - the same change with no reply text: the same two stretches of speech;
+    - the ninth run's sequence 177, "They said SUV, so I'll record that
+      now." with `set_vehicle_class(suv)` and `say_price(exterior)`: "Got
+      it, your SUV.", then "Exterior detail for your SUV is seventy five
+      dollars.", then the package question;
+    - with the vehicle class `sedan` set, "Sorry about that, I've changed
+      it to an SUV. Which package would you like?", with the vehicle class
+      set to `suv`: "Got it, your SUV." and then the package question;
+    - with nothing selected, the package set: "Got it, the full detail."
+      and then the line that asks for the vehicle;
+    - with nothing selected, the package set and `say_price(pet_hair)`:
+      "Got it, the full detail." and then the line that asks for the
+      vehicle, once;
+    - with a vehicle class and no package, pet hair removal added: "Got
+      it, your SUV, with pet hair removal." and then the package question;
+    - with nothing selected, engine bay cleaning and then pet hair removal
+      added, in the order opposite to the menu's: "Got it, pet hair
+      removal and engine bay cleaning." and then the line that asks for
+      the vehicle;
+    - with one add-on held and nothing else, that add-on removed: "Got
+      it." and then the line that asks for the vehicle;
+    - with no vehicle class, `decline_off_menu` and an accepted
+      `set_vehicle_class`, with reply text: "Got it, your SUV.", the
+      off-menu line in its second form, and then the package question;
+    - with no vehicle class, a money-shaped reply, "That will be fifty
+      dollars.", with the vehicle class set: "Got it, your SUV." and the
+      package question, and no neutral line;
+    - with a vehicle class and no package, "That's on the menu.", with an
+      accepted `say_price` and no change: the reply text, the price answer
+      and the package question, and no acknowledgement;
+    - with a vehicle class and no package, "Sure.", with the removal of an
+      add-on the quote does not hold, accepted as a no-op: the reply text
+      and the package question, and no acknowledgement;
+    - the same reply with the removal of an id the menu does not hold,
+      which is rejected: the same;
+    - with a vehicle class and no package, the package set: the add-on
+      question alone, opening with its own acknowledgement (item 26 (a)),
+      and no acknowledgement of a change before it;
+    - after the first read-back, a change of package: its read-back alone;
+    - with no vehicle class, `set_vehicle_class` and an accepted
+      `request_handoff`: what 6.6 says is spoken, and no acknowledgement.
+    One mutation per clause makes a named case fail: speaking the reply
+    text after a change that leaves the quote incomplete; screening that
+    reply text, which speaks the neutral line in the money-shaped case;
+    recording it in the view; dropping the acknowledgement; speaking it
+    after the lines of the proposals; speaking it when nothing changed;
+    speaking it for an accepted no-op; speaking it before the add-on
+    question; speaking it before a read-back; speaking it at a hand-off;
+    leaving out the add-ons held; naming them in the order they were
+    added; and speaking it once for each proposal that changed the quote.
+    (b) No amount. For every selection of the sample menu that is not
+    complete, the acknowledgement is not money-shaped by the check of 6.3
+    and holds no digit.
+    (c) The note. Rendered for a call whose view holds the acknowledgement
+    with a vehicle class and one add-on held, the note names the model as
+    the one who spoke and names both, each by its menu id and its label.
+    Rendered for an empty selection, it says the quote holds nothing yet.
+    Item 22 (b)'s check covers both: neither holds the word "caller".
+    Three mutations each make a named case fail: no note for the
+    acknowledgement, a note that names an item by label alone, and a note
+    that leaves out the add-ons held.
+    (d) The requests and the run. Built from the code of this revision, the
+    system prompt and the tools equal the ninth run's. The request equals
+    the one the ninth run recorded in the four situations whose history is
+    the opening line alone: `first_turn`, `open_question`, `asks_hours` and
+    `asks_area`. It differs in the other eighteen, whose history holds a
+    response that set the vehicle class with the quote left incomplete:
+    `package_and_add_on`, `price_question`, `off_menu`,
+    `confirm_read_back`, `unversioned_confirm_history`, `change_vehicle`,
+    `change_package`, `drop_one_add_on`, `drop_all_add_ons`, `two_changes`,
+    `corrected_vehicle`, `stale_yes`, `package_chosen`, `add_on_no`,
+    `add_on_yes`, `price_one`, `price_add_ons` and `add_on_after_prices`.
+    That is 252 of the 308 requests. In each, the history gains the note of
+    the acknowledgement. In the seventeen whose scripted answer to that
+    turn has reply text ("Got it, an SUV. Which package would you like?",
+    and "Got it, a sedan. Which package would you like?" at
+    `corrected_vehicle`), the history also loses that reply and gains the
+    note of the package question the call session now asks. A test shows
+    both lists against the ninth run's `requests.jsonl` before its files
+    are replaced. Because requests change, the run is made again whole,
+    with the operator's go: the tenth recorded model run, on the slice's
+    code, 308 requests. The ninth cost an estimated $1.19, and the tool
+    stops a run at $1.50. Its files are committed unchanged in the slice's
+    pull request and become the recordings the tests read. Items 5, 15 and
+    17 to 27 pass against them as they say, except where (e) replaces what
+    they say. The lists of items 17 (d) and 24 (d) are made again from
+    them and each answer on them is read. A production answer that fails
+    is a finding, handled as item 15 handles a failing row. The code does
+    not merge before the run is read.
+    (e) What this revision replaces in earlier items. Items 5 and 15 to 27
+    were read for every statement that the rule, the acknowledgement or
+    the changed requests make false. These are all of them:
+    - Item 5 (j) says the reply and decline "with an accepted
+      `set_vehicle_class` speaks the reply, then the off-menu line in its
+      second form". It becomes: speaks the acknowledgement of the change,
+      then the off-menu line in its second form, and no reply text.
+    - Item 5 (k) says that each recorded first-turn answer "speaks its
+      spoken reply text if it has any" and then the package question
+      "unless that reply text asks the caller something". For first-turn
+      answers it becomes: an answer that sets the vehicle class speaks the
+      acknowledgement, the lines of its other proposals, and the package
+      question, and no reply text. A first-turn answer that changes
+      nothing is heard as 5 (k) says. Recorded price answers are heard as
+      5 (k) says.
+    - Item 22 (c) says the cases of the sentence rule "use a response that
+      leaves the quote incomplete". Reply text there is no longer spoken,
+      so they use a response that changes nothing.
+    - Items 23 (c) and 24 (c) each have two cases in which, with no
+      vehicle class, "Got it, an SUV." with the vehicle class set "speaks
+      the reply text and then the package question", one of them on a menu
+      with no add-ons. Each becomes: speaks the acknowledgement and then
+      the package question.
+    - Item 25 (a) has the case in which `decline_off_menu` and an accepted
+      `set_vehicle_class` "speaks the second form and then the package
+      question". It becomes: speaks the acknowledgement, the second form,
+      and then the package question.
+    - Item 24 (b), item 25 (b) and item 26 (d) and (e) say that every
+      request equals the one the eighth or the ninth run recorded, and
+      that item 5's replay passes against that run's files. They are
+      replaced by (d): the two lists against the ninth run's requests, and
+      then, with the tenth run's files committed, every request equals the
+      one the tenth run recorded and item 5's replay passes against the
+      tenth run's files.
+    - Item 27 (e) and (f) accept and pin sequence 177 of the ninth run's
+      files. When the tenth run's files replace them, that pin is removed
+      with the row it names, and the pinned set of accepted narrating
+      answers holds only answers of the tenth run that a revision accepts
+      by name. The acceptance stays this contract's record of the ninth
+      run.
+    Nothing else changes. Cases in which a response changes nothing and
+    its reply text is spoken hold as written, and so do the cases of
+    revisions 24, 25 and 28 for a change that completes the quote.
+    Statements about an earlier run's own files, sequences and hashes are
+    that run's record and are not read against the tenth run.
+    (f) Issue 83 tracks the narration this revision is written for. It
+    stays open until the tenth run is read.
 
 ## 13. Open decisions (operator)
 
