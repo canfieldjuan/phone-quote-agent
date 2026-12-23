@@ -3169,9 +3169,13 @@ The contract is met when all of the following exist and pass.
     request for the fallback model, `claude-sonnet-5-5`, and finds the
     settings it had before this revision. The maximum output length and
     every other field of both requests are as before. The rendered
-    history holds no thinking, as before: in each run from the fifth to
-    the tenth, all 88 comparison requests, sent with these settings and
-    that history, were answered with status 200.
+    history holds no thinking, as before. The model provider's reference
+    for thinking blocks lists an assistant message with no thinking block
+    as valid with adaptive thinking
+    (https://platform.claude.com/docs/en/build-with-claude/thinking/reference/blocks).
+    In each run from the fifth to the tenth, all 88 comparison requests,
+    sent with these settings and that history, were answered with status
+    200.
     (d) An answer that holds only thinking. With thinking on, a response
     can end with thinking and no reply text and no tool call. In the
     fifth run, sequences 69 and 157, the primary model's comparison arm
@@ -3185,7 +3189,9 @@ The contract is met when all of the following exist and pass.
     after it. Thinking beside reply text or a tool call is not spoken,
     not recorded in the view and not sent back to the model; a test
     shows all three. In a recorded run, a production answer that the
-    adapter cannot use is a finding, as item 21 (c) says.
+    adapter cannot use is a finding at any situation. Item 21 (c) says
+    so for the situations it grades, and the replay tests refuse such an
+    answer at each of the 22.
     (e) The run tool. For each model, the production arm sends the
     request the code builds, five times per situation, and the comparison
     arm sends it with the other settings, twice. Since this revision the
@@ -3229,6 +3235,9 @@ The contract is met when all of the following exist and pass.
       tenth run recorded. It is replaced by (f).
     - Item 23 (b) says its probe used "the production settings". Those
       are the settings of that time: thinking off at medium effort.
+    - Item 28 (f) says issue 83 stays open until the tenth run is read.
+      It is replaced by (h): the issue stays open until the eleventh run
+      is read.
     Statements about an earlier run's own files, sequences, hashes and
     arms are that run's record and are not read against the eleventh
     run. Until this revision the comparison arm of both models was
