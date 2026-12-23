@@ -146,6 +146,25 @@ def recorded_answer(row):
     return ModelAnswer(proposals, outcome["reply"])
 
 
+# Contract section 12 item 29 (f). The recordings are still the tenth run's,
+# sent before revision 30. Its second arm was named "adaptive_low". For the
+# primary model, each of its two arms carried the settings the other arm
+# carries now; for the fallback model nothing changed. So replaying every row
+# through the arm named here, and finding the request it recorded, shows that
+# the primary's production request is the tenth run's comparison request and
+# that the fallback's requests are its own. The eleventh run's files end this.
+TENTH_RUN_ARM = {"production": "production", "adaptive_low": "comparison"}
+PRIMARY = "claude-haiku-5-5"
+
+
+def arm_now(row):
+    """The arm of this code that sends what the row's arm sent."""
+    arm = TENTH_RUN_ARM[row["arm"]]
+    if row["model"] != PRIMARY:
+        return arm
+    return {"production": "comparison", "comparison": "production"}[arm]
+
+
 def replay(menu, row):
     """The row's situation sent through the production adapter for its model
     and arm, answered with the row's recorded response."""
@@ -157,7 +176,7 @@ def replay(menu, row):
     )
     http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(transport))
     client = create_client(FAKE_KEY, 60, http_client=http)
-    model = ARMS[row["arm"]](client, menu_view(menu), row["model"], row["model"])
+    model = ARMS[arm_now(row)](client, menu_view(menu), row["model"], row["model"])
     try:
         answer = asyncio.run(model.answer(request, view))
     except Exception as exc:  # the tool records any failure by its type alone
@@ -174,7 +193,9 @@ def test_the_recordings_are_the_whole_planned_run():
     """Every request the tool plans, in its order, each answered with HTTP 200,
     and each recorded request body is one that a row was sent with."""
     assert [r["sequence"] for r in EXCHANGES] == list(range(len(EXCHANGES)))
-    assert [(r["repeat"], r["scenario"], r["model"], r["arm"]) for r in EXCHANGES] == plan()
+    assert [
+        (r["repeat"], r["scenario"], r["model"], TENTH_RUN_ARM[r["arm"]]) for r in EXCHANGES
+    ] == plan()
     assert {r["status"] for r in EXCHANGES} == {200}
     assert set(REQUESTS) == {r["request"] for r in EXCHANGES}
     assert SUMMARY["requests_sent"] == len(EXCHANGES)
@@ -670,6 +691,10 @@ def _summary_matches(summary, exchanges):
     row records its own cost rounded to six, so the total rebuilt from the rows
     may differ by at most the two roundings: half a unit in the fourth place,
     plus half a unit in the sixth for each row."""
+    # The tenth run's second arm under the name the tool gives it now (item 29 (f)).
+    exchanges = [{**r, "arm": TENTH_RUN_ARM[r["arm"]]} for r in exchanges]
+    groups = {k.replace(" adaptive_low", " comparison"): v for k, v in summary["groups"].items()}
+    summary = {**summary, "groups": groups}
     recorded = sum(r["dollars"] for r in exchanges)
     rebuilt = summarize(exchanges, SimpleNamespace(sent=len(exchanges), dollars=recorded), None)
     exact = abs(summary["estimated_dollars"] - recorded) <= float(_total_bound(len(exchanges)))
