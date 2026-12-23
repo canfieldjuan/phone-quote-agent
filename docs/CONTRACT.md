@@ -26,7 +26,9 @@ Revision 29 was accepted by the operator at `7224b23` on 2026-12-22, in
 that same message: "yes, I accept both".
 Revision 30 was accepted by the operator at `087a25f` on 2026-12-23: "Yes,
 I accept revision 30".
-Revision 30a is drafted and is not yet accepted by the operator.
+Revision 30a was accepted by the operator at `d281c7c` on 2026-12-23. Asked
+"Do you accept revision 30a?", he typed "Ues", a typo for "Yes", and
+nothing else.
 Revision 30a records the eleventh recorded model run and corrects one
 sentence that revision 30 made false. It changes no behavior of the call:
 no rule of section 6, no request, no spoken line and no restriction of
