@@ -237,17 +237,17 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
                 note = f"(You told them the price of {item} for {vehicle_class}.)"
                 add("user", [_text(note)])
-            case AddOnsOffered(add_ons=(item_id,)):
+            case AddOnsOffered(add_ons=(item_id,), held=held):
                 note = (
-                    f"(You told them about the add-on {_named(item_id, labels)}, "
-                    "and asked whether they would like to add it.)"
+                    f"({_acknowledged(held, labels)} You told them about the add-on "
+                    f"{_named(item_id, labels)}, and asked whether they would like to add it.)"
                 )
                 add("user", [_text(note)])
-            case AddOnsOffered(add_ons=add_ons):
+            case AddOnsOffered(add_ons=add_ons, held=held):
                 named = ", ".join(_named(item_id, labels) for item_id in add_ons)
                 note = (
-                    f"(You told them about the add-ons {named}, and asked whether "
-                    "they would like to add any of them.)"
+                    f"({_acknowledged(held, labels)} You told them about the add-ons "
+                    f"{named}, and asked whether they would like to add any of them.)"
                 )
                 add("user", [_text(note)])
     if not messages or messages[-1]["role"] != "user":
@@ -300,6 +300,18 @@ def _parts(selection: SelectionView, labels: Mapping[str, str]) -> str:
             f"package {_named(package, labels) if package is not None else 'not set'}",
             f"add-ons {add_ons}",
         ]
+    )
+
+
+def _acknowledged(held: SelectionView, labels: Mapping[str, str]) -> str:
+    """What the add-on question's opening sentence told the caller the quote
+    holds (6.2 rule 2, revision 28), in the model's voice."""
+    assert held.package is not None and held.vehicle_class is not None
+    add_ons = ", ".join(_named(item_id, labels) for item_id in held.add_ons)
+    return (
+        f"You told them their quote has the package {_named(held.package, labels)} for the "
+        f"vehicle class {_named(held.vehicle_class, labels)}"
+        + (f", with {add_ons}." if add_ons else ".")
     )
 
 

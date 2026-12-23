@@ -693,9 +693,18 @@ class CallSession:
                 not_held = self._add_ons_not_held()
                 if not_held:
                     # The add-on question takes the read-back's place (6.2 rule 2).
-                    labels = [item.label for item in not_held]
+                    # It opens by acknowledging the quote as it is now, read
+                    # from the selection and not from the model (revision 28).
+                    held = self._selection_view(self._form.selection)
+                    assert held.package is not None and held.vehicle_class is not None
+                    question = add_on_question(
+                        self._menu.label(held.package),
+                        self._menu.label(held.vehicle_class),
+                        [self._menu.label(item_id) for item_id in held.add_ons],
+                        [item.label for item in not_held],
+                    )
                     ids = tuple(item.id for item in not_held)
-                    self._say(SpeechKind.ASK_ADD_ONS, add_on_question(labels), AddOnsOffered(ids))
+                    self._say(SpeechKind.ASK_ADD_ONS, question, AddOnsOffered(ids, held))
                     self.add_on_offer = AddOnOffer.ASKED
                     return
                 self.add_on_offer = AddOnOffer.SETTLED

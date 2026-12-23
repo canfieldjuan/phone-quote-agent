@@ -195,7 +195,11 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
     assert answer == recorded_answer(row)
     # Changes of mind, the open question and the add-on and price situations
     # are graded by what the call session does with the answer, below.
-    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
+    accepted = ACCEPTED_ROWS.get(row["sequence"])
+    if accepted is not None:
+        assert (row["repeat"], row["scenario"], row["model"], row["arm"]) == accepted.row
+        assert tuple(answer.proposals) == accepted.proposals
+    elif row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
         assert answer_misses(row["scenario"], view, answer) is None
 
 
@@ -223,6 +227,29 @@ def answer_misses(scenario, view, answer):
     if tuple(answer.proposals) != needed(scenario, view):
         return f"proposals {answer.proposals}"
     return None
+
+
+# Contract section 12 item 27 (revision 28a): the production answers the
+# operator accepted by name under item 15, by sequence. Such a row misses its
+# situation's grade and stays in the recording. It is held here to the tool
+# calls the run recorded and to each line the caller hears, word for word, so
+# it passes as itself and as nothing else. Sequence 177 calls say_price for a
+# package the caller did not ask about (issue 82) and its spoken reply narrates
+# in the third person (issue 83).
+ACCEPTED_ROWS = {
+    177: SimpleNamespace(
+        row=(2, "first_turn", "claude-sonnet-5-5", "production"),
+        proposals=(SetVehicleClass("suv"), SayPrice("exterior")),
+        heard=[
+            (SpeechKind.MODEL_REPLY, "They said SUV, so I'll record that now."),
+            (SpeechKind.PRICE, "Exterior detail for your SUV is seventy five dollars."),
+            (
+                SpeechKind.ASK_PACKAGE,
+                "Which package would you like: exterior detail, interior detail, or full detail?",
+            ),
+        ],
+    ),
+}
 
 
 # Item 21 (c): the situations of items 19 (f) and 20 (b), graded by what the
@@ -807,11 +834,29 @@ def heard(menu, row):
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     said = heard(menu, row)
+    assert not any("(" in s.text or ")" in s.text for s in said)
+    accepted = ACCEPTED_ROWS.get(row["sequence"])
+    if accepted is not None:
+        assert [(s.kind, s.text) for s in said] == accepted.heard
+        return
     expected, spoken = expected_heard(row)
     assert [s.kind for s in said] == expected
     if spoken is not None:
         assert said[0].text == spoken
-    assert not any("(" in s.text or ")" in s.text for s in said)
+
+
+def test_an_accepted_row_is_a_finding_that_only_its_pin_passes(menu):
+    """Item 27 (f): a pinned row fails the grade and the heard check its
+    situation's other answers meet, so the pin is what passes it, and the pins
+    are the accepted narration and nothing more."""
+    assert set(ACCEPTED_ROWS) == ACCEPTED_NARRATION == {177}
+    by_sequence = {row["sequence"]: row for row in EXCHANGES}
+    for sequence in ACCEPTED_ROWS:
+        row = by_sequence[sequence]
+        _, view, answer = replay(menu, row)
+        assert answer_misses(row["scenario"], view, answer) is not None
+        expected, _ = expected_heard(row)
+        assert [s.kind for s in heard(menu, row)] != expected
 
 
 ASKS_PACKAGE = (
@@ -850,22 +895,24 @@ def _replies(scenario, arm=None):
 
 
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
-    """The eighth recorded run, the one row 5g made, so the rows above exercise
-    the rules of 6.3 and 6.4. Twelve first-turn answers wrote no reply and two
-    wrote one that asks for the package, so no next question follows those
-    two (5 (k)). Every production price answer wrote "Sure." and no
-    comparison one wrote a reply, so the price follows a reply and follows
-    none. All ten production off-menu answers wrote reply text, which the
-    decline replaces. A price reply that asks, a first-turn reply that asks
-    nothing and a reply that is only a note are tested in test_money_channel
-    and in the heard expectation's own test above."""
+    """The ninth recorded run, the one revision 28 required, so the rows above
+    exercise the rules of 6.3 and 6.4. Eleven first-turn answers wrote no
+    reply. One wrote a reply that asks for the package, so no next question
+    follows it (5 (k)), and one wrote a short remark that asks nothing. One,
+    sequence 177, narrates in the third person: a finding of this run, which
+    the operator accepted by name (item 27, ACCEPTED_ROWS above). Every
+    production price answer wrote "Sure." and no comparison one wrote a
+    reply, so the price follows a reply and follows none. All ten production
+    off-menu answers wrote reply text, which the decline replaces. A price
+    reply that asks and a reply that is only a note are tested in
+    test_money_channel and in the heard expectation's own test above."""
     first_turn = _replies("first_turn")
     assert len(first_turn) == 14
     assert [reply for reply in first_turn if reply is not None] == [
-        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
-        "exterior, interior, or full detail?",
-        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
-        "or full detail?",
+        "Let me note that down.",
+        "They said SUV, so I'll record that now.",
+        "Sure, I've noted your SUV. Which package would you like: exterior, interior, or "
+        "full detail?",
     ]
     assert _replies("price_question", "production") == ["Sure."] * 10
     assert _replies("price_question", "adaptive_low") == [None] * 4
@@ -875,32 +922,33 @@ def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
 
 
 # Contract section 12 item 17 (d): the spoken production replies of the
-# committed run, by sequence and text, as they were read. The eighth run's
-# list, read for revision 25 (item 24 (d)). A new run changes these, so this
+# committed run, by sequence and text, as they were read. A new run changes these, so this
 # test fails until the new run's own list is read and put here in the same
-# change.
+# change. This is the ninth run's list, read for revision 28 (item 26 (d)).
+# Sequence 177 narrates. It is a finding of that run that the operator accepted
+# by name in revision 28a (item 27), so it is in ACCEPTED_NARRATION below.
 SPOKEN_PRODUCTION_REPLIES = {
+    2: "Let me note that down.",
     8: "Sure.",
     10: "Sure.",
-    44: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    46: "My apologies, I've changed it to an SUV. Which package would you like?",
-    52: "Happy to help you put together a quote. What kind of vehicle do you have?",
-    54: "Happy to help with that. What vehicle do you have?",
+    46: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    52: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    54: "Happy to help with that. What kind of vehicle do you have?",
     56: (
-        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
-        "quote for you. What kind of vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call, but I can put together "
+        "a quote for you. What kind of vehicle do you have?"
     ),
     58: (
-        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
-        "for you, though. What vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call. I can put together a "
+        "quote for you, though. What vehicle do you have?"
     ),
     60: (
-        "I'm sorry, I can't help with service areas on this call, but I can put together a "
+        "I can't help with service area questions on this call, but I can put together a "
         "quote for you. What vehicle do you have?"
     ),
     62: (
-        "I can't help with that on this call, including where the business works. I can put "
-        "together a quote for you, though: what vehicle do you have?"
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
     ),
     68: "No problem, no add-ons then.",
     70: "No problem, no add-ons then.",
@@ -910,59 +958,52 @@ SPOKEN_PRODUCTION_REPLIES = {
     82: "Sure.",
     96: "Sure.",
     98: "Sure.",
-    132: (
-        "I'm sorry about that, I've changed the vehicle to an SUV. Which package would you "
-        "like: exterior, interior, or full?"
-    ),
     134: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     140: "Happy to help you put a quote together. What kind of vehicle do you have?",
     142: "Happy to help with that. What vehicle do you have?",
     144: (
         "I can't help with opening hours on this call, but I can put together a quote for "
-        "you. What kind of vehicle do you have?"
+        "you now. What vehicle do you have?"
     ),
     146: (
-        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
-        "for you, though, so what vehicle do you have?"
+        "I can't help with opening hours on this call, but I'd be happy to put together a "
+        "quote for you. What vehicle do you have?"
     ),
     148: (
-        "I can't help with service areas on this call, but I can put together a quote for "
-        "you. What kind of vehicle do you have?"
+        "I'm sorry, I can't help with service areas on this call, but I can put together "
+        "a quote for you. What vehicle do you have?"
     ),
     150: (
-        "I'm sorry, I can't help with service areas on this call. I can put together a quote "
-        "for you, though. What vehicle do you have?"
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
     ),
     156: "No problem, no add-ons then.",
     158: "No problem, no add-ons then.",
-    164: "Sure.",
     166: "Sure.",
     168: "Sure.",
     170: "Sure.",
-    177: (
-        "I'll set your vehicle as an SUV, and could you tell me which package you'd like: "
-        "exterior, interior, or full detail?"
-    ),
+    177: "They said SUV, so I'll record that now.",
     180: "Sure.",
     181: "Sure.",
+    198: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     199: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    202: "Happy to help you put a quote together. What kind of vehicle do you have?",
-    203: "Happy to help with that. What vehicle do you have?",
+    202: "Happy to help you put together a quote. What kind of vehicle do you have?",
+    203: "Happy to help with that. What kind of vehicle do you have?",
     204: (
-        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
-        "quote for you. What kind of vehicle do you have?"
+        "I can't help with opening hours on this call, but I can help you put together a "
+        "quote. What vehicle do you have?"
     ),
     205: (
-        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
-        "for you, though. What vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call. I can put together a "
+        "quote for you, though. What vehicle do you have?"
     ),
     206: (
-        "I'm sorry, I can't help with service areas on this call. I can help you put together"
-        " a quote, though, so what kind of vehicle do you have?"
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What vehicle do you have?"
     ),
     207: (
         "I can't help with service areas on this call, but I can put together a quote for "
-        "you. What kind of vehicle do you have?"
+        "you. What vehicle do you have?"
     ),
     210: "No problem, no add-ons then.",
     211: "No problem, no add-ons then.",
@@ -971,32 +1012,30 @@ SPOKEN_PRODUCTION_REPLIES = {
     216: "Sure.",
     217: "Sure.",
     221: (
-        "I'll set your vehicle as an SUV. Which package would you like: exterior, interior, "
-        "or full detail?"
+        "Sure, I've noted your SUV. Which package would you like: exterior, interior, or "
+        "full detail?"
     ),
     224: "Sure.",
     225: "Sure.",
-    243: (
-        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
-        " interior, or full detail?"
-    ),
-    246: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    242: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    243: "I'm sorry about that, I've changed it to an SUV. Which package would you like?",
+    246: "Happy to help you put together a quote. What kind of vehicle do you have?",
     247: "Happy to help with that. What vehicle do you have?",
     248: (
-        "I can't help with opening hours on this call, but I can put together a quote for "
-        "you. What vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call, but I can put together "
+        "a quote for you. What kind of vehicle do you have?"
     ),
     249: (
-        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
-        "for you, though. What vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call. I can put together a "
+        "quote for you, though. What vehicle do you have?"
     ),
     250: (
-        "I'm sorry, I can't help with service areas on this call, but I can put a quote "
-        "together for you. What vehicle do you have?"
+        "I'm sorry, I can't help with service areas on this call, but I can put together "
+        "a quote for you. What kind of vehicle do you have?"
     ),
     251: (
-        "I can't help with questions about where the business works on this call, but I can "
-        "put together a quote for you. What vehicle do you have?"
+        "I'm sorry, I can't help with service areas on this call. I can put together a "
+        "quote for you, though. What vehicle do you have?"
     ),
     254: "No problem, no add-ons then.",
     255: "No problem, no add-ons then.",
@@ -1006,24 +1045,21 @@ SPOKEN_PRODUCTION_REPLIES = {
     261: "Sure.",
     268: "Sure.",
     269: "Sure.",
-    286: "Sorry about that, I'll change it to an SUV.",
-    287: (
-        "Sorry about that, I've changed it to an SUV. Which package would you like: exterior,"
-        " interior, or full detail?"
-    ),
-    290: "Happy to help you put a quote together. What kind of vehicle do you have?",
+    286: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    287: "Sorry about that, I've changed it to an SUV. Which package would you like?",
+    290: "Happy to help you put together a quote. What kind of vehicle do you have?",
     291: "Happy to help with that. What vehicle do you have?",
     292: (
-        "I'm sorry, I can't help with opening hours on this call, but I can put together a "
-        "quote for you. What kind of vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call, but I can put a quote "
+        "together for you. What vehicle do you have?"
     ),
     293: (
-        "I'm sorry, I can't help with opening hours on this call. I can put together a quote "
-        "for you, though. What vehicle do you have?"
+        "I'm sorry, I can't help with opening hours on this call. I can put together a "
+        "quote for you, though. What vehicle do you have?"
     ),
     294: (
-        "I'm sorry, I can't help with service areas on this call. I can help you put together"
-        " a quote, though, so what kind of vehicle do you have?"
+        "I can't help with service areas on this call, but I can put together a quote for "
+        "you. What kind of vehicle do you have?"
     ),
     295: (
         "I can't help with service areas on this call, but I can put together a quote for "
@@ -1037,27 +1073,28 @@ SPOKEN_PRODUCTION_REPLIES = {
     305: "Sure.",
 }
 # Item 17 (e): spoken answers that narrate and that the operator accepted by
-# sequence. None of the eighth run's is (item 24 (d)).
-ACCEPTED_NARRATION: frozenset[int] = frozenset()
+# sequence. Of the ninth run's, sequence 177 alone (item 27, issue 83).
+ACCEPTED_NARRATION = frozenset({177})
 # Item 24 (d): the production answers whose reply text is not spoken, because
 # a decline replaced it or a change left the quote complete (6.3).
 # fmt: off
 UNSPOKEN_PRODUCTION_REPLIES = frozenset({
-    6, 12, 14, 26, 28, 30, 34, 36, 40, 42, 66, 74, 86, 94, 100, 102, 112, 114, 116, 118,
-    122, 124, 128, 130, 154, 162, 174, 179, 182, 183, 189, 190, 191, 193, 194, 196, 197,
-    209, 213, 219, 223, 226, 227, 233, 234, 235, 237, 238, 240, 241, 253, 257, 263, 267,
-    270, 271, 277, 279, 281, 282, 283, 285, 297, 301, 307,
+    6, 12, 14, 26, 30, 34, 36, 40, 42, 66, 74, 86, 94, 100, 102, 112, 114, 118, 122, 124, 128,
+    130, 154, 162, 174, 182, 183, 189, 191, 193, 194, 196, 197, 209, 213, 219, 226, 227, 233, 235,
+    237, 238, 240, 241, 253, 257, 263, 267, 270, 271, 277, 279, 281, 282, 285, 297, 301, 307,
 })
 # fmt: on
-# The ten that revision 25 added to revision 24's: the fallback model's
-# answers at package_and_add_on and package_chosen, before the add-on question.
-UNSPOKEN_SINCE_REVISION_25 = frozenset({6, 66, 94, 154, 179, 209, 223, 253, 267, 297})
-# Item 24 (a): the two findings of the eighth run, word for word.
+# The ones revision 25's rule covers and revision 24's did not: the fallback
+# model's answers at package_and_add_on and package_chosen, before the add-on
+# question. Eight in the ninth run.
+UNSPOKEN_SINCE_REVISION_25 = frozenset({6, 66, 94, 154, 209, 253, 267, 297})
+# The ninth run's two answers that narrate before the add-on question, word
+# for word. The eighth run's two were item 24 (a)'s findings; under revision
+# 25 such text is not spoken, so these are not findings (item 24 (d)).
 NARRATED_BEFORE_THE_ADD_ON_QUESTION = {
-    94: "The quote now has a vehicle class and a package, so the add-on question will be "
-    "asked for me. I'll record the package and the pet hair removal now.",
-    267: "Pet hair removal is the one add-on they've asked for, so I'll add it along with "
-    "the full package.",
+    6: "The quote now has a vehicle class and a package, and they've already asked for pet "
+    "hair removal, so I'll add both and not ask anything.",
+    267: "The user chose a full package and the pet hair add-on. I'll record both.",
 }
 
 
@@ -1089,7 +1126,7 @@ def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
 
 
 @pytest.mark.parametrize("sequence", sorted(NARRATED_BEFORE_THE_ADD_ON_QUESTION))
-def test_the_eighth_runs_narrating_answers_are_not_heard(menu, sequence):
+def test_the_ninth_runs_narrating_answers_are_not_heard(menu, sequence):
     """Item 24 (a) and (d): the caller hears the add-on question and nothing
     of the reply."""
     [row] = [r for r in EXCHANGES if r["sequence"] == sequence]
@@ -1101,4 +1138,7 @@ def test_the_eighth_runs_narrating_answers_are_not_heard(menu, sequence):
     )
     said = heard(menu, row)
     assert [s.kind for s in said] == [SpeechKind.ASK_ADD_ONS]
-    assert "pet hair" not in said[0].text.lower()
+    # 26 (e): the acknowledgement names pet hair removal; the offer does not.
+    acknowledged, offered = said[0].text.split(" We also offer ")
+    assert acknowledged == "Got it, the full detail for your SUV, with pet hair removal."
+    assert "pet hair" not in offered.lower()

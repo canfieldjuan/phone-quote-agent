@@ -258,7 +258,7 @@ def test_a_call_uses_the_menu_loaded_at_startup(tmp_path, monkeypatch, change):
         # The add-on question first (6.2 rule 2); the model's answer to the
         # caller's reply changes nothing, so the read-back follows.
         question = json.loads(socket.recv(timeout=5))["token"]
-        assert question.startswith("We also offer ")
+        assert question.startswith("Got it, the ") and " We also offer " in question
         for frame in (
             {"type": "info", "name": "tokensPlayed", "value": question},
             {"type": "info", "name": "agentSpeaking", "value": "off"},

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from phone_quote_agent.menu import load_menu, parse_menu
-from phone_quote_agent.model_view import AddOnsOffered, Reason
+from phone_quote_agent.model_view import AddOnsOffered, Reason, SelectionView
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import quote
@@ -739,6 +739,8 @@ FIVE_ADD_ONS = (
     "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
     "clay bar and wax, and odor treatment. Would you like to add any of those?"
 )
+# Hand-copied from 6.2 rule 2, "The acknowledgement" (revision 28).
+GOT_SEDAN_FULL = "Got it, the full detail for your sedan."
 FOLLOW_UP_MANY = "Would you like to add any of those?"
 FOLLOW_UP_ONE = "Would you like to add that?"
 
@@ -774,11 +776,13 @@ def _heard_question(call) -> Say:
 def test_a_complete_quote_hears_the_add_on_question_in_the_read_backs_place(call, menu):
     # 19 (a)
     question = _to_add_on_question(call)
-    assert question.text == FIVE_ADD_ONS
+    assert question.text == f"{GOT_SEDAN_FULL} {FIVE_ADD_ONS}"
     assert call.says(SpeechKind.READ_BACK) == []
     assert call.session.pending_read_back is None
     assert call.session.add_on_offer is AddOnOffer.ASKED
-    assert call.session.view[-1] == AddOnsOffered(tuple(item.id for item in menu.add_ons))
+    assert call.session.view[-1] == AddOnsOffered(
+        tuple(item.id for item in menu.add_ons), SelectionView("sedan", "full", ())
+    )
 
 
 def test_no_read_back_until_the_callers_next_turn_is_applied(call):
@@ -799,11 +803,14 @@ def test_no_read_back_until_the_callers_next_turn_is_applied(call):
     [
         (
             ["clay_wax"],
+            "Got it, the full detail for your sedan, with clay bar and wax. "
             "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
             "and odor treatment. Would you like to add any of those?",
         ),
         (
             ["pet_hair", "engine_bay", "headlight_restoration", "clay_wax"],
+            "Got it, the full detail for your sedan, with pet hair removal, engine bay "
+            "cleaning, headlight restoration, and clay bar and wax. "
             "We also offer odor treatment. Would you like to add that?",
         ),
     ],
@@ -818,6 +825,7 @@ def test_the_question_names_only_the_add_ons_the_selection_does_not_hold(call, h
     assert call.last_say().text == text
     named = tuple(i for i in call.session._menu.add_on_ids() if i not in held)
     assert set(call.session.view[-1].add_ons) == set(named)
+    assert call.session.view[-1].held == SelectionView("sedan", "full", tuple(held))
 
 
 def test_a_selection_holding_every_add_on_gets_the_read_back_and_no_question(call, menu):
@@ -933,7 +941,8 @@ def test_speech_recorded_by_kind_alone_must_be_a_fixed_line(call):
     with pytest.raises(ValueError):
         call.session._say(SpeechKind.ASK_ADD_ONS, "We also offer things.")
     with pytest.raises(ValueError):
-        call.session._say(SpeechKind.ONE_MOMENT, "One moment.", AddOnsOffered(()))
+        offered = AddOnsOffered((), SelectionView("sedan", "full", ()))
+        call.session._say(SpeechKind.ONE_MOMENT, "One moment.", offered)
 
 
 # --- the add-on follow-up (section 12 item 20 (e)) ------------------------------------
