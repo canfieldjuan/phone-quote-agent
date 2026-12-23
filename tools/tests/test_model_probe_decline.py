@@ -1,18 +1,22 @@
 """The probe of the tenth run's off-menu finding: four forms of the request
-that run recorded, twenty answers each, within caps fixed in code. It refuses
-a baseline that is not the tenth run's own file, and a form that would not
-change exactly what it names. No test reaches the network."""
+that run sent, twenty answers each, within caps fixed in code. It refuses a
+control that is not, byte for byte, the request that run sent, and a form that
+would not change exactly what it names. No test reaches the network."""
 
+import asyncio
 import copy
-import hashlib
 import json
 
+import anthropic
 import pytest
-from test_model_probe import head_body, write_run
+from test_model_probe import head_body
 from test_model_runs import FAKE_KEY, HAIKU, Inner, lines, stream
 
 import model_runs.probe_decline as probe
 from model_runs.guard import MESSAGES_URL, GuardedTransport
+from phone_quote_agent.menu import load_menu
+from phone_quote_agent.model_adapter import create_client
+from phone_quote_agent.model_view import menu_view
 
 FORMS = ["control", "thinking_low", "prompt", "tool"]
 
@@ -28,18 +32,60 @@ def no_sdk_environment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
-def recorded():
-    """A stand-in for the tenth run's recorded request, as a run records it."""
-    return {**head_body(), "stream": True}
+def as_sent():
+    """A stand-in for the request the tenth run sent, as the code builds it."""
+    return probe.code_body()
+
+
+def low(body):
+    return {**body, "thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+
+
+def wire(body):
+    """The bytes the production client sends for a body, read off a faked
+    network: the client orders the top-level keys itself and adds the stream
+    flag."""
+    inner = Inner()
+    client = create_client(
+        FAKE_KEY, 5, http_client=anthropic.DefaultAsyncHttpxClient(transport=inner)
+    )
+    menu = load_menu(probe.MENU_PATH)
+    request, view = probe.scenario_request(menu, probe.SCENARIO)
+    adapter = probe.Fixed(client, menu_view(menu))
+    adapter.body = body
+    asyncio.run(adapter.answer(request, view))
+    [sent] = inner.requests
+    return sent.content
+
+
+def write_run(directory, bodies):
+    """A run's requests.jsonl as the run tool writes it: one line per request,
+    named by the sha256 of its bytes, keys sorted."""
+    directory.mkdir()
+    sent = [wire(body) if "messages" in body else json.dumps(body).encode() for body in bodies]
+    entries = [{"request": probe.request_hash(b), "body": json.loads(b)} for b in sent]
+    text = "".join(json.dumps(e, sort_keys=True) + "\n" for e in entries)
+    (directory / "requests.jsonl").write_text(text)
+    return directory
 
 
 @pytest.fixture
-def run_dir(tmp_path, monkeypatch):
-    """A stand-in for the tenth run's files, with the pin set to them."""
-    directory = write_run(tmp_path / "run10", recorded())
-    digest = hashlib.sha256((directory / "requests.jsonl").read_bytes()).hexdigest()
-    monkeypatch.setattr(probe, "RUN10_REQUESTS_SHA256", digest)
-    return directory
+def pins(monkeypatch):
+    """The two pins set to the stand-in's requests."""
+    digests = {
+        "control": probe.request_hash(wire(as_sent())),
+        "thinking_low": probe.request_hash(wire(low(as_sent()))),
+    }
+    monkeypatch.setattr(probe, "RUN10_SENT_SHA256", digests)
+    return digests
+
+
+@pytest.fixture
+def run_dir(tmp_path, pins):
+    """A stand-in for the tenth run's files, among another request's."""
+    return write_run(
+        tmp_path / "run10", [{"model": HAIKU, "stream": True}, as_sent(), low(as_sent())]
+    )
 
 
 def run(tmp_path, capsys, run_dir, respond=None, env=None, argv=None):
@@ -60,10 +106,67 @@ def test_the_plan_is_exactly_the_caps_fixed_in_code():
     assert len(probe.probe_plan()) == 80 == probe.MAX_REQUESTS
 
 
-def test_the_pin_is_the_tenth_runs_requests_file():
-    assert probe.RUN10_REQUESTS_SHA256 == (
-        "21937a2a40f9873f4a5a0a1ee08bc1486c4a66a06692899b7e6f13799721b556"
+def test_the_pins_are_the_two_requests_the_tenth_run_sent():
+    assert probe.RUN10_SENT_SHA256 == {
+        "control": "af728d5207c99ecc3713cec274543f3f256a38b87da2181a6953cc8eaac3857d",
+        "thinking_low": "5ed3e27f9b2b955c0b2baff316246767ed05764f1330e04f6ef7f1d7f8c3a3a2",
+    }
+
+
+def test_the_file_is_sorted_and_the_requests_go_out_in_the_order_sent(tmp_path, capsys, run_dir):
+    """requests.jsonl holds each body with sorted keys, which is not the order
+    it was sent in. The control and the pair go out as the bytes their digests
+    name, and the other two forms keep that order around what they change."""
+    [line] = [
+        e
+        for e in lines(run_dir / "requests.jsonl")
+        if e["request"] == probe.RUN10_SENT_SHA256["control"]
+    ]
+    assert list(line["body"]) == sorted(line["body"]) != list(json.loads(wire(as_sent())))
+    code, inner, _, _ = run(tmp_path, capsys, run_dir)
+    assert code == 0
+    first = {name: inner.requests[n].content for n, name in enumerate(FORMS)}
+    assert first["control"] == wire(as_sent())
+    assert first["thinking_low"] == wire(low(as_sent()))
+    assert {probe.request_hash(first[name]) for name in ("control", "thinking_low")} == set(
+        probe.RUN10_SENT_SHA256.values()
     )
+    for name in ("prompt", "tool"):
+        assert first[name] != first["control"]
+        assert probe.key_orders(json.loads(first[name])) == probe.key_orders(
+            json.loads(first["control"])
+        )
+
+
+def test_the_digest_is_of_the_bytes_the_client_sends_and_nothing_is_sent():
+    body = probe.code_body()
+    assert probe.sent_digest(body) == probe.request_hash(wire(body))
+    resorted = json.loads(json.dumps(body, sort_keys=True))
+    assert resorted == body and probe.sent_digest(resorted) != probe.sent_digest(body)
+
+
+def test_a_pair_that_is_not_the_request_the_tenth_run_sent_refuses_to_start(
+    tmp_path, capsys, run_dir, pins, monkeypatch
+):
+    """The control is found and is right; the pair's bytes are not the
+    recorded ones."""
+    monkeypatch.setitem(pins, "thinking_low", probe.request_hash(wire(as_sent())))
+    code, inner, out, printed = run(tmp_path, capsys, run_dir)
+    assert (code, inner.requests, out.exists()) == (2, [], False)
+    assert "thinking_low is not the request the tenth run sent" in printed
+
+
+def test_key_orders_come_from_the_codes_request_and_are_never_guessed():
+    body = probe.code_body()
+    orders = probe.key_orders(body)
+    resorted = json.loads(json.dumps(body, sort_keys=True))
+    assert json.dumps(probe.ordered(resorted, orders)) == json.dumps(body) != json.dumps(resorted)
+    with pytest.raises(ValueError, match="no key order for"):
+        probe.ordered({**resorted, "unknown": 1}, orders)
+    with pytest.raises(ValueError, match="two key orders for"):
+        probe.key_orders([{"a": 1, "b": 2}, {"b": 2, "a": 1}])
+    # One key, or none, has one order.
+    assert probe.ordered({"lone": {"x": []}}, {}) == {"lone": {"x": []}}
 
 
 def test_the_spend_cap_cannot_stop_a_probe_of_requests_this_size():
@@ -143,7 +246,7 @@ def test_the_control_is_the_recorded_request_and_each_form_changes_only_what_it_
     assert code == 0
     bodies = {r["request"]: r["body"] for r in lines(out / "requests.jsonl")}
     sent = {r["arm"]: bodies[r["request"]] for r in lines(out / "exchanges.jsonl")}
-    control = recorded()
+    control = json.loads(wire(as_sent()))
     assert sent["control"] == control
 
     def differs(name):
@@ -170,13 +273,23 @@ def test_the_control_is_the_recorded_request_and_each_form_changes_only_what_it_
     assert "caller" not in (probe.IN_PROMPT + probe.IN_TOOL).lower()
 
 
-def test_files_that_are_not_the_tenth_runs_refuse_to_start(tmp_path, capsys, run_dir):
-    other = recorded()
+def test_files_that_do_not_hold_the_tenth_runs_request_refuse_to_start(
+    tmp_path, capsys, run_dir, pins
+):
+    other = copy.deepcopy(as_sent())
     other["system"][0]["text"] += " "
-    changed = write_run(tmp_path / "changed", other)
+    changed = write_run(tmp_path / "changed", [other, low(as_sent())])
     code, inner, out, printed = run(tmp_path, capsys, changed)
     assert (code, inner.requests, out.exists()) == (2, [], False)
-    assert "not the tenth run's" in printed
+    assert "does not hold the tenth run's off-menu request" in printed
+    # The right name on another body: found, and refused by its bytes.
+    text = (run_dir / "requests.jsonl").read_text().replace("Curbside", "Kerbside")
+    assert text != (run_dir / "requests.jsonl").read_text()
+    (tmp_path / "renamed").mkdir()
+    (tmp_path / "renamed" / "requests.jsonl").write_text(text)
+    code, inner, out, printed = run(tmp_path, capsys, tmp_path / "renamed")
+    assert (code, inner.requests, out.exists()) == (2, [], False)
+    assert "control is not the request the tenth run sent" in printed
     code, inner, out, _ = run(tmp_path, capsys, tmp_path / "absent")
     assert (code, inner.requests, out.exists()) == (2, [], False)
 
@@ -223,8 +336,14 @@ def test_a_body_for_another_model_or_a_form_equal_to_the_control_is_refused(monk
         probe.bodies(body)
 
 
-def counts(declined, sent=20):
-    return {"sent": sent, "declined": declined}
+def counts(declined, sent=20, unusable=0):
+    return {
+        "sent": sent,
+        "usable": sent - unusable,
+        "declined": declined,
+        "no_call": sent - unusable - declined,
+        "other_calls": 0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -241,19 +360,63 @@ def counts(declined, sent=20):
 )
 def test_the_reading_rule(declined, reproduced, candidates):
     forms = {name: counts(n) for name, n in declined.items()}
-    assert probe.reading(forms) == {
+    assert probe.reading(forms, None) == {
         "complete": True,
         "finding_reproduced": reproduced,
         "candidates": candidates,
     }
 
 
-def test_nothing_is_read_from_a_probe_that_stopped_early():
+def test_a_control_answer_that_was_lost_does_not_reproduce_the_finding():
+    """Nineteen declines and one unusable answer is not a control that failed
+    to decline; one usable answer that is not a decline is."""
+    forms = {name: counts(20) for name in FORMS}
+    lost = {**forms, "control": counts(19, unusable=1)}
+    assert probe.reading(lost, None) == {
+        "complete": True,
+        "finding_reproduced": False,
+        "candidates": [],
+    }
+    missed = {**forms, "control": counts(18, unusable=1)}
+    assert probe.reading(missed, None)["finding_reproduced"] is True
+    other = {**forms, "control": {**counts(19), "no_call": 0, "other_calls": 1}}
+    assert probe.reading(other, None)["finding_reproduced"] is True
+    # In another form an unusable answer is simply not a pass.
+    reading = probe.reading({**missed, "tool": counts(19, unusable=1)}, None)
+    assert reading["candidates"] == ["thinking_low", "prompt"]
+
+
+def test_nothing_is_read_from_a_probe_that_stopped():
     nothing = {"complete": False, "finding_reproduced": None, "candidates": []}
     forms = {name: counts(20) for name in FORMS}
-    assert probe.reading({**forms, "tool": counts(19, sent=19)}) == nothing
-    assert probe.reading({name: forms[name] for name in FORMS[:3]}) == nothing
-    assert probe.reading({}) == nothing
+    forms["control"] = counts(8)
+    assert probe.reading(forms, None)["candidates"] == FORMS[1:]
+    assert probe.reading(forms, "the API refused a request (HTTP 400)") == nothing
+    assert probe.reading({**forms, "tool": counts(19, sent=19)}, None) == nothing
+    assert probe.reading({name: forms[name] for name in FORMS[:3]}, None) == nothing
+    assert probe.reading({}, None) == nothing
+
+
+def test_an_error_on_the_last_request_leaves_the_probe_unread(tmp_path, capsys, run_dir):
+    """Every form has its twenty rows, two forms declined all twenty, and the
+    eightieth request failed: stopped, so not read."""
+
+    def respond(n, request):
+        if n == 80:
+            return 400, b'{"type":"error"}'
+        body = json.loads(request.content)
+        adaptive = body["thinking"] == {"type": "adaptive"}
+        in_prompt = probe.IN_PROMPT in body["system"][0]["text"]
+        return 200, declining(n) if adaptive or in_prompt else stream(n)
+
+    code, inner, out, _ = run(tmp_path, capsys, run_dir, respond)
+    summary = json.loads((out / "summary.json").read_text())
+    assert code == 1 and len(inner.requests) == 80
+    assert "HTTP 400" in summary["stopped_early"]
+    assert {name: c["sent"] for name, c in summary["forms"].items()} == dict.fromkeys(FORMS, 20)
+    assert summary["forms"]["thinking_low"]["declined"] == 20
+    assert summary["forms"]["prompt"]["declined"] == 20
+    assert summary["reading"] == {"complete": False, "finding_reproduced": None, "candidates": []}
 
 
 def test_the_summary_sorts_each_answer_by_its_tool_calls():
