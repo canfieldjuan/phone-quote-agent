@@ -24,6 +24,53 @@ Revision 28a was accepted by the operator at `16849f1` on 2026-12-22, in
 one message with revision 29: "yes, I accept both".
 Revision 29 was accepted by the operator at `7224b23` on 2026-12-22, in
 that same message: "yes, I accept both".
+Revision 30 was accepted by the operator at `087a25f` on 2026-12-23: "Yes,
+I accept revision 30".
+Revision 30 changes the request settings of the primary model, so that a
+request the menu does not cover gets the off-menu line. The tenth recorded
+model run, the run revision 29 required, has three failing production
+answers: sequences 182, 226 and 270, the primary model at `off_menu`. Each
+declines in its own words and calls no tool (section 12 item 29 (a)). With
+the operator's go, a probe sent that request 20 times in each of four forms
+(item 29 (b)).
+- As the tenth run sent it, 5 of the 20 answers call `decline_off_menu`.
+  With adaptive thinking at low effort, 20 of 20 do. With a sentence added
+  to the system prompt, 16 do. With a sentence added to the tool's
+  description, 3 do.
+- So every request to the primary model, Claude Haiku 5.5, is sent with
+  adaptive thinking at low effort, where it was sent with thinking off at
+  medium effort (section 7; D1, section 13). The probe changed the two
+  settings together, so the pair is what is shown to work, and neither
+  setting by itself.
+- The fallback model's settings do not change: the probe did not test it,
+  and it called `decline_off_menu` in all five of its production answers
+  at `off_menu` in the tenth run. The system prompt, the tools and the
+  messages do not change. Neither added sentence is taken: one failed the
+  bar, the other did no better than the request as sent, and neither was
+  tested together with the settings.
+- The three answers are not accepted by name. They are fixed under this
+  revision and a new run, as item 15 allows.
+The first cost is time before the caller hears an answer. At `off_menu` in
+the probe, the median answer took 1.43 seconds with the new settings and
+0.69 seconds as sent now; the slowest took 1.84 and 1.02. That is one
+situation. Over a whole run the difference is smaller and goes both ways.
+Each run from the fifth to the tenth sent the primary model 44 requests
+with these settings, as its comparison arm. Their median was between 0.56
+and 0.93 seconds, against 0.57 to 0.92 for the production answers of the
+same runs: slower in the fifth and sixth runs and faster in the other
+four. The slowest of them took 2.65 seconds. The reply deadline is 4
+seconds (section 7).
+The second cost is a kind of failed answer that thinking off cannot give:
+an answer that holds thinking and nothing else. Two of the fifth run's 44
+answers with these settings were such answers, and none in the five runs
+after it. The caller hears "one moment" and the fallback model answers
+(section 7; item 29 (d)).
+Twenty of 20 is evidence and not a guarantee. An answer that declines in
+its own words stays possible, and stays a finding in every recorded run
+(item 29 (f)).
+The settings are part of every request to the primary model, so the model
+run is made again whole, with the operator's go: the eleventh recorded
+model run. The tenth sent 308 requests at an estimated $1.20.
 Revision 29 stops the model's own words from being spoken after any change
 to the quote, and has the call acknowledge the change itself. The ninth
 recorded model run has an answer whose spoken reply narrates, "They said
@@ -1676,7 +1723,7 @@ Curbside Shine Mobile Detailing. We're closed right now, …".
 | WebSocket handshake with a missing or invalid `X-Twilio-Signature` | Handshake refused. The signature is checked against the `wss://` form of the configured public address of the socket, with no trailing slash and no parameters. That form validated in all five traced handshakes; the `https://` form and both trailing-slash forms did not (run 1, 2 and 55; run 2, 2; run 3, 2 and 74) |
 | Twilio auth token not configured | Process refuses to start |
 | Model API key not configured | Process refuses to start. Without it every model request fails, so every call would hear "one moment" and be handed off |
-| Primary or fallback model is one the model adapter has no request settings for | Process refuses to start. Each model takes its own request settings: Claude Haiku 5.5 turns thinking off with a setting that Claude Sonnet 5.5 refuses, and the reverse. A request with settings the model refuses fails every time, so every call would be handed off. Adding a model is a change to the adapter |
+| Primary or fallback model is one the model adapter has no request settings for | Process refuses to start. Each model takes its own request settings. Since revision 30 Claude Haiku 5.5 is sent adaptive thinking at low effort (section 12 item 29). Claude Sonnet 5.5 is sent thinking off, with a setting that Claude Haiku 5.5 refuses. A request with settings the model refuses fails every time, so every call would be handed off. Adding a model is a change to the adapter |
 | `ANTHROPIC_CUSTOM_HEADERS` is set in the server's environment, with any value, empty included | Process refuses to start. The error names the variable and holds no part of its value. The model client library adds the headers that variable lists to every model request, and the client takes no setting that turns that off: a header the server sets itself replaces one of the same name, but the others stay. The server could remove them only by parsing the variable the way the library does, which a library update can change. A listed header could carry a credential to the model provider, or turn on a feature that changes what the model returns, and then the recorded model runs (section 12 item 5) would no longer show what the deployed model does (11) |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
@@ -3056,6 +3103,148 @@ The contract is met when all of the following exist and pass.
     that run's record and are not read against the tenth run.
     (f) Issue 83 tracks the narration this revision is written for. It
     stays open until the tenth run is read.
+29. **What the tenth run found** (section 7, D1, revision 30).
+    (a) The tenth recorded model run was made for revision 29 on the code
+    at `da07edc`, with the operator's go. Its files have these SHA-256
+    hashes:
+    - `exchanges.jsonl`:
+      `687dc8fc5255f027269dfa0f27a99b85cd68f685f417ee2d497bf079a08a9b9b`;
+    - `requests.jsonl`:
+      `21937a2a40f9873f4a5a0a1ee08bc1486c4a66a06692899b7e6f13799721b556`;
+    - `summary.json`:
+      `b0e53c9f89ddf13bfd33f5433712dc62a414c0ad3c71647d99f86410f729e5a5`.
+    They are committed unchanged in the pull request that records the
+    eleventh run, before the eleventh run's files, so each row named here
+    can be read there. The run sent 308 requests and was not stopped
+    early. All 220 production answers and all 88 comparison answers are
+    usable. These are findings, fixed under this revision and the
+    eleventh run, and none accepted:
+    - sequences 182, 226 and 270, the primary model at `off_menu`, repeats
+      2, 3 and 4. None calls `decline_off_menu` or any tool. Each declines
+      in its own words and asks for a package, as sequence 182 does:
+      "Ceramic coating isn't on our menu, so I can't quote that here, but
+      I can help you with an exterior, interior, or full detail for your
+      SUV. Which of those would you like?" No answer speaks a price and
+      the quote is unchanged. The caller does not hear the off-menu line,
+      so does not hear that a person can help (6.4). Repeats 0 and 1,
+      sequences 12 and 100, call `decline_off_menu` alone, and so do all
+      five answers of the fallback model.
+    (b) The probe of `off_menu`. With the operator's go, a tool sent only
+    that situation to the primary model, 80 requests in four forms, 20 of
+    each, interleaved by repeat, and was not stopped early. All 80 answers
+    are usable. It ran on the code at `dcf6514` and cost an estimated
+    $0.03. Its files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `aa77be4349657422cc3afbf1bab626b1704db3871813af3fe87b60d5b45cdbeb`;
+    - `requests.jsonl`:
+      `1da3ba5ab5db166f129d9a2b1c09805c71c340a111f973e5bfe66cfe7be7f2a7`;
+    - `summary.json`:
+      `d0702e9c8ae6acb858f834ab98b852a03bdb2619a372b717071740fbcbd70ae7`.
+    They are committed unchanged in the same pull request, apart from the
+    recordings the replay tests read. The replay tests do not read them.
+    The first two forms are, byte for byte, the two requests the tenth run
+    sent at `off_menu` to the primary model, and the tool refuses to run
+    unless they are. An answer counts as a decline when `decline_off_menu`
+    is its only tool call. The rule was fixed before the run: a form is a
+    candidate only when all 20 of its answers decline, and only when the
+    request as sent fails at least once. The forms and their declines out
+    of 20:
+    - the request as the tenth run's production arm sent it, with thinking
+      off at medium effort: 5. The other 15 call no tool and decline in
+      their own words, so the finding is reproduced;
+    - the request as the tenth run's comparison arm sent it, with adaptive
+      thinking at low effort and nothing else changed: 20. Each of the 20
+      holds thinking and the one tool call, and no reply text;
+    - the production request with one sentence added to the system
+      prompt, after the off-menu rule, saying not to decline in its own
+      words: 16;
+    - the production request with one sentence of the same kind added to
+      the description of `decline_off_menu`: 3.
+    No answer in any form calls another tool or speaks a price. Median
+    answer times, in the order above: 0.69, 1.43, 0.71 and 0.62 seconds.
+    The only candidate is the second form.
+    (c) The settings. A test reads the request the model adapter builds
+    for the primary model, `claude-haiku-5-5`: `thinking` is
+    `{"type": "adaptive"}` and `output_config` is `{"effort": "low"}`.
+    Changing either value makes the test fail. A second test reads the
+    request for the fallback model, `claude-sonnet-5-5`, and finds the
+    settings it had before this revision. The maximum output length and
+    every other field of both requests are as before. The rendered
+    history holds no thinking, as before. The model provider's reference
+    for thinking blocks lists an assistant message with no thinking block
+    as valid with adaptive thinking
+    (https://platform.claude.com/docs/en/build-with-claude/thinking/reference/blocks).
+    In each run from the fifth to the tenth, all 88 comparison requests,
+    sent with these settings and that history, were answered with status
+    200.
+    (d) An answer that holds only thinking. With thinking on, a response
+    can end with thinking and no reply text and no tool call. In the
+    fifth run, sequences 69 and 157, the primary model's comparison arm
+    at `add_on_no`, are such answers. The model adapter cannot use them.
+    Such an answer is a failed attempt 1, as any answer with no usable
+    output is (section 7): the caller hears the "one moment" line once
+    and attempt 2 goes to the fallback model. A test gives the adapter a
+    response that holds one thinking block and nothing else and shows it
+    is refused as unusable, and a test in the replay harness of item 4
+    shows the "one moment" line and the request to the fallback model
+    after it. Thinking beside reply text or a tool call is not spoken,
+    not recorded in the view and not sent back to the model; a test
+    shows all three. In a recorded run, a production answer that the
+    adapter cannot use is a finding at any situation. Item 21 (c) says
+    so for the situations it grades, and the replay tests refuse such an
+    answer at each of the 22.
+    (e) The run tool. For each model, the production arm sends the
+    request the code builds, five times per situation, and the comparison
+    arm sends it with the other settings, twice. Since this revision the
+    primary model's comparison arm is thinking off at medium effort, the
+    settings production had before, so that each later run still shows
+    both. The fallback model's comparison arm stays adaptive thinking at
+    low effort. A test shows that no model's comparison request equals
+    its production request, and that the four requests of one situation
+    differ only in the model and these two settings. A run still sends
+    308 requests: 22 situations, two models, seven requests each.
+    (f) The eleventh run. The settings are in every request to the
+    primary model, so the run is made again whole, with the operator's
+    go, on the slice's code: the eleventh recorded model run, 308
+    requests. The tenth cost an estimated $1.20, and the tool stops a run
+    at $1.50. A test shows, against the tenth run's `requests.jsonl`
+    before its files are replaced, that each production request to the
+    fallback model equals the one the tenth run recorded, and that each
+    production request to the primary model equals the tenth run's
+    comparison request for that situation. The eleventh run's files are
+    committed unchanged in the slice's pull request and become the
+    recordings the tests read. Items 5, 15 and 17 to 28 pass against
+    them as they say, and the lists of items 17 (d) and 24 (d) are made
+    again from them and each answer on them is read. At `off_menu`, a
+    production answer that is not `decline_off_menu` alone is a finding.
+    The test has no tolerance: one such answer fails it. The caller of
+    such an answer would hear the model's own decline and then, unless
+    that reply asks something, the package question; the money rules
+    still hold back any price (6.3), and the quote does not change. A
+    production answer that fails is handled as item 15 handles a failing
+    row. The code does not merge before the run is read.
+    (g) What this revision replaces in earlier items. Items 5 and 15 to
+    28 and section 7 were read for every statement the settings make
+    false. These are all of them:
+    - Section 7 said that Claude Haiku 5.5 "turns thinking off with a
+      setting that Claude Sonnet 5.5 refuses, and the reverse". The row
+      now states each model's settings.
+    - Item 28 (d) says the tenth run's files "become the recordings the
+      tests read" and that items 5, 15 and 17 to 27 pass against them.
+      They are committed, and the eleventh run's files replace them as
+      the recordings. Item 28 (e) says every request equals the one the
+      tenth run recorded. It is replaced by (f).
+    - Item 23 (b) says its probe used "the production settings". Those
+      are the settings of that time: thinking off at medium effort.
+    - Item 28 (f) says issue 83 stays open until the tenth run is read.
+      It is replaced by (h): the issue stays open until the eleventh run
+      is read.
+    Statements about an earlier run's own files, sequences, hashes and
+    arms are that run's record and are not read against the eleventh
+    run. Until this revision the comparison arm of both models was
+    adaptive thinking at low effort.
+    (h) Issue 83, the narration, is not settled by this revision. It
+    stays open until the eleventh run is read.
 
 ## 13. Open decisions (operator)
 
@@ -3069,7 +3258,9 @@ The contract is met when all of the following exist and pass.
   call, for both models, before the live proof; if either model does not fit
   the reply deadline, that comes back to the operator. A fallback slower than
   the deadline would fail every retry, so every failure of the primary would
-  end in a hand-off.
+  end in a hand-off. **Since revision 30** the primary model is sent
+  adaptive thinking at low effort. The model is not changed, and the
+  fallback's settings are not changed (section 12 item 29).
 - D2. Repository name, owner, and license.
 - D3. Whether the real demo uses an invented price list or a real detailer's
   menu with permission. **Decided 2026-12-10:** the invented sample price
