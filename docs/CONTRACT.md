@@ -22,7 +22,8 @@ again at `b1e9ba6`, after a correction to section 12 item 26 (d) and (e),
 on 2026-12-21: "yes" (merged as `01c7365`).
 Revision 28a was accepted by the operator at `16849f1` on 2026-12-22, in
 one message with revision 29: "yes, I accept both".
-Revision 29, this text, is not yet accepted by the operator.
+Revision 29 was accepted by the operator at `7224b23` on 2026-12-22, in
+that same message: "yes, I accept both".
 Revision 29 stops the model's own words from being spoken after any change
 to the quote, and has the call acknowledge the change itself. The ninth
 recorded model run has an answer whose spoken reply narrates, "They said
