@@ -26,6 +26,27 @@ Revision 29 was accepted by the operator at `7224b23` on 2026-12-22, in
 that same message: "yes, I accept both".
 Revision 30 was accepted by the operator at `087a25f` on 2026-12-23: "Yes,
 I accept revision 30".
+Revision 30a was accepted by the operator at `d281c7c` on 2026-12-23. Asked
+"Do you accept revision 30a?", he typed "Ues", a typo for "Yes", and
+nothing else.
+Revision 30a records the eleventh recorded model run and corrects one
+sentence that revision 30 made false. It changes no behavior of the call:
+no rule of section 6, no request, no spoken line and no restriction of
+section 10.
+- The eleventh run, made with the operator's go on the code of revision
+  30, has no failing production answer. At `off_menu` all ten production
+  answers call `decline_off_menu` and nothing else, the primary model's
+  five among them (section 12 item 29 (i)).
+- Section 12 item 5 (j) says that every recorded off-menu answer speaks
+  the off-menu line. Since revision 30 the primary model's comparison arm
+  is sent the settings the tenth run showed to miss, and in the eleventh
+  run it missed both times: sequences 13 and 101. Revision 30 listed what
+  it replaced in earlier items and left this sentence out.
+- Item 5 (j) now excepts the primary model's comparison answers, and only
+  those. No caller hears a comparison answer. Production answers of both
+  models, and the fallback model's comparison answers, are held to the
+  sentence as before, with no tolerance.
+- No request changes, so no further run is needed for this revision.
 Revision 30 changes the request settings of the primary model, so that a
 request the menu does not cover gets the off-menu line. The tenth recorded
 model run, the run revision 29 required, has three failing production
@@ -1983,7 +2004,10 @@ The contract is met when all of the following exist and pass.
    second form (6.4, revision 27). Every
    recorded off-menu answer, replayed through the call session,
    speaks the off-menu line once, no reply text, and then the package
-   question.
+   question. Since revision 30 there is one exception: the primary
+   model's comparison answers, which are sent the settings its production
+   requests had before that revision (item 29 (e) and (i)). What the call
+   session would speak for them is not graded.
    (k) The next question. In `COLLECTING`, with the quote not complete and no
    spoken reply text that asks anything: with no vehicle class the ask-vehicle
    line is spoken, once, even when a `say_price` of the response already
@@ -3245,6 +3269,56 @@ The contract is met when all of the following exist and pass.
     adaptive thinking at low effort.
     (h) Issue 83, the narration, is not settled by this revision. It
     stays open until the eleventh run is read.
+    (i) The eleventh recorded model run (revision 30a) was made for
+    revision 30 on the code at `b978a20`, with the operator's go. Its
+    files have these SHA-256 hashes:
+    - `exchanges.jsonl`:
+      `77126511e6f48271538b5234c0a97c3dd8599f32bc41242492d276c0641caa2e`;
+    - `requests.jsonl`:
+      `d5570e59204a817068e068a3f70baa38512ceb3a8821106cde9286438ae7cf86`;
+    - `summary.json`:
+      `052c88aaf9631063b430d1de9a3d326754cec774a1479fdc81553ad0ffde7753`.
+    They are committed unchanged in the slice's pull request and are the
+    recordings the tests read. The run sent 308 requests, was not stopped
+    early and cost an estimated $1.20. All 220 production answers and all
+    88 comparison answers are usable, and none holds only thinking. What
+    was read:
+    - No production answer is a finding. Each passes the grade of its
+      situation in items 5, 15 and 17 to 28.
+    - At `off_menu` all ten production answers call `decline_off_menu`
+      and no other tool. The primary model's five, sequences 12, 100,
+      182, 226 and 270, hold no reply text.
+    - 48 production replies are spoken. Each was read: none narrates,
+      none states a price, and none asks the caller something where the
+      call session's own question follows. Seven production replies are
+      not spoken: sequences 14, 102, 183, 227 and 271, where the decline
+      replaces the reply, and 126 and 221, beside a change. Sequences 227
+      and 271 are worded as narration ("so I'm declining it"), and no
+      caller hears them. The lists of items 17 (d) and 24 (d) are these.
+    - The primary model's production answers had a median of 0.59
+      seconds and the slowest took 1.60 seconds. The fallback model's
+      slowest production answer took 2.04 seconds.
+    - Sequences 13 and 101, the primary model's comparison arm at
+      `off_menu`, call no tool and decline in their own words, as
+      sequence 13 does: "Ceramic coating isn't on our menu, so I can't
+      quote that here, but I can set you up with an exterior, interior,
+      or full detail for your SUV. Which of those would you like?" That
+      arm sends thinking off at medium effort, the settings the tenth
+      run's findings were sent with, so the two answers show that those
+      settings still miss. They are comparison answers: item 15 grades
+      only production answers, and no caller hears them.
+    (j) What revision 30a replaces. Item 5 (j) said "Every recorded
+    off-menu answer", with no exception. (g) said its list was whole and
+    did not hold that sentence. Item 5 (j) now excepts the primary
+    model's comparison answers. The replay tests still rebuild the
+    recorded request of every row, those two included, and still decode
+    the same answer from each recorded response. For the primary model's
+    comparison rows at `off_menu` they do not grade the tool calls or
+    what the call session would speak. A test shows the exception is that
+    narrow: a production answer of either model, or a comparison answer
+    of the fallback model, that declines without the call still fails.
+    No request changes under this revision, so the eleventh run's files
+    stay and no further run is made for it.
 
 ## 13. Open decisions (operator)
 
