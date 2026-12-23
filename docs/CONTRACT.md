@@ -1768,7 +1768,7 @@ Curbside Shine Mobile Detailing. We're closed right now, …".
 | Model API key not configured | Process refuses to start. Without it every model request fails, so every call would hear "one moment" and be handed off |
 | Primary or fallback model is one the model adapter has no request settings for | Process refuses to start. Each model takes its own request settings. Since revision 30 Claude Haiku 5.5 is sent adaptive thinking at low effort (section 12 item 29). Claude Sonnet 5.5 is sent thinking off, with a setting that Claude Haiku 5.5 refuses. A request with settings the model refuses fails every time, so every call would be handed off. Adding a model is a change to the adapter |
 | `ANTHROPIC_CUSTOM_HEADERS` is set in the server's environment, with any value, empty included | Process refuses to start. The error names the variable and holds no part of its value. The model client library adds the headers that variable lists to every model request, and the client takes no setting that turns that off: a header the server sets itself replaces one of the same name, but the others stay. The server could remove them only by parsing the variable the way the library does, which a library update can change. A listed header could carry a credential to the model provider, or turn on a feature that changes what the model returns, and then the recorded model runs (section 12 item 5) would no longer show what the deployed model does (11) |
-| `PHONE_QUOTE_DEBUG_SPEECH` holds a value other than `1`, `0` or the empty value (11, revision 31) | Process refuses to start. The error names the variable and holds no part of its value. A value the server does not know would otherwise be read as off, and the operator who typed it would place a test call and find no words in the log; or, read as on, would log callers' words without his having chosen that |
+| `PHONE_QUOTE_DEBUG_SPEECH` holds a value other than `1`, `0` or the empty value (11, revision 31) | Process refuses to start. The error names the variable, and its text is the same whatever the refused value is, so it repeats none of it. A value the server does not know would otherwise be read as off, and the operator who typed it would place a test call and find no words in the log; or, read as on, would log callers' words without his having chosen that |
 | Model proposes an id outside the menu | Rejected (4, 6.4); state unchanged |
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. Attempt 1 goes to the primary model and attempt 2 to the fallback model (D1, section 13), so one model being unavailable or slow does not fail the turn by itself. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the call is handed off with reason `agent_unavailable`. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
@@ -1887,6 +1887,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
 | The model host is fixed in code (11) | Sending model requests to another host is a code change. The host's own proxy variables, read by the HTTP library, still route the connection; TLS to the model host stays end to end | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
 | With `ANTHROPIC_CUSTOM_HEADERS` set, with any value, the process does not start (7) | A deployment that sets it, even empty, does not start until it is removed | The library adds the variable's headers to every model request, and the client cannot be told not to. Refusing any value means the check never parses the variable, so a library update that changes how the library parses it cannot let a header through |
+| With `PHONE_QUOTE_DEBUG_SPEECH` set to a value other than `1`, `0` or the empty value, the process does not start (7, 11, revision 31) | A deployment with a mistyped value, such as `true`, does not start until the value is corrected | The setting decides whether callers' words are written to the log. A value the server does not know has no safe reading: read as off, a test call made to find a fault logs no words; read as on, callers' words are logged without the operator having chosen it. `0` and the empty value are admitted as off, so the usual ways to write off do not stop a deployment |
 | The model client library writes no log line below a warning and records no trace (11) | Its request-level logs and traces are not available, even for debugging | At its debug log level, and with traces set to hold content, it records each request's content, the caller's words among it. Section 11 allows the caller's words in logs only under the server's own debug setting. Letting that setting turn the library's logs on too would add the whole of every request, the system prompt and the tools included, to logs that need only the speech |
 | The opening line says the business is closed, at every hour (6.7) | A call at an hour a real business would be open still hears "we're closed right now" | The operator's design: this line is the business's after-hours line. The menu holds no business hours, so a line chosen by the time of day would need hours configuration this system does not have, and a wrong "we're open" would promise a person who is not there |
 | The model states no fact about the business beyond the menu (6.3, whose phone) | A caller who asks about hours, location or service area gets no answer on this call | No hours, place or area is configured, so any such answer would be made up and spoken in the business's name |
@@ -1920,9 +1921,13 @@ I10. A text is sent only for a version that is confirmed and current, with
       and its text as Twilio transcribed it;
     - each line the agent sends to Twilio to be spoken, with its kind
       (the opening line, a question, a price, the read-back, a model
-      reply and so on) and its text, in the order sent. The line is
-      written when the text is sent, not when it is heard: a line the
-      caller interrupts is in the log in full;
+      reply and so on) and its text, in the order sent. "Sent" here
+      is the moment the call hands the line to the socket's send queue.
+      The record is written then, not when the line is heard: a line
+      the caller interrupts is in the log in full, and so is a line
+      still in the queue when the socket closes, which Twilio never
+      receives and which the log counts as dropped in a line of its own
+      (section 6.2c);
     - each model answer that reaches the server within its reply
       deadline, with its turn number, its attempt number and its reply
       text, or the words "no reply text". Attempt 1 is the primary model
@@ -1947,8 +1952,10 @@ I10. A text is sent only for a version that is confirmed and current, with
   Relay `error` message all come from outside the server. One function
   renders such text for a log line, and every line that holds such text
   uses it. Control characters (Unicode category `Cc`, line break,
-  carriage return and NEL among them) and line and paragraph separators
-  (`Zl`, `Zp`) are written as backslash escapes, and a backslash is
+  carriage return, ESC and NEL among them), line and paragraph separators
+  (`Zl`, `Zp`) and lone surrogates (`Cs`, which a JSON message can carry
+  and an output stream may refuse to write) are written as backslash
+  escapes, and a backslash is
   written as two, so that an escape in the log can only have come from
   the function. The text is passed to the logger as an argument and is
   never part of the format string. A value with none of those characters
@@ -3419,14 +3426,16 @@ The contract is met when all of the following exist and pass.
     socket, the model requests and the final state are equal with the
     setting on and off.
     (d) Other values. `true`, `on`, `yes`, `2`, `11`, ` 1` and `1 ` each
-    stop the process at start. The error names the variable and holds no
-    part of the value. `1`, `0`, the empty value and the unset variable
-    each start.
+    stop the process at start. The error names the variable, and its
+    text is the same for every one of the seven, so it repeats no refused
+    value. `1`, `0`, the empty value and the unset variable each start.
     (e) The escape. A caller utterance, a model reply, a `callSid` and an
     error description that each hold a line break followed by text shaped
     like another call's log line write one record whose message is one
     line, with the escape visible. The same holds for a carriage return,
-    NEL, U+2028 and U+2029. A text that holds a real backslash and the
+    ESC (U+001B), NEL, U+2028 and U+2029. A text that holds a lone
+    surrogate writes one record that a strict UTF-8 output stream
+    accepts, with the escape visible. A text that holds a real backslash and the
     letter n, and a text that holds a line break, are logged differently.
     A `%` in any of the four does not change how the line is formatted.
     An ordinary Twilio `callSid` and an ordinary description are logged
