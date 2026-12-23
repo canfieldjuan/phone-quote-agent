@@ -50,7 +50,12 @@ from model_runs.__main__ import (
     scenario_request,
     summarize,
 )
-from phone_quote_agent.model_adapter import UnusableAnswerError, create_client
+from phone_quote_agent.model_adapter import (
+    DEFAULT_FALLBACK_MODEL,
+    DEFAULT_PRIMARY_MODEL,
+    UnusableAnswerError,
+    create_client,
+)
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
@@ -193,6 +198,8 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
         assert refusal_misses(answer, row["outcome"]) is None
         return
     assert answer == recorded_answer(row)
+    if ungraded_at_off_menu(row):
+        return
     # Changes of mind, the open question and the add-on and price situations
     # are graded by what the call session does with the answer, below.
     accepted = ACCEPTED_ROWS.get(row["sequence"])
@@ -201,6 +208,19 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
         assert tuple(answer.proposals) == accepted.proposals
     elif row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
         assert answer_misses(row["scenario"], view, answer) is None
+
+
+def ungraded_at_off_menu(row):
+    """Contract section 12 item 5 (j), since revision 30a: the one exception to
+    "every recorded off-menu answer speaks the off-menu line". The primary
+    model's comparison arm is sent thinking off at medium effort, the settings
+    the tenth run showed to miss the call, and no caller hears a comparison
+    answer. Its request is still rebuilt and its answer still decoded, above."""
+    return (row["scenario"], row["model"], row["arm"]) == (
+        "off_menu",
+        DEFAULT_PRIMARY_MODEL,
+        "comparison",
+    )
 
 
 def refusal_misses(answer, outcome):
@@ -823,6 +843,8 @@ def heard(menu, row):
 
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
+    if ungraded_at_off_menu(row):
+        return
     said = heard(menu, row)
     assert not any("(" in s.text or ")" in s.text for s in said)
     accepted = ACCEPTED_ROWS.get(row["sequence"])
@@ -833,6 +855,70 @@ def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     assert [s.kind for s in said] == expected
     if spoken is not None:
         assert said[0].text == spoken
+
+
+def _off_menu_row(model, arm):
+    return next(
+        r for r in EXCHANGES if (r["scenario"], r["model"], r["arm"]) == ("off_menu", model, arm)
+    )
+
+
+def test_the_exception_holds_the_two_answers_that_miss():
+    """Item 29 (i): in the eleventh run the primary's comparison arm declined in
+    its own words, with no call, both times. Those are the rows the exception
+    is for."""
+    missed = [
+        r["sequence"]
+        for r in EXCHANGES
+        if r["scenario"] == "off_menu" and r["outcome"]["proposals"] == []
+    ]
+    assert missed == [13, 101]
+    assert all(ungraded_at_off_menu(r) for r in EXCHANGES if r["sequence"] in missed)
+    assert sum(ungraded_at_off_menu(r) for r in EXCHANGES) == 2
+
+
+@pytest.mark.parametrize(
+    ("model", "arm"),
+    [
+        (DEFAULT_PRIMARY_MODEL, "production"),
+        (DEFAULT_FALLBACK_MODEL, "production"),
+        (DEFAULT_FALLBACK_MODEL, "comparison"),
+    ],
+)
+def test_the_exception_is_only_the_primarys_comparison_arm(menu, model, arm):
+    """Item 29 (j): the same answer that the exception lets through, a decline
+    in the model's own words with no call, still fails both tests when it is a
+    production answer of either model or a comparison answer of the fallback.
+    Each row passes as recorded, and the answer passes where it was recorded,
+    so what fails it is where it stands."""
+    miss = _off_menu_row(DEFAULT_PRIMARY_MODEL, "comparison")
+    assert miss["outcome"]["proposals"] == [] and miss["outcome"]["reply"]
+    for test in (
+        test_the_adapter_reads_each_recorded_response,
+        test_each_recorded_answer_is_heard_as_the_contract_says,
+    ):
+        test(menu, miss)
+        row = _off_menu_row(model, arm)
+        test(menu, row)
+        with pytest.raises(AssertionError):
+            test(menu, {**row, "response": miss["response"], "outcome": miss["outcome"]})
+
+
+def test_an_excepted_row_is_still_rebuilt_and_decoded(menu):
+    """Item 29 (j): the exception lifts the grade and nothing else. A row it
+    covers still fails when its recorded answer is not what the adapter
+    decodes from its response, or when its request is not the one the code
+    builds."""
+    miss = _off_menu_row(DEFAULT_PRIMARY_MODEL, "comparison")
+    test_the_adapter_reads_each_recorded_response(menu, miss)
+    other_reply = {**miss, "outcome": {**miss["outcome"], "reply": "Other words."}}
+    with pytest.raises(AssertionError):
+        test_the_adapter_reads_each_recorded_response(menu, other_reply)
+    production = _off_menu_row(DEFAULT_PRIMARY_MODEL, "production")
+    with pytest.raises(AssertionError, match="no longer sends the recorded request"):
+        test_the_adapter_reads_each_recorded_response(
+            menu, {**miss, "request": production["request"]}
+        )
 
 
 def test_an_accepted_row_is_a_finding_that_only_its_pin_passes(menu):
