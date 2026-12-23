@@ -195,7 +195,11 @@ def test_the_adapter_reads_each_recorded_response(menu, row):
     assert answer == recorded_answer(row)
     # Changes of mind, the open question and the add-on and price situations
     # are graded by what the call session does with the answer, below.
-    if row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
+    accepted = ACCEPTED_ROWS.get(row["sequence"])
+    if accepted is not None:
+        assert (row["repeat"], row["scenario"], row["model"], row["arm"]) == accepted.row
+        assert tuple(answer.proposals) == accepted.proposals
+    elif row["scenario"] not in {*CHANGES_OF_MIND, OPEN_QUESTION, *EFFECT_GRADED}:
         assert answer_misses(row["scenario"], view, answer) is None
 
 
@@ -223,6 +227,29 @@ def answer_misses(scenario, view, answer):
     if tuple(answer.proposals) != needed(scenario, view):
         return f"proposals {answer.proposals}"
     return None
+
+
+# Contract section 12 item 27 (revision 28a): the production answers the
+# operator accepted by name under item 15, by sequence. Such a row misses its
+# situation's grade and stays in the recording. It is held here to the tool
+# calls the run recorded and to each line the caller hears, word for word, so
+# it passes as itself and as nothing else. Sequence 177 calls say_price for a
+# package the caller did not ask about (issue 82) and its spoken reply narrates
+# in the third person (issue 83).
+ACCEPTED_ROWS = {
+    177: SimpleNamespace(
+        row=(2, "first_turn", "claude-sonnet-5-5", "production"),
+        proposals=(SetVehicleClass("suv"), SayPrice("exterior")),
+        heard=[
+            (SpeechKind.MODEL_REPLY, "They said SUV, so I'll record that now."),
+            (SpeechKind.PRICE, "Exterior detail for your SUV is seventy five dollars."),
+            (
+                SpeechKind.ASK_PACKAGE,
+                "Which package would you like: exterior detail, interior detail, or full detail?",
+            ),
+        ],
+    ),
+}
 
 
 # Item 21 (c): the situations of items 19 (f) and 20 (b), graded by what the
@@ -807,11 +834,29 @@ def heard(menu, row):
 @pytest.mark.parametrize("row", [r for r in EXCHANGES if r["scenario"] in HEARD], ids=_row_id)
 def test_each_recorded_answer_is_heard_as_the_contract_says(menu, row):
     said = heard(menu, row)
+    assert not any("(" in s.text or ")" in s.text for s in said)
+    accepted = ACCEPTED_ROWS.get(row["sequence"])
+    if accepted is not None:
+        assert [(s.kind, s.text) for s in said] == accepted.heard
+        return
     expected, spoken = expected_heard(row)
     assert [s.kind for s in said] == expected
     if spoken is not None:
         assert said[0].text == spoken
-    assert not any("(" in s.text or ")" in s.text for s in said)
+
+
+def test_an_accepted_row_is_a_finding_that_only_its_pin_passes(menu):
+    """Item 27 (f): a pinned row fails the grade and the heard check its
+    situation's other answers meet, so the pin is what passes it, and the pins
+    are the accepted narration and nothing more."""
+    assert set(ACCEPTED_ROWS) == ACCEPTED_NARRATION == {177}
+    by_sequence = {row["sequence"]: row for row in EXCHANGES}
+    for sequence in ACCEPTED_ROWS:
+        row = by_sequence[sequence]
+        _, view, answer = replay(menu, row)
+        assert answer_misses(row["scenario"], view, answer) is not None
+        expected, _ = expected_heard(row)
+        assert [s.kind for s in heard(menu, row)] != expected
 
 
 ASKS_PACKAGE = (
@@ -854,7 +899,8 @@ def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
     exercise the rules of 6.3 and 6.4. Eleven first-turn answers wrote no
     reply. One wrote a reply that asks for the package, so no next question
     follows it (5 (k)), and one wrote a short remark that asks nothing. One,
-    sequence 177, narrates in the third person: a finding of this run. Every
+    sequence 177, narrates in the third person: a finding of this run, which
+    the operator accepted by name (item 27, ACCEPTED_ROWS above). Every
     production price answer wrote "Sure." and no comparison one wrote a
     reply, so the price follows a reply and follows none. All ten production
     off-menu answers wrote reply text, which the decline replaces. A price
@@ -879,7 +925,8 @@ def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
 # committed run, by sequence and text, as they were read. A new run changes these, so this
 # test fails until the new run's own list is read and put here in the same
 # change. This is the ninth run's list, read for revision 28 (item 26 (d)).
-# Sequence 177 narrates and is a finding of that run, not an accepted row.
+# Sequence 177 narrates. It is a finding of that run that the operator accepted
+# by name in revision 28a (item 27), so it is in ACCEPTED_NARRATION below.
 SPOKEN_PRODUCTION_REPLIES = {
     2: "Let me note that down.",
     8: "Sure.",
@@ -1026,8 +1073,8 @@ SPOKEN_PRODUCTION_REPLIES = {
     305: "Sure.",
 }
 # Item 17 (e): spoken answers that narrate and that the operator accepted by
-# sequence. None of the ninth run's is.
-ACCEPTED_NARRATION: frozenset[int] = frozenset()
+# sequence. Of the ninth run's, sequence 177 alone (item 27, issue 83).
+ACCEPTED_NARRATION = frozenset({177})
 # Item 24 (d): the production answers whose reply text is not spoken, because
 # a decline replaced it or a change left the quote complete (6.3).
 # fmt: off
