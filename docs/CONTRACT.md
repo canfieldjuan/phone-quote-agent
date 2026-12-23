@@ -24,7 +24,8 @@ Revision 28a was accepted by the operator at `16849f1` on 2026-12-22, in
 one message with revision 29: "yes, I accept both".
 Revision 29 was accepted by the operator at `7224b23` on 2026-12-22, in
 that same message: "yes, I accept both".
-Revision 30 is drafted and is not yet accepted by the operator.
+Revision 30 was accepted by the operator at `087a25f` on 2026-12-23: "Yes,
+I accept revision 30".
 Revision 30 changes the request settings of the primary model, so that a
 request the menu does not cover gets the off-menu line. The tenth recorded
 model run, the run revision 29 required, has three failing production
