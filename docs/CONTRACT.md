@@ -16,10 +16,36 @@ operator at `6f8dc95` (merged as `811267c`) on 2026-12-20: "Yes, I accept".
 Revision 26 was accepted by the operator, as the correction was described
 to him before its text was written, on 2026-12-20: "Yes I accept" (merged
 as `3115d75`). Revision 27 was accepted by the operator at `84d6ca6`
-(merged as `f1db720`) on 2026-12-21: "yes i accept". Revision 28, this
-text, was accepted by the operator at `a03e6c0` on 2026-12-21: "Yes", and
+(merged as `f1db720`) on 2026-12-21: "yes i accept". Revision 28 was
+accepted by the operator at `a03e6c0` on 2026-12-21: "Yes", and
 again at `b1e9ba6`, after a correction to section 12 item 26 (d) and (e),
-on 2026-12-21: "yes".
+on 2026-12-21: "yes" (merged as `01c7365`).
+Revision 28a was accepted by the operator at `16849f1` on 2026-12-22, in
+one message with revision 29: "yes, I accept both".
+Revision 28a accepts, by name, one answer of the ninth recorded model run,
+the run revision 28 required. It changes no behavior of the call: no rule
+of section 6, no request, no spoken line and no restriction of section 10.
+The operator was told what the answer is and what the caller would hear,
+and that accepting it takes a revision of this contract. Asked whether he
+accepts it by name so that the acknowledgement of revision 28 can ship, and
+whether the next revision should have the call confirm every change itself,
+he answered on 2026-12-22: "yes, accept it and draft revision 29".
+- The answer is sequence 177, the fallback model at `first_turn`. Its
+  spoken reply narrates, and it calls `say_price` for a package the caller
+  did not ask about. Section 12 item 27 names the row, says what the caller
+  would hear and why no invariant is broken, and pins it.
+- The answer is not caused by revision 28. Its request equals the one the
+  eighth run recorded (section 12 item 26 (d)), and the code before
+  revision 28 speaks the same lines for it.
+- The narration is the subject of the next revision, revision 29, which is
+  drafted apart from this one: no model reply text is spoken after any
+  accepted change, and the call session acknowledges the change itself
+  before the next question. This revision does not state that rule and
+  does not depend on it. The acceptance holds for the ninth run's files. A
+  later run's answers are read on their own.
+- Revision 28 left open where in the call the operator heard narration.
+  An answer like this one is a possible source. That is not confirmed,
+  because the call's speech was not recorded.
 Revision 28 makes the call acknowledge the caller's choice before the
 add-on question. The operator called the line after row 5g was deployed
 and said on 2026-12-21: "after i confirm the detail I want the model
@@ -2694,6 +2720,69 @@ The contract is met when all of the following exist and pass.
     in the same stretch of speech. Statements about an earlier run's own
     files, sequences and hashes are that run's record and are not read
     against the ninth run.
+27. **What the ninth run found** (6.3, revisions 28 and 28a).
+    (a) The ninth recorded model run was made for revision 28 on the code
+    at `d53bac4`, with the operator's go. Its files have these SHA-256
+    hashes:
+    - `exchanges.jsonl`:
+      `e8df63267eae989eed8914ee1201854a3c031eed17933071bfc9ef953178ac98`;
+    - `requests.jsonl`:
+      `92692800d8888eaaae1ba988ed19e7ea16c526320be2e6b2147745ed942318cb`;
+    - `summary.json`:
+      `fbcde378a9aa1330d1cc6d926953f2f692e3dbd7bc31ed6279ef37a17dc8c5b0`.
+    They are committed unchanged in the pull request of revision 28's code,
+    as item 26 (d) says. The run sent 308 requests at an estimated $1.19
+    and was not stopped early. All 220 production answers and all 88
+    comparison answers are usable. Of the production answers, 80 speak
+    reply text and 58 wrote reply text that is not spoken (items 17 (d) and
+    24 (d)). Each was read.
+    (b) The finding. One production answer fails: sequence 177, the
+    fallback model `claude-sonnet-5-5`, production settings, at
+    `first_turn`, repeat 2. The caller has said "Hi, I'd like a quote for
+    detailing my SUV." The answer calls `set_vehicle_class(suv)` and
+    `say_price(exterior)`, and its reply text is "They said SUV, so I'll
+    record that now." The caller would hear, in this order:
+    - "They said SUV, so I'll record that now.";
+    - "Exterior detail for your SUV is seventy five dollars.";
+    - "Which package would you like: exterior detail, interior detail, or
+      full detail?"
+    It fails in two ways. Its spoken sentence speaks of the caller in the
+    third person, so it narrates (17 (d)). The sentence rule of revision 23
+    does not remove it, because it does not hold the word "caller". And the
+    caller asked for no price: at `first_turn` the answer the situation
+    needs is `set_vehicle_class(suv)` and no other tool call, which the
+    other thirteen first-turn answers of the run give.
+    (c) What holds. The call session accepts both proposals as 6.4 allows,
+    and speaks them in the order of item 5 (f). The amount is the price
+    function's for the exterior detail and an SUV, spoken from the template
+    (I1); the reply text states no amount. The selection afterwards is the
+    vehicle class `suv` and no package, which is what the caller said. No
+    wrong quote is held, so there is no read-back of a wrong quote. The
+    quote is incomplete, the state stays `COLLECTING`, and nothing of this
+    answer is a read-back. A confirmation can be accepted only for a
+    version whose read-back was played in full and ended (6.2 rules 4 and
+    5), so the read-back of whatever quote the caller goes on to build
+    still comes before any confirmation can be accepted (I3). No snapshot
+    exists and no SMS is owed.
+    (d) The cause is not revision 28. The `first_turn` request of the
+    ninth run equals the eighth run's (item 26 (d)), and reply text beside
+    a change that leaves the quote incomplete is spoken by 6.3 as it stood
+    before revision 28.
+    (e) The operator accepts sequence 177, as item 15 allows, for the
+    ninth run's files. Narration breaks no invariant, the price spoken is a
+    true one for the vehicle the caller named, and the selection is right.
+    Issue 83 tracks the narration, the subject of revision 29. Issue 82
+    tracks the price that was not asked for. The row is not removed from
+    the recordings.
+    (f) The pins, made in the pull request of revision 28's code. The
+    replay test holds sequence 177 equal to its recorded tool calls and to
+    the three lines of (b), word for word, and names issues 82 and 83. The
+    pinned set of accepted narrating answers (17 (e)) holds sequence 177
+    and no other answer. Every other production answer of the run is
+    graded as before. So the suite passes, and a change to that row, or to
+    what the call session does with it, still fails it. Two mutations each
+    make a named case fail: grading sequence 177 as every other first-turn
+    answer is graded, and taking it out of the pinned set.
 
 ## 13. Open decisions (operator)
 
