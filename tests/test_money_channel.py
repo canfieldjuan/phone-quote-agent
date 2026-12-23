@@ -65,6 +65,7 @@ from phone_quote_agent.spoken_lines import (
     change_acknowledgement,
     package_question,
     price_text,
+    read_back_text,
 )
 
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
@@ -1704,7 +1705,11 @@ def test_a_response_that_changes_nothing_keeps_its_reply_and_gets_no_acknowledge
 def test_a_price_answer_gets_no_acknowledgement_of_a_change(call):
     _with_an_suv(call)
     says = call.turn("How much is the full detail?", [SayPrice("full")], "That's on the menu.")
-    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]
+    assert _heard(says) == [
+        (SpeechKind.MODEL_REPLY, "That's on the menu."),
+        (SpeechKind.PRICE, price_text("full detail", "SUV", item_price("full", "suv", call.menu))),
+        _package_question(call),
+    ]
     assert len(_changes_acknowledged(call)) == 1
 
 
@@ -1712,11 +1717,12 @@ def test_a_change_that_completes_the_quote_gets_no_acknowledgement_of_a_change(c
     _with_an_suv(call)
     says = call.turn("Full.", [SetPackage("full")])
     # The add-on question alone, opening with its own acknowledgement (26 (a)).
-    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert _heard(says) == [(SpeechKind.ASK_ADD_ONS, f"{GOT_SUV_FULL} {OFFER_FIVE}")]
     assert len(_changes_acknowledged(call)) == 1
     call.turn("No.", [])
     says = call.turn("Make it the exterior.", [SetPackage("exterior")])
-    assert _kinds(says) == [SpeechKind.READ_BACK]
+    exterior = quote(Selection("suv", "exterior", frozenset()), call.menu)
+    assert _heard(says) == [(SpeechKind.READ_BACK, read_back_text(exterior, "SUV"))]
     assert len(_changes_acknowledged(call)) == 1
 
 
@@ -1726,8 +1732,8 @@ def test_a_change_beside_a_hand_off_gets_no_acknowledgement(call):
     )
     assert call.session.state in (State.HANDOFF, State.ENDED)
     assert call.session.selection.vehicle_class == "suv"
-    assert SpeechKind.CHANGE_ACKNOWLEDGED not in _kinds(says)
-    assert SpeechKind.ASK_PACKAGE not in _kinds(says)
+    # 6.6: a hand-off the model asked for speaks nothing and ends the call.
+    assert _heard(says) == []
     assert _changes_acknowledged(call) == []
 
 
