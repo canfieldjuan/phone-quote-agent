@@ -42,23 +42,26 @@ Effort = Literal["low", "medium", "high"]
 
 @dataclass(frozen=True, slots=True)
 class ModelSettings:
-    """What every request to one model carries to run with thinking off.
+    """The thinking setting and the effort every request to one model carries.
 
-    Each model refuses the other's setting with a 400. Thinking off at an
-    effort above `high` is a 400 on both, so the effort is stated, not left to a
-    default that could change. The rendered history holds no thinking blocks,
-    which a request may leave out entirely.
+    `disabled` is Haiku 5.5's thinking off and `between_tools` is Sonnet 5.5's;
+    each model refuses the other's with a 400. Thinking off at an effort above
+    `high` is a 400 on both, so the effort is stated, not left to a default
+    that could change. The rendered history holds no thinking blocks, which a
+    request may leave out entirely, with adaptive thinking too.
     """
 
-    thinking: Literal["disabled", "between_tools"]
+    thinking: Literal["adaptive", "disabled", "between_tools"]
     effort: Effort
 
 
-# The models the adapter can send to (section 7). Adding a model is a row here,
-# with the settings its documentation gives for thinking off.
+# The models the adapter can send to (section 7). Adding a model is a row here.
 MODEL_SETTINGS: Mapping[str, ModelSettings] = {
-    # Haiku 5.5: "disabled" at effort high or below; its default effort is medium.
-    "claude-haiku-5-5": ModelSettings(thinking="disabled", effort="medium"),
+    # Haiku 5.5: adaptive thinking at low effort, the two together (contract
+    # revision 30). With thinking off at medium effort it declined an off-menu
+    # request in its own words, without the tool call, in 15 of 20 answers; with
+    # these it made the call in 20 of 20 (section 12 item 29).
+    "claude-haiku-5-5": ModelSettings(thinking="adaptive", effort="low"),
     # Sonnet 5.5 refuses "disabled": "between_tools" is its thinking off, at effort
     # high or below, with no other field. Its default effort is high.
     "claude-sonnet-5-5": ModelSettings(thinking="between_tools", effort="high"),
@@ -194,8 +197,9 @@ def read_answer(stop_reason: str | None, content: Sequence[Any]) -> ModelAnswer:
     Text blocks are the reply, joined in order. Each tool call becomes a
     proposal through the tool table's decoder, which passes its arguments
     through for the call session to validate. Every other block is not part of
-    the answer: Sonnet 5.5 with thinking off still returns its short notes
-    between tool calls as thinking blocks.
+    the answer: Haiku 5.5 thinks before it answers, and Sonnet 5.5 with thinking
+    off still returns its short notes between tool calls as thinking blocks. A
+    response that holds thinking and nothing else is not an answer.
     """
     if stop_reason not in USABLE_STOP_REASONS:
         raise UnusableAnswerError(f"stop reason {stop_reason}")

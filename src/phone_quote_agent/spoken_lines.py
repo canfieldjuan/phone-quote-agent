@@ -1,5 +1,6 @@
-"""Lines built from menu data: the price templates, the package question, and
-the add-on question and its follow-up, contract sections 6.2 and 6.3.
+"""Lines built from menu data: the price templates, the package question, the
+add-on question and its follow-up, and the acknowledgement of a change,
+contract sections 6.2 and 6.3.
 
 Every utterance that contains a price is built here, from `quote` or
 `item_price` output, and every amount in it comes from `amount_words`. The
@@ -66,6 +67,25 @@ def acknowledgement(package_label: str, vehicle_label: str, held_labels: Sequenc
     label. Built from the quote alone, so no word of it is the model's."""
     held = f", with {_one_of(held_labels, 'and')}" if held_labels else ""
     return f"Got it, the {package_label} for your {vehicle_label}{held}."
+
+
+def change_acknowledgement(
+    vehicle_label: str | None, package_label: str | None, held_labels: Sequence[str]
+) -> str:
+    """The acknowledgement of a change that leaves the quote incomplete (6.3,
+    revision 29): what the selection holds, by menu label, and no amount. An
+    incomplete selection holds a vehicle class or a package, never both, and
+    can hold add-ons alone or nothing. Built from the quote alone, so no word
+    of it is the model's."""
+    if vehicle_label is not None and package_label is not None:
+        raise ValueError("a complete selection is acknowledged by the add-on question")
+    held = _one_of(held_labels, "and") if held_labels else None
+    main = f"your {vehicle_label}" if vehicle_label is not None else None
+    if package_label is not None:
+        main = f"the {package_label}"
+    if main is None:
+        return f"Got it, {held}." if held else "Got it."
+    return f"Got it, {main}, with {held}." if held else f"Got it, {main}."
 
 
 def add_on_follow_up(count: int) -> str:

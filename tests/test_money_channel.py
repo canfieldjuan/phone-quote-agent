@@ -17,6 +17,7 @@ from phone_quote_agent.menu import load_menu, parse_menu
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
+    ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
@@ -59,7 +60,13 @@ from phone_quote_agent.session import (
     State,
     Timing,
 )
-from phone_quote_agent.spoken_lines import acknowledgement, package_question, price_text
+from phone_quote_agent.spoken_lines import (
+    acknowledgement,
+    change_acknowledgement,
+    package_question,
+    price_text,
+    read_back_text,
+)
 
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
@@ -122,6 +129,17 @@ def _kinds(says):
     return [s.kind for s in says]
 
 
+GOT_SUV = "Got it, your SUV."
+
+
+def _with_an_suv(call):
+    """A vehicle class and no package. A response applied here that changes
+    nothing has its reply text spoken, so the rules about spoken reply text
+    are shown from this point (section 12 item 28 (e))."""
+    says = call.turn("An SUV.", [SetVehicleClass("suv")])
+    assert _kinds(says) == [SpeechKind.CHANGE_ACKNOWLEDGED, SpeechKind.ASK_PACKAGE]
+
+
 def _outcomes(call):
     return [e for e in call.session.view if isinstance(e, ProposalOutcome)]
 
@@ -133,7 +151,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 8
+    assert len(event_types) == 9
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -391,15 +409,24 @@ def test_say_price_for_a_package_not_in_the_selection(call, menu):
 
 def test_set_vehicle_class_then_say_price_in_one_response(call, menu):
     says = call.turn("Pet hair on a truck?", [SetVehicleClass("truck"), SayPrice("pet_hair")])
-    assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]
-    assert amount_words(item_price("pet_hair", "truck", menu)) in says[0].text
+    assert _kinds(says) == [
+        SpeechKind.CHANGE_ACKNOWLEDGED,
+        SpeechKind.PRICE,
+        SpeechKind.ASK_PACKAGE,
+    ]
+    assert says[0].text == "Got it, your pickup truck."
+    assert amount_words(item_price("pet_hair", "truck", menu)) in says[1].text
     assert PriceSpoken("pet_hair", "truck") in call.session.view
 
 
 def test_say_price_before_the_vehicle_in_one_response_asks_for_it(call):
     says = call.turn("Pet hair on a truck?", [SayPrice("pet_hair"), SetVehicleClass("truck")])
     # The vehicle is set by the end of the response, so the next question is the package.
-    assert _kinds(says) == [SpeechKind.ASK_VEHICLE, SpeechKind.ASK_PACKAGE]
+    assert _kinds(says) == [
+        SpeechKind.CHANGE_ACKNOWLEDGED,
+        SpeechKind.ASK_VEHICLE,
+        SpeechKind.ASK_PACKAGE,
+    ]
 
 
 def test_say_price_with_no_vehicle_asks_for_it_and_speaks_no_amount(call):
@@ -563,8 +590,12 @@ def test_an_empty_reply_speaks_no_reply_text(call, empty):
 
 def test_templates_and_fixed_lines_are_not_screened(call):
     says = call.turn("An SUV.", [SetVehicleClass("suv"), SayPrice("full")])
-    assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]
-    assert is_money_shaped(says[0].text)
+    assert _kinds(says) == [
+        SpeechKind.CHANGE_ACKNOWLEDGED,
+        SpeechKind.PRICE,
+        SpeechKind.ASK_PACKAGE,
+    ]
+    assert is_money_shaped(says[1].text)
 
 
 @pytest.mark.parametrize(
@@ -655,14 +686,15 @@ def test_order_reply_text_then_proposal_lines_then_the_read_back(call):
 def test_order_lines_from_proposals_then_the_next_question(call):
     """No reply text is spoken (the backstop held it all), so the next question
     comes after the neutral line and every line the proposals produced."""
+    call.turn("A truck.", [SetVehicleClass("truck")])
     says = call.turn(
-        "A truck. Boats? Pet hair?",
-        [SetVehicleClass("truck"), DeclineOffMenu(), SayPrice("pet_hair")],
+        "Boats? Pet hair?",
+        [DeclineOffMenu(), SayPrice("pet_hair")],
         "That is 40 dollars.",
     )
     assert _kinds(says) == [
         SpeechKind.NEUTRAL,
-        SpeechKind.OFF_MENU_CHANGED,
+        SpeechKind.OFF_MENU,
         SpeechKind.PRICE,
         SpeechKind.ASK_PACKAGE,
     ]
@@ -841,7 +873,8 @@ def test_notes_are_every_span_in_parentheses(reply, left):
 
 
 def test_a_reply_that_is_only_a_note_speaks_only_its_proposals_lines(call):
-    call.turn("An SUV.", [SetVehicleClass("suv")], "Got it.")
+    _with_an_suv(call)
+    call.turn("Hello?", [], "Got it.")
     # The first recorded model run's reply that was only a note, with its proposal
     # (contract section 12 item 5 (i)).
     says = call.turn(
@@ -850,7 +883,7 @@ def test_a_reply_that_is_only_a_note_speaks_only_its_proposals_lines(call):
         "(The agent looks up the clay bar and wax price for the caller.)",
     )
     assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]
-    assert [e for e in call.session.view if isinstance(e, ModelReply)] == [ModelReply(1, "Got it.")]
+    assert [e for e in call.session.view if isinstance(e, ModelReply)] == [ModelReply(2, "Got it.")]
     assert "looks up" not in repr(call.session.view) + repr(call.sent)
     assert FixedLineSpoken("neutral") not in call.session.view
 
@@ -907,38 +940,35 @@ def test_two_declines_are_still_a_decline_only_response(call):
     assert _kinds(says) == [SpeechKind.OFF_MENU, SpeechKind.OFF_MENU]
 
 
-@pytest.mark.parametrize(
-    ("other", "lines"),
-    [
-        # The reply asks nothing, so the next question follows the off-menu line.
-        (SetVehicleClass("suv"), [SpeechKind.OFF_MENU_CHANGED, SpeechKind.ASK_PACKAGE]),
-        # say_price with no vehicle asks for it, so the next question is not asked again.
-        (SayPrice("pet_hair"), [SpeechKind.ASK_VEHICLE, SpeechKind.OFF_MENU]),
-    ],
-    ids=["set_vehicle_class", "say_price"],
-)
-def test_a_decline_beside_another_accepted_proposal_keeps_the_reply(call, other, lines):
-    says = call.turn("An SUV. Boats?", [other, DeclineOffMenu()], DECLINE_REPLY)
+def test_a_decline_beside_an_accepted_price_answer_keeps_the_reply(call):
+    says = call.turn("Pet hair? Boats?", [SayPrice("pet_hair"), DeclineOffMenu()], DECLINE_REPLY)
     # The reply is spoken under notes and the backstop, so it may decline twice.
-    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.NEUTRAL, *lines]
+    # say_price with no vehicle asks for it, so the next question is not asked again.
+    assert _kinds(says) == [
+        SpeechKind.MODEL_REPLY,
+        SpeechKind.NEUTRAL,
+        SpeechKind.ASK_VEHICLE,
+        SpeechKind.OFF_MENU,
+    ]
     assert says[0].text == "Sorry, we don't do boats."
     assert ModelReply(1, "Sorry, we don't do boats.") in call.session.view
 
 
-def test_a_decline_before_another_accepted_proposal_keeps_the_reply(call):
-    says = call.turn("Boats? An SUV.", [DeclineOffMenu(), SetVehicleClass("suv")], DECLINE_REPLY)
-    assert _kinds(says) == [
-        SpeechKind.MODEL_REPLY,
-        SpeechKind.NEUTRAL,
-        SpeechKind.OFF_MENU_CHANGED,
-        SpeechKind.ASK_PACKAGE,
+@pytest.mark.parametrize(
+    "proposals",
+    [[SetVehicleClass("suv"), DeclineOffMenu()], [DeclineOffMenu(), SetVehicleClass("suv")]],
+    ids=["change-first", "decline-first"],
+)
+def test_a_decline_beside_a_change_speaks_the_acknowledgement_and_no_reply(call, menu, proposals):
+    """Items 5 (j) and 25 (a) as item 28 (e) replaces them."""
+    says = call.turn("An SUV. Boats?", proposals, DECLINE_REPLY)
+    assert [(s.kind, s.text) for s in says] == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
+        (SpeechKind.OFF_MENU_CHANGED, OFF_MENU_CHANGED),
+        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
     ]
-
-
-def test_a_decline_while_collecting_is_followed_by_the_next_question(call):
-    call.turn("An SUV.", [SetVehicleClass("suv")], "Got it.")
-    says = call.turn("Do you do boats?", [DeclineOffMenu()], DECLINE_REPLY)
-    assert _kinds(says) == [SpeechKind.OFF_MENU, SpeechKind.ASK_PACKAGE]
+    assert not any(isinstance(e, ModelReply) for e in call.session.view)
+    assert FixedLineSpoken("neutral") not in call.session.view
 
 
 # --- (k) the next question ---------------------------------------------------------------
@@ -978,7 +1008,8 @@ def test_the_vehicle_question_is_asked_once_when_say_price_already_asked(call):
 def test_a_vehicle_and_no_package_asks_the_package_question(call, menu):
     says = call.turn("An SUV.", [SetVehicleClass("suv")])
     assert [(s.kind, s.text) for s in says] == [
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages]))
+        (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
+        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
     ]
     assert call.session.view[-1] == FixedLineSpoken("ask_package")
 
@@ -1017,9 +1048,10 @@ def test_a_complete_quote_gets_the_add_on_question_once_then_its_read_back(call)
     ],
 )
 def test_spoken_reply_text_that_asks_means_no_next_question(call, reply):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
+    _with_an_suv(call)
+    says = call.turn("Hm.", [], reply)
     assert _kinds(says) == [SpeechKind.MODEL_REPLY]
-    assert FixedLineSpoken("ask_package") not in call.session.view
+    assert isinstance(call.session.view[-1], ModelReply)
 
 
 @pytest.mark.parametrize(
@@ -1047,12 +1079,13 @@ def test_spoken_reply_text_that_asks_means_no_next_question(call, reply):
     ],
 )
 def test_spoken_reply_text_that_asks_nothing_gets_the_next_question(call, menu, reply):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
+    _with_an_suv(call)
+    says = call.turn("Hm.", [], reply)
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.MODEL_REPLY, reply),
         (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
     ]
-    assert call.session.view[-2:] == [ModelReply(1, reply), FixedLineSpoken("ask_package")]
+    assert call.session.view[-2:] == [ModelReply(2, reply), FixedLineSpoken("ask_package")]
 
 
 def test_a_question_only_inside_a_note_does_not_count(call):
@@ -1074,7 +1107,8 @@ def test_a_question_only_inside_a_note_does_not_count(call):
     ids=["note-with-sentences", "unclosed-note"],
 )
 def test_a_note_is_removed_before_the_question_mark_is_read(call, menu, reply, spoken):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
+    _with_an_suv(call)
+    says = call.turn("Hm.", [], reply)
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.MODEL_REPLY, spoken),
         (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
@@ -1171,8 +1205,9 @@ WANTS_SUV = "The caller wants an SUV."
 
 
 def test_a_sentence_naming_the_caller_is_removed_and_the_rest_is_spoken(call):
-    # The quote stays incomplete, so reply text is spoken (item 24 (c)).
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], f"{WANTS_SUV} I'll set that now.")
+    # The response changes nothing, so its reply text is spoken (item 28 (e)).
+    _with_an_suv(call)
+    says = call.turn("An SUV, I said.", [], f"{WANTS_SUV} I'll set that now.")
     assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]
     assert says[0].text == "I'll set that now."
     assert ModelReply(call.session.turn, "I'll set that now.") in call.session.view
@@ -1181,7 +1216,8 @@ def test_a_sentence_naming_the_caller_is_removed_and_the_rest_is_spoken(call):
 
 
 def test_a_reply_that_only_names_the_caller_speaks_no_reply_text(call):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], WANTS_SUV)
+    _with_an_suv(call)
+    says = call.turn("An SUV, I said.", [], WANTS_SUV)
     assert _kinds(says) == [SpeechKind.ASK_PACKAGE]
     assert not [e for e in call.session.view if isinstance(e, ModelReply)]
     assert FixedLineSpoken("neutral") not in call.session.view
@@ -1237,14 +1273,16 @@ def test_names_the_caller_is_the_whole_word_in_any_case(sentence, names):
 
 
 def test_a_removed_question_does_not_count_as_asking(call, menu):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], "Does the caller want wax?")
+    _with_an_suv(call)
+    says = call.turn("Hm.", [], "Does the caller want wax?")
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
     ]
 
 
 def test_a_spoken_question_beside_a_removed_sentence_still_asks(call):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], "The caller has an SUV. Which package?")
+    _with_an_suv(call)
+    says = call.turn("Hm.", [], "The caller has an SUV. Which package?")
     assert [(s.kind, s.text) for s in says] == [(SpeechKind.MODEL_REPLY, "Which package?")]
 
 
@@ -1428,24 +1466,28 @@ def test_a_price_answer_with_no_change_keeps_its_reply(call):
     assert _replies_viewed(call) == [reply]
 
 
-def test_a_reply_to_an_incomplete_quote_is_spoken(call):
-    says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
+def test_a_reply_beside_a_change_to_an_incomplete_quote_is_not_spoken(call):
+    """Items 23 (c) and 24 (c) as item 28 (e) replaces them."""
+    reply = "Got it, an SUV. Which package would you like?"
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
     assert [(s.kind, s.text) for s in says] == [
-        (SpeechKind.MODEL_REPLY, "Got it, an SUV."),
+        (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
         (SpeechKind.ASK_PACKAGE, package_question([i.label for i in call.menu.packages])),
     ]
+    assert _replies_viewed(call) == []
+    assert not any(reply in text for text in _texts_heard_and_viewed(call))
 
 
-def test_on_a_menu_with_no_add_ons_the_reply_is_dropped_only_once_the_quote_is_complete(raw_menu):
+def test_on_a_menu_with_no_add_ons_each_change_is_acknowledged_by_the_session(raw_menu):
     raw_menu["add_ons"] = []
     raw_menu["add_on_price_cents"] = {}
     call = Call(parse_menu(json.dumps(raw_menu)))
     says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
-    assert _kinds(says) == [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]
+    assert _kinds(says) == [SpeechKind.CHANGE_ACKNOWLEDGED, SpeechKind.ASK_PACKAGE]
     assert call.session.add_on_offer is AddOnOffer.OPEN
     reply = "Sure, the full detail."
     _only_the_read_back(call, call.turn("Full.", [SetPackage("full")], reply), reply)
-    assert _replies_viewed(call) == ["Got it, an SUV."]
+    assert _replies_viewed(call) == []
 
 
 # --- 6.2 rule 2, revision 28: the acknowledgement (evidence 26 (a) and (b)) ----------
@@ -1556,3 +1598,161 @@ def test_no_acknowledgement_states_an_amount(menu):
                     assert not any(ch.isdigit() for ch in line)
                     count += 1
     assert count == len(menu.vehicle_classes) * len(menu.packages) * 2 ** len(menu.add_ons)
+
+
+# --- 6.3, revision 29: the acknowledgement of a change (evidence 28 (a) and (b)) ------
+
+
+def _heard(says):
+    return [(s.kind, s.text) for s in says]
+
+
+def _package_question(call):
+    return (SpeechKind.ASK_PACKAGE, package_question([i.label for i in call.menu.packages]))
+
+
+ASKS_FOR_THE_VEHICLE = (SpeechKind.ASK_VEHICLE, ASK_VEHICLE)
+
+
+def _changes_acknowledged(call):
+    return [e for e in call.session.view if isinstance(e, ChangeAcknowledged)]
+
+
+def test_the_ninth_runs_narrating_answer_is_acknowledged_by_the_session(call):
+    narrated = "They said SUV, so I'll record that now."
+    says = call.turn("An SUV.", [SetVehicleClass("suv"), SayPrice("exterior")], narrated)
+    assert _heard(says) == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
+        (SpeechKind.PRICE, "Exterior detail for your SUV is seventy five dollars."),
+        _package_question(call),
+    ]
+    assert narrated not in _texts_heard_and_viewed(call)
+    assert _changes_acknowledged(call) == [ChangeAcknowledged(SelectionView("suv", None, ()))]
+
+
+def test_a_corrected_vehicle_is_acknowledged_as_what_the_quote_holds(call):
+    call.turn("A sedan.", [SetVehicleClass("sedan")])
+    apology = "Sorry about that, I've changed it to an SUV. Which package would you like?"
+    says = call.turn("No, an SUV.", [SetVehicleClass("suv")], apology)
+    assert _heard(says) == [(SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV), _package_question(call)]
+    assert _replies_viewed(call) == []
+
+
+def test_a_package_alone_is_acknowledged_and_the_vehicle_asked_for(call):
+    says = call.turn("The full detail.", [SetPackage("full")])
+    assert _heard(says) == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, the full detail."),
+        ASKS_FOR_THE_VEHICLE,
+    ]
+
+
+def test_a_price_asked_with_no_vehicle_asks_for_it_once_after_the_acknowledgement(call):
+    says = call.turn("Full, with pet hair?", [SetPackage("full"), SayPrice("pet_hair")])
+    assert _heard(says) == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, the full detail."),
+        ASKS_FOR_THE_VEHICLE,
+    ]
+
+
+def test_an_add_on_held_is_named_after_the_vehicle(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn("Pet hair removal.", [AddAddOn("pet_hair")])
+    assert _heard(says) == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, your SUV, with pet hair removal."),
+        _package_question(call),
+    ]
+    assert _changes_acknowledged(call)[-1] == ChangeAcknowledged(
+        SelectionView("suv", None, ("pet_hair",))
+    )
+
+
+def test_add_ons_alone_are_acknowledged_in_menu_order(call):
+    # Added in the order opposite to the menu's.
+    says = call.turn("Engine bay, pet hair.", [AddAddOn("engine_bay"), AddAddOn("pet_hair")])
+    assert _heard(says) == [
+        (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, pet hair removal and engine bay cleaning."),
+        ASKS_FOR_THE_VEHICLE,
+    ]
+    # Once for the response, though two of its proposals changed the quote.
+    assert len(_changes_acknowledged(call)) == 1
+
+
+def test_removing_the_last_thing_the_quote_held_is_acknowledged_alone(call):
+    call.turn("Pet hair.", [AddAddOn("pet_hair")])
+    says = call.turn("No, forget it.", [RemoveAddOn("pet_hair")])
+    assert _heard(says) == [(SpeechKind.CHANGE_ACKNOWLEDGED, "Got it."), ASKS_FOR_THE_VEHICLE]
+    assert _changes_acknowledged(call)[-1] == ChangeAcknowledged(SelectionView(None, None, ()))
+
+
+def test_a_money_shaped_reply_beside_a_change_is_not_screened(call):
+    says = call.turn("An SUV.", [SetVehicleClass("suv")], "That will be fifty dollars.")
+    assert _heard(says) == [(SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV), _package_question(call)]
+    assert FixedLineSpoken("neutral") not in call.session.view
+    assert _replies_viewed(call) == []
+
+
+@pytest.mark.parametrize("item", ["pet_hair", "boat_wax"], ids=["accepted-no-op", "rejected"])
+def test_a_response_that_changes_nothing_keeps_its_reply_and_gets_no_acknowledgement(call, item):
+    _with_an_suv(call)
+    version = call.session.version
+    says = call.turn("Drop that.", [RemoveAddOn(item)], "Sure.")
+    assert _outcomes(call)[-1].accepted is (item == "pet_hair")
+    assert call.session.version == version
+    assert _heard(says) == [(SpeechKind.MODEL_REPLY, "Sure."), _package_question(call)]
+    assert len(_changes_acknowledged(call)) == 1  # the SUV's, from the turn before
+
+
+def test_a_price_answer_gets_no_acknowledgement_of_a_change(call):
+    _with_an_suv(call)
+    says = call.turn("How much is the full detail?", [SayPrice("full")], "That's on the menu.")
+    assert _heard(says) == [
+        (SpeechKind.MODEL_REPLY, "That's on the menu."),
+        (SpeechKind.PRICE, price_text("full detail", "SUV", item_price("full", "suv", call.menu))),
+        _package_question(call),
+    ]
+    assert len(_changes_acknowledged(call)) == 1
+
+
+def test_a_change_that_completes_the_quote_gets_no_acknowledgement_of_a_change(call):
+    _with_an_suv(call)
+    says = call.turn("Full.", [SetPackage("full")])
+    # The add-on question alone, opening with its own acknowledgement (26 (a)).
+    assert _heard(says) == [(SpeechKind.ASK_ADD_ONS, f"{GOT_SUV_FULL} {OFFER_FIVE}")]
+    assert len(_changes_acknowledged(call)) == 1
+    call.turn("No.", [])
+    says = call.turn("Make it the exterior.", [SetPackage("exterior")])
+    exterior = quote(Selection("suv", "exterior", frozenset()), call.menu)
+    assert _heard(says) == [(SpeechKind.READ_BACK, read_back_text(exterior, "SUV"))]
+    assert len(_changes_acknowledged(call)) == 1
+
+
+def test_a_change_beside_a_hand_off_gets_no_acknowledgement(call):
+    says = call.turn(
+        "An SUV. A person, please.", [SetVehicleClass("suv"), RequestHandoff("caller_asked")]
+    )
+    assert call.session.state in (State.HANDOFF, State.ENDED)
+    assert call.session.selection.vehicle_class == "suv"
+    # 6.6: a hand-off the model asked for speaks nothing and ends the call.
+    assert _heard(says) == []
+    assert _changes_acknowledged(call) == []
+
+
+def test_no_acknowledgement_of_a_change_states_an_amount(menu):
+    # 28 (b): every selection of the sample menu that is not complete.
+    count = 0
+    mains = [
+        (None, None),
+        *((v.label, None) for v in menu.vehicle_classes),
+        *((None, p.label) for p in menu.packages),
+    ]
+    for vehicle, package in mains:
+        for size in range(len(menu.add_ons) + 1):
+            for held in combinations(menu.add_ons, size):
+                line = change_acknowledgement(vehicle, package, [a.label for a in held])
+                assert line.startswith("Got it") and line.endswith(".")
+                assert not is_money_shaped(line)
+                assert not any(ch.isdigit() for ch in line)
+                count += 1
+    assert count == (1 + len(menu.vehicle_classes) + len(menu.packages)) * 2 ** len(menu.add_ons)
+    with pytest.raises(ValueError, match="complete selection"):
+        change_acknowledgement("SUV", "full detail", [])

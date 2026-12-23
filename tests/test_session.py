@@ -584,13 +584,32 @@ def test_a_second_result_for_the_same_turn_is_discarded(call):
     assert call.session.version == 1
 
 
+def test_talking_over_the_acknowledgement_of_a_change_drops_what_was_queued_behind_it(call):
+    """6.3, revision 29: the acknowledgement is a stretch of its own, so a
+    caller who talks over it is never asked the package question that waited
+    behind it. The next response that changes nothing asks it, and nothing is
+    acknowledged twice."""
+    call.hear(OPENING)
+    call.say("An SUV.")
+    call.model([SetVehicleClass("suv")], reply="Got it, an SUV. Which package would you like?")
+    assert call.last_say().kind is SpeechKind.CHANGE_ACKNOWLEDGED
+    assert call.says(SpeechKind.ASK_PACKAGE) == []  # it waits behind the acknowledgement
+    call.talk_over("What do you have?", heard="Got it,")
+    assert call.says(SpeechKind.ASK_PACKAGE) == []  # dropped with the interrupt
+    assert call.session.selection.vehicle_class == "suv"  # the change stands
+    call.model([])
+    assert [s.kind for s in call.says(SpeechKind.ASK_PACKAGE)] == [SpeechKind.ASK_PACKAGE]
+    assert len(call.says(SpeechKind.CHANGE_ACKNOWLEDGED)) == 1
+    assert call.says(SpeechKind.MODEL_REPLY) == []
+
+
 def test_interrupt_abandons_the_model_request_and_queued_speech(call):
     call.hear(OPENING)
     call.say("A sedan.")
-    # An accepted change beside the decline keeps the reply (6.3), so the
-    # off-menu line waits behind it.
+    # An accepted change is acknowledged first (6.3, revision 29), so the
+    # off-menu line waits behind the acknowledgement.
     call.model([SetVehicleClass("sedan"), DeclineOffMenu()], reply="One moment.")
-    assert call.last_say().kind is SpeechKind.MODEL_REPLY
+    assert call.last_say().kind is SpeechKind.CHANGE_ACKNOWLEDGED
     turn = call.session.turn
     call.talk_over("Full detail.")
     assert call.session.turn == turn + 2  # the interrupt and the final prompt

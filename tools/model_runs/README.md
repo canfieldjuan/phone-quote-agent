@@ -4,8 +4,9 @@ Not product code. It answers two things slice 7 needs live requests for:
 
 - **Decision D1:** the time from sending a request to the whole result, for both
   models, compared with the 4-second reply deadline. Each model is measured
-  with its production settings and, for comparison, with adaptive thinking at
-  low effort.
+  with its production settings and, for comparison, with one other pair of
+  settings: thinking off at medium effort for the primary model, and adaptive
+  thinking at low effort for the fallback.
 - **Build sheet row 7:** real model outputs, recorded for the adapter tests.
 
 It also shows whether the API accepts a history with a `confirm` call recorded
@@ -16,8 +17,8 @@ includes compiling the strict tool schemas.
 
 - **The requests:** every call situation in `SCENARIOS` (`__main__.py`),
   each built by driving a real call session, is sent to both models, five
-  times with the production settings and twice with adaptive thinking at low
-  effort. That is 14 requests a situation.
+  times with the production settings and twice with the comparison
+  settings. That is 14 requests a situation.
 - **The path:** every request goes through `ClaudeModel.answer` and
   `create_client`, as the server sends them.
 

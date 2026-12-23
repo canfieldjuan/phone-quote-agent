@@ -23,6 +23,7 @@ from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
+    ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
@@ -331,16 +332,18 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
 
 
 def test_spoken_reply_text_comes_before_the_tool_calls_of_its_response(call):
-    call.turn("An SUV.", [SetVehicleClass("suv")], "Got it.")
+    # The response changes nothing, so its reply text is spoken (item 28 (e)).
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    call.turn("How much is the full detail?", [SayPrice("full")], "Sure.")
     call.ask("The full detail.")
     messages = call.messages()
     assert_well_formed(messages)
-    assert messages[1] == {
+    assert [m for m in messages if m["role"] == "assistant"][1] == {
         "role": "assistant",
         "content": [
-            {"type": "text", "text": "Got it."},
-            {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
-             "input": {"id": "suv"}},
+            {"type": "text", "text": "Sure."},
+            {"type": "tool_use", "id": "turn2_call0", "name": "say_price",
+             "input": {"item": "full"}},
         ],
     }  # fmt: skip
 
@@ -652,6 +655,49 @@ def test_the_add_on_questions_note_names_what_was_acknowledged_and_each_add_on_o
     ) in _texts(call.messages()[-1])
 
 
+def test_the_note_of_an_acknowledged_change_names_each_item_the_quote_holds(call):
+    # 28 (c): the model as the one who spoke, and each item by label and menu id.
+    call.turn("An SUV, with pet hair removal.", [SetVehicleClass("suv"), AddAddOn("pet_hair")])
+    call.ask("The full detail.")
+    assert (
+        "(You told them what their quote holds: the vehicle class SUV (id suv), the add-on "
+        "pet hair removal (id pet_hair).)"
+    ) in _texts(call.messages()[-1])
+
+
+def test_the_note_of_an_acknowledged_change_names_a_package(menu):
+    events = [ChangeAcknowledged(SelectionView(None, "full", ())), CallerSpeech(2, "An SUV.")]
+    [message] = render(events, menu_view(menu))
+    assert _texts(message)[0] == (
+        "(You told them what their quote holds: the package full detail (id full).)"
+    )
+
+
+def test_the_note_of_an_acknowledged_change_to_an_empty_quote_says_it_holds_nothing(menu):
+    events = [ChangeAcknowledged(SelectionView(None, None, ())), CallerSpeech(3, "An SUV.")]
+    [message] = render(events, menu_view(menu))
+    assert _texts(message)[0] == (
+        "(You told them you had taken the change, and that their quote holds nothing yet.)"
+    )
+
+
+def test_reply_text_beside_a_change_is_not_in_the_models_input(call):
+    # 6.3, revision 29: it was not spoken, so the model is not shown it as said.
+    reply = "Got it, an SUV. Which package would you like?"
+    call.turn("An SUV.", [SetVehicleClass("suv")], reply)
+    call.ask("The full detail.")
+    messages = call.messages()
+    assert_well_formed(messages)
+    assert messages[1] == {
+        "role": "assistant",
+        "content": [
+            {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
+             "input": {"id": "suv"}},
+        ],
+    }  # fmt: skip
+    assert reply not in json.dumps(messages)
+
+
 def test_the_note_for_a_question_naming_one_add_on_names_it(menu):
     held = SelectionView("van", "exterior", ("pet_hair", "clay_wax"))
     events = [AddOnsOffered(("odor_treatment",), held), CallerSpeech(3, "No thanks.")]
@@ -771,7 +817,7 @@ def test_a_decline_beside_a_change_speaks_the_second_form_in_either_order(call, 
 
 def test_a_change_that_leaves_the_quote_incomplete_counts(call):
     spoken, notes = _off_menu(call, [DeclineOffMenu(), SetVehicleClass("suv")])
-    assert [s.text for s in spoken] == [SECOND_FORM, PACKAGE_QUESTION]
+    assert [s.text for s in spoken] == ["Got it, your SUV.", SECOND_FORM, PACKAGE_QUESTION]
     assert notes == [SECOND_NOTE]
 
 

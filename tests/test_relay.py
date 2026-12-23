@@ -315,9 +315,11 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
     assert not any(SAID in line for line in logged(caplog))
 
 
-# An accepted change beside the decline keeps the reply (contract 6.3), so the
-# off-menu line goes out behind it, in its second form (6.4).
+# An accepted change beside the decline is acknowledged first (contract 6.3,
+# revision 29), so the off-menu line goes out behind the acknowledgement, in
+# its second form (6.4). The reply text is not spoken.
 REPLY_THEN_OFF_MENU = [SetVehicleClass("sedan"), DeclineOffMenu()]
+GOT_SEDAN = "Got it, your sedan."
 # The next question once a vehicle class is set and no package is (contract 6.3).
 PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
 
@@ -331,14 +333,14 @@ def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):
         socket.gate = asyncio.Event()  # the next send waits
         model.pending[0].set_result(ModelAnswer(REPLY_THEN_OFF_MENU, "Sure thing."))
         await settle()
-        assert socket.sent == []  # the reply is waiting in send
+        assert socket.sent == []  # the acknowledgement is waiting in send
         # Its speech ends, so the session sends the off-menu line behind it.
-        socket.push(played("Sure thing."), AGENT_OFF)
+        socket.push(played(GOT_SEDAN), AGENT_OFF)
         await settle()
         assert socket.sent == []
         socket.gate.set()
         await settle()
-        assert socket.texts() == ["Sure thing.", FIXED_LINES.off_menu_changed]
+        assert socket.texts() == [GOT_SEDAN, FIXED_LINES.off_menu_changed]
         socket.hang_up()
         await task
 
@@ -618,7 +620,7 @@ def test_a_request_answered_before_its_deadline_is_applied_and_not_cancelled(men
         await ask(socket)
         model.pending[0].set_result(ModelAnswer([SetVehicleClass("sedan")], "A sedan."))
         await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)  # past the deadline
-        assert socket.texts() == ["A sedan.", PACKAGE_QUESTION]
+        assert socket.texts() == [GOT_SEDAN, PACKAGE_QUESTION]
         assert len(model.requests) == 1
         socket.hang_up()
         await task

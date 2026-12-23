@@ -9,7 +9,6 @@ import json
 
 import anthropic
 import pytest
-from test_model_probe import head_body
 from test_model_runs import FAKE_KEY, HAIKU, Inner, lines, stream
 
 import model_runs.probe_decline as probe
@@ -33,8 +32,14 @@ def no_sdk_environment(monkeypatch):
 
 
 def as_sent():
-    """A stand-in for the request the tenth run sent, as the code builds it."""
-    return probe.code_body()
+    """A stand-in for the request the tenth run's production arm sent: the
+    code's request with the settings production had then. Since contract
+    revision 30 the code builds the primary's request with the pair."""
+    return {
+        **probe.code_body(),
+        "thinking": {"type": "disabled"},
+        "output_config": {"effort": "medium"},
+    }
 
 
 def low(body):
@@ -295,7 +300,7 @@ def test_files_that_do_not_hold_the_tenth_runs_request_refuse_to_start(
 
 
 def test_a_baseline_without_the_production_settings_refuses_the_thinking_form():
-    body = head_body()
+    body = as_sent()
     assert probe.bodies(body)["thinking_low"] != body
     for key, value in [("thinking", {"type": "adaptive"}), ("output_config", {"effort": "low"})]:
         with pytest.raises(ValueError, match="thinking disabled at medium effort"):
@@ -305,7 +310,7 @@ def test_a_baseline_without_the_production_settings_refuses_the_thinking_form():
 
 
 def test_a_baseline_that_already_holds_an_added_sentence_is_refused():
-    body = head_body()
+    body = as_sent()
     held = copy.deepcopy(body)
     held["system"][0]["text"] = held["system"][0]["text"].replace(
         probe.OFF_MENU_RULE, probe.OFF_MENU_RULE + probe.IN_PROMPT
@@ -324,7 +329,7 @@ def test_a_baseline_that_already_holds_an_added_sentence_is_refused():
 
 
 def test_a_body_for_another_model_or_a_form_equal_to_the_control_is_refused(monkeypatch):
-    body = head_body()
+    body = as_sent()
     with pytest.raises(ValueError, match="primary model"):
         probe.bodies({**body, "model": "claude-sonnet-5-5"})
     monkeypatch.setattr(probe, "FORMS", {**probe.FORMS, "same": copy.deepcopy})

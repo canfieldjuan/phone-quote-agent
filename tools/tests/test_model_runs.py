@@ -372,9 +372,19 @@ def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
     assert summary["groups"][f"{SONNET} production"]["sent"] == sent
 
 
+# Item 29 (e): the primary's comparison is its production settings before
+# revision 30; the fallback's is adaptive thinking at low effort.
+COMPARISON_SENDS = {
+    HAIKU: ({"type": "disabled"}, {"effort": "medium"}),
+    SONNET: ({"type": "adaptive"}, {"effort": "low"}),
+}
+
+
 def test_the_production_arm_sends_the_adapters_own_request(tmp_path, capsys):
-    """Each situation goes through ClaudeModel.request_body unchanged; the
-    comparison arm differs only in thinking and effort."""
+    """Each situation goes through ClaudeModel.request_body unchanged. The
+    comparison arm differs only in thinking and effort, and it does differ:
+    no model's comparison request is its production request (contract section
+    12 item 29 (e))."""
     code, inner, out, _ = run(tmp_path, capsys)
     assert code == 0
     bodies = {r["request"]: r["body"] for r in lines(out / "requests.jsonl")}
@@ -390,11 +400,14 @@ def test_the_production_arm_sends_the_adapters_own_request(tmp_path, capsys):
             parameters = json.loads(json.dumps(adapter.request_body(request, view)))
             expected = {**parameters, "stream": True}
             assert sent[(scenario, model, "production")] == expected
-            low = sent[(scenario, model, "adaptive_low")]
-            assert low["thinking"] == {"type": "adaptive"}
-            assert low["output_config"] == {"effort": "low"}
-            assert {**low, "thinking": None, "output_config": None} == {
+            other = sent[(scenario, model, "comparison")]
+            assert (other["thinking"], other["output_config"]) == COMPARISON_SENDS[model]
+            assert other != expected
+            assert {**other, "thinking": None, "output_config": None} == {
                 **expected, "thinking": None, "output_config": None}  # fmt: skip
+        haiku, sonnet = (sent[(scenario, model, "production")] for model in (HAIKU, SONNET))
+        assert {**haiku, "model": None, "thinking": None, "output_config": None} == {
+            **sonnet, "model": None, "thinking": None, "output_config": None}  # fmt: skip
 
 
 def test_the_situations_are_the_ones_named():

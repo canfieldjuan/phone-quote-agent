@@ -1,0 +1,46 @@
+{
+  "estimated_dollars": 0.0296,
+  "forms": {
+    "control": {
+      "declined": 5,
+      "median_answer_seconds": 0.687,
+      "no_call": 15,
+      "other_calls": 0,
+      "sent": 20,
+      "usable": 20
+    },
+    "prompt": {
+      "declined": 16,
+      "median_answer_seconds": 0.711,
+      "no_call": 4,
+      "other_calls": 0,
+      "sent": 20,
+      "usable": 20
+    },
+    "thinking_low": {
+      "declined": 20,
+      "median_answer_seconds": 1.431,
+      "no_call": 0,
+      "other_calls": 0,
+      "sent": 20,
+      "usable": 20
+    },
+    "tool": {
+      "declined": 3,
+      "median_answer_seconds": 0.62,
+      "no_call": 17,
+      "other_calls": 0,
+      "sent": 20,
+      "usable": 20
+    }
+  },
+  "reading": {
+    "candidates": [
+      "thinking_low"
+    ],
+    "complete": true,
+    "finding_reproduced": true
+  },
+  "requests_sent": 80,
+  "stopped_early": null
+}

@@ -16,6 +16,7 @@ from phone_quote_agent.menu import Item, Menu
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
+    ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
@@ -43,6 +44,7 @@ from phone_quote_agent.speech import (
 from phone_quote_agent.spoken_lines import (
     add_on_follow_up,
     add_on_question,
+    change_acknowledgement,
     package_question,
     price_text,
     read_back_text,
@@ -80,14 +82,22 @@ class SpeechKind(Enum):
     ASK_PACKAGE = "ask_package"
     ASK_ADD_ONS = "ask_add_ons"
     ADD_ON_FOLLOW_UP = "add_on_follow_up"
+    CHANGE_ACKNOWLEDGED = "change_acknowledged"
     NEUTRAL = "neutral"
 
 
 # Speech the model view records as its own event: the model's reply, a price
-# answer, the read-back and the add-on question. Every other kind is a fixed
-# line, recorded by its kind alone and given a note (6.3).
+# answer, the read-back, the add-on question and the acknowledgement of a
+# change. Every other kind is a fixed line, recorded by its kind alone and
+# given a note (6.3).
 OWN_EVENT_KINDS = frozenset(
-    {SpeechKind.MODEL_REPLY, SpeechKind.PRICE, SpeechKind.READ_BACK, SpeechKind.ASK_ADD_ONS}
+    {
+        SpeechKind.MODEL_REPLY,
+        SpeechKind.PRICE,
+        SpeechKind.READ_BACK,
+        SpeechKind.ASK_ADD_ONS,
+        SpeechKind.CHANGE_ACKNOWLEDGED,
+    }
 )
 
 
@@ -409,15 +419,27 @@ class CallSession:
             # the next question if the spoken reply text asks nothing. Two
             # responses speak no reply text, and it is not screened or recorded:
             # one whose only accepted proposal is decline_off_menu, which answers
-            # with the off-menu line alone, and one that changed the quote and
-            # left the selection complete. There the add-on question or the
-            # read-back is next, and either says what the caller needs.
+            # with the off-menu line alone, and one that changed the quote
+            # (revisions 24, 25 and 29). A change that leaves the selection
+            # complete is acknowledged by the add-on question or the read-back,
+            # which comes next. One that leaves it incomplete is acknowledged
+            # here, first, in a sentence built from the selection alone.
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
             screened = ScreenedReply("", held_back=False, asks=False)
-            if not declined_only and not (changed and self._form.selection.is_complete):
+            if not declined_only and not changed:
                 screened = screen_reply(reply_text or "")
+            if changed and not self._form.selection.is_complete:
+                held = self._selection_view(self._form.selection)
+                sentence = change_acknowledgement(
+                    None if held.vehicle_class is None else self._menu.label(held.vehicle_class),
+                    None if held.package is None else self._menu.label(held.package),
+                    [self._menu.label(item_id) for item_id in held.add_ons],
+                )
+                self._queue.append(
+                    (SpeechKind.CHANGE_ACKNOWLEDGED, sentence, ChangeAcknowledged(held))
+                )
             if screened.text:
                 self._queue.append(
                     (SpeechKind.MODEL_REPLY, screened.text, ModelReply(turn, screened.text))

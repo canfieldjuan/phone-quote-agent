@@ -21,6 +21,7 @@ from phone_quote_agent.model_adapter import (
     MAX_TOKENS,
     MODEL_SETTINGS,
     ClaudeModel,
+    ModelSettings,
     UnsupportedModelError,
     UnusableAnswerError,
     create_client,
@@ -155,16 +156,17 @@ def answer(model, attempt=1, view=VIEW):
 @pytest.mark.parametrize(
     ("attempt", "model", "thinking", "effort"),
     [
-        (1, "claude-haiku-5-5", "disabled", "medium"),
+        (1, "claude-haiku-5-5", "adaptive", "low"),
         (2, "claude-sonnet-5-5", "between_tools", "high"),
     ],
 )
 def test_each_attempt_goes_to_its_model_with_that_models_settings(
     menu, attempt, model, thinking, effort
 ):
-    """Section 7 and D1: attempt 1 to the primary, attempt 2 to the fallback.
-    Each model refuses the other's thinking-off setting, so each body carries
-    its own, at an effort both accept with thinking off."""
+    """Section 7 and D1: attempt 1 to the primary, attempt 2 to the fallback,
+    each with its own settings. Since revision 30 the primary is sent adaptive
+    thinking at low effort (section 12 item 29 (c)); the fallback is sent its
+    thinking off, as before. Every other field is the same for both."""
     transport = Transport(ok([text("Sure.")], "end_turn"))
     answer(adapter(menu, transport), attempt)
     [request] = transport.requests
@@ -200,10 +202,8 @@ def test_the_defaults_are_the_d1_models_and_each_has_settings():
         "claude-haiku-5-5",
         "claude-sonnet-5-5",
     )
-    assert MODEL_SETTINGS[DEFAULT_PRIMARY_MODEL].thinking == "disabled"
-    assert MODEL_SETTINGS[DEFAULT_FALLBACK_MODEL].thinking == "between_tools"
-    # Thinking off is a 400 above "high" on both models.
-    assert {s.effort for s in MODEL_SETTINGS.values()} <= {"low", "medium", "high"}
+    assert MODEL_SETTINGS[DEFAULT_PRIMARY_MODEL] == ModelSettings("adaptive", "low")
+    assert MODEL_SETTINGS[DEFAULT_FALLBACK_MODEL] == ModelSettings("between_tools", "high")
 
 
 def test_configured_models_go_where_they_are_configured(menu):
@@ -213,7 +213,7 @@ def test_configured_models_go_where_they_are_configured(menu):
     answer(model, 2)
     assert [(b["model"], b["thinking"]["type"]) for b in transport.bodies()] == [
         ("claude-sonnet-5-5", "between_tools"),
-        ("claude-haiku-5-5", "disabled"),
+        ("claude-haiku-5-5", "adaptive"),
     ]
 
 
@@ -366,6 +366,53 @@ async def until(condition, timeout=2.0):
         await asyncio.sleep(0.005)
 
 
+def test_an_answer_that_only_thinks_is_a_failed_attempt_and_thinking_is_never_heard(menu):
+    """Contract section 12 item 29 (d). With thinking on, the primary can
+    return thinking and nothing else. That is a failed attempt 1: the caller
+    hears "one moment" once and attempt 2 goes to the fallback. Thinking
+    beside a reply is not spoken, and the next request, rendered from the
+    view, holds none of it."""
+    pondered, noted = "The caller wants to know the hours.", "I should answer briefly."
+    reply = "Happy to help with that."
+    transport = Transport(
+        ok([thinking(pondered)], "end_turn"),
+        ok([thinking(noted), text(reply)], "end_turn"),
+        ok([thinking(noted), tool("set_vehicle_class", id="suv")]),
+    )
+    model = adapter(menu, transport)
+
+    async def script():
+        relay, socket = Relay(menu, TIMING, model), FakeSocket()
+        task = await connect(relay, socket)
+        await ask(socket, "Are you open tomorrow?")
+        await until(lambda: reply in socket.texts())
+        spoken = socket.texts()
+        assert spoken[:2] == [FIXED_LINES.one_moment, reply]
+        for line in spoken:
+            socket.push(played(line), AGENT_OFF)
+        socket.push(prompt("It's an SUV."))
+        await until(lambda: "Got it, your SUV." in socket.texts())
+        heard = socket.texts()
+        socket.hang_up()
+        await task
+        return heard
+
+    heard = run(script())
+    assert not any(pondered in line or noted in line for line in heard)
+    bodies = transport.bodies()
+    assert [b["model"] for b in bodies] == ["claude-haiku-5-5", "claude-sonnet-5-5"] + [
+        "claude-haiku-5-5"
+    ]
+    sent = json.dumps(bodies)
+    assert pondered not in sent and noted not in sent
+    blocks = [
+        block for body in bodies for message in body["messages"] for block in message["content"]
+    ]
+    assert blocks and all(block["type"] != "thinking" for block in blocks)
+    # The spoken reply is in the next request; the thinking beside it is not.
+    assert reply in json.dumps(bodies[2]["messages"])
+
+
 def test_a_client_error_is_one_failure_and_the_retry_goes_to_the_fallback(menu):
     """Evidence 6 with the real adapter: attempt 1 of a turn to the primary,
     attempt 2 to the fallback, attempt 1 of the next turn to the primary
@@ -382,9 +429,12 @@ def test_a_client_error_is_one_failure_and_the_retry_goes_to_the_fallback(menu):
         relay, socket = Relay(menu, TIMING, model), FakeSocket()
         task = await connect(relay, socket)
         await ask(socket, "An SUV.")
-        await until(lambda: "Got it." in socket.texts())
-        assert socket.texts() == [FIXED_LINES.one_moment, "Got it."]
-        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF, played("Got it."), AGENT_OFF)
+        # The answer changes the quote, so the call acknowledges it and the
+        # answer's reply text is not spoken (contract 6.3, revision 29).
+        acknowledged = "Got it, your SUV."
+        await until(lambda: acknowledged in socket.texts())
+        assert socket.texts() == [FIXED_LINES.one_moment, acknowledged]
+        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF, played(acknowledged), AGENT_OFF)
         socket.push(prompt("Full detail."))
         await until(lambda: len(transport.requests) == 3)
         socket.hang_up()
@@ -400,11 +450,11 @@ def test_a_client_error_is_one_failure_and_the_retry_goes_to_the_fallback(menu):
     # The retry asks about the same caller words, after the "one moment" line.
     retry = [b["text"] for b in bodies[1]["messages"][-1]["content"] if b["type"] == "text"]
     assert retry[-2:] == ["Caller: An SUV.", f"({FIXED_LINE_NOTES['one_moment']})"]
-    # The next turn shows the fallback's answer as the model's own turn.
+    # The next turn shows the fallback's answer as the model's own turn, without
+    # the reply text that was not spoken.
     assert bodies[2]["messages"][1] == {
         "role": "assistant",
         "content": [
-            {"type": "text", "text": "Got it."},
             {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
              "input": {"id": "suv"}},
         ],

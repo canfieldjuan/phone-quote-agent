@@ -5,8 +5,8 @@ Thirteen call situations are built by driving a real call session through
 scripted earlier turns, exactly as the relay builds a view. Seven of them are
 the changes of mind of contract section 12 item 15. Each is sent through the
 production adapter, `ClaudeModel.answer`, with a client from the production
-`create_client`, to each model with its production settings and with adaptive
-thinking at low effort for comparison (the "adaptive_low" arm). Requests are
+`create_client`, to each model with its production settings and with the
+other settings of `COMPARISON` (the "comparison" arm). Requests are
 interleaved across models and arms, so a slow minute on the API does not land
 on one of them.
 
@@ -37,7 +37,12 @@ from model_runs.guard import PRICES, GuardedTransport
 from model_runs.record import LeakError, build, check, write
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.menu import Menu, load_menu
-from phone_quote_agent.model_adapter import ClaudeModel, ClientEnvironmentError, create_client
+from phone_quote_agent.model_adapter import (
+    ClaudeModel,
+    ClientEnvironmentError,
+    ModelSettings,
+    create_client,
+)
 from phone_quote_agent.model_view import ViewEvent, menu_view
 from phone_quote_agent.opening import opening_line
 from phone_quote_agent.session import (
@@ -200,18 +205,33 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
 }
 
 
-class AdaptiveLow(ClaudeModel):
-    """The production request with adaptive thinking at low effort, the
-    comparison D1's timing is asked to include."""
+# What each model's comparison arm sends where production sends MODEL_SETTINGS
+# (contract section 12 item 29 (e)). Haiku 5.5: thinking off at medium effort,
+# its production settings before revision 30, so each run still shows both.
+# Sonnet 5.5: adaptive thinking at low effort, the comparison D1's timing asks for.
+COMPARISON: Mapping[str, ModelSettings] = {
+    "claude-haiku-5-5": ModelSettings(thinking="disabled", effort="medium"),
+    "claude-sonnet-5-5": ModelSettings(thinking="adaptive", effort="low"),
+}
+
+
+class Comparison(ClaudeModel):
+    """The production request with the model's comparison settings."""
 
     def request_body(self, request: RequestModel, view: Sequence[ViewEvent]) -> dict[str, Any]:
         body = super().request_body(request, view)
-        return {**body, "thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
+        settings = COMPARISON[body["model"]]
+        return {
+            **body,
+            "thinking": {"type": settings.thinking},
+            "output_config": {"effort": settings.effort},
+        }
 
 
-ARMS: dict[str, type[ClaudeModel]] = {"production": ClaudeModel, "adaptive_low": AdaptiveLow}
-REPEATS = {"production": 5, "adaptive_low": 2}
+ARMS: dict[str, type[ClaudeModel]] = {"production": ClaudeModel, "comparison": Comparison}
+REPEATS = {"production": 5, "comparison": 2}
 MODELS = tuple(PRICES)
+assert set(COMPARISON) == set(MODELS)
 
 
 def plan() -> list[tuple[int, str, str, str]]:
