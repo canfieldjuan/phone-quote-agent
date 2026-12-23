@@ -19,6 +19,7 @@ from phone_quote_agent.model_tools import tool_definitions
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
+    ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
@@ -53,13 +54,15 @@ def view():
 
 def speech_events():
     """Every kind of speech to the caller the model's input reports: each fixed
-    line, a price answer, the add-on question and a read-back."""
+    line, a price answer, the add-on question, a read-back and the
+    acknowledgement of a change."""
     suv_full = SelectionView("suv", "full", ())
     return [
         *(FixedLineSpoken(kind.value) for kind in FIXED_LINE_KINDS),
         PriceSpoken("clay_wax", "suv"),
         AddOnsOffered(("pet_hair", "engine_bay"), suv_full),
         QuoteRead(2, suv_full),
+        ChangeAcknowledged(SelectionView("suv", None, ("pet_hair",))),
     ]
 
 
@@ -189,6 +192,8 @@ def input_texts(view):
         *speech_events(),
         # The add-on question's note for one add-on is worded apart.
         AddOnsOffered(("odor_treatment",), SelectionView("suv", "full", ("pet_hair",))),
+        # So is the acknowledgement of a change that left the quote empty.
+        ChangeAcknowledged(SelectionView(None, None, ())),
         CurrentQuote(SelectionView("suv", "full", ())),
         CallerSpeech(1, "Okay."),
         ModelReply(1, "Sure."),
@@ -236,7 +241,15 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     tools = {source for source, _ in texts if source.startswith("description of ")}
     assert tools == {f"description of {t['name']}" for t in tool_definitions(view)}
     notes = [t for _, t in texts if t.startswith("(") and not t.startswith(CURRENT_QUOTE)]
-    assert len(notes) == len(speech_events()) + 1
+    assert len(notes) == len(speech_events()) + 2
+    # Both forms of the note of an acknowledged change (item 28 (c)).
+    assert (
+        "(You told them what their quote holds: the vehicle class SUV (id suv), the add-on "
+        "pet hair removal (id pet_hair).)"
+    ) in notes
+    assert (
+        "(You told them you had taken the change, and that their quote holds nothing yet.)"
+    ) in notes
     # Both forms of the add-on question's note, each opening with what was
     # acknowledged (item 26 (c)).
     offered = [

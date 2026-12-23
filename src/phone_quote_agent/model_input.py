@@ -36,6 +36,7 @@ from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
     AddOnsOffered,
     CallerSpeech,
+    ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
     ItemView,
@@ -250,6 +251,8 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                     f"{named}, and asked whether they would like to add any of them.)"
                 )
                 add("user", [_text(note)])
+            case ChangeAcknowledged(held=held):
+                add("user", [_text(f"({_change_acknowledged(held, labels)})")])
     if not messages or messages[-1]["role"] != "user":
         # A request is made for a caller turn, recorded before it is sent.
         raise ValueError("the view does not end with input for the model")
@@ -313,6 +316,21 @@ def _acknowledged(held: SelectionView, labels: Mapping[str, str]) -> str:
         f"vehicle class {_named(held.vehicle_class, labels)}"
         + (f", with {add_ons}." if add_ons else ".")
     )
+
+
+def _change_acknowledged(held: SelectionView, labels: Mapping[str, str]) -> str:
+    """What the acknowledgement of a change told the caller the quote holds
+    (6.3, revision 29), in the model's voice: each item by label and menu id,
+    or that the quote holds nothing yet."""
+    items = []
+    if held.vehicle_class is not None:
+        items.append(f"the vehicle class {_named(held.vehicle_class, labels)}")
+    if held.package is not None:
+        items.append(f"the package {_named(held.package, labels)}")
+    items.extend(f"the add-on {_named(item_id, labels)}" for item_id in held.add_ons)
+    if not items:
+        return "You told them you had taken the change, and that their quote holds nothing yet."
+    return f"You told them what their quote holds: {', '.join(items)}."
 
 
 def _named(item_id: str, labels: Mapping[str, str]) -> str:

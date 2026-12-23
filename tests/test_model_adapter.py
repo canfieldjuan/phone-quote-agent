@@ -382,9 +382,12 @@ def test_a_client_error_is_one_failure_and_the_retry_goes_to_the_fallback(menu):
         relay, socket = Relay(menu, TIMING, model), FakeSocket()
         task = await connect(relay, socket)
         await ask(socket, "An SUV.")
-        await until(lambda: "Got it." in socket.texts())
-        assert socket.texts() == [FIXED_LINES.one_moment, "Got it."]
-        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF, played("Got it."), AGENT_OFF)
+        # The answer changes the quote, so the call acknowledges it and the
+        # answer's reply text is not spoken (contract 6.3, revision 29).
+        acknowledged = "Got it, your SUV."
+        await until(lambda: acknowledged in socket.texts())
+        assert socket.texts() == [FIXED_LINES.one_moment, acknowledged]
+        socket.push(played(FIXED_LINES.one_moment), AGENT_OFF, played(acknowledged), AGENT_OFF)
         socket.push(prompt("Full detail."))
         await until(lambda: len(transport.requests) == 3)
         socket.hang_up()
@@ -400,11 +403,11 @@ def test_a_client_error_is_one_failure_and_the_retry_goes_to_the_fallback(menu):
     # The retry asks about the same caller words, after the "one moment" line.
     retry = [b["text"] for b in bodies[1]["messages"][-1]["content"] if b["type"] == "text"]
     assert retry[-2:] == ["Caller: An SUV.", f"({FIXED_LINE_NOTES['one_moment']})"]
-    # The next turn shows the fallback's answer as the model's own turn.
+    # The next turn shows the fallback's answer as the model's own turn, without
+    # the reply text that was not spoken.
     assert bodies[2]["messages"][1] == {
         "role": "assistant",
         "content": [
-            {"type": "text", "text": "Got it."},
             {"type": "tool_use", "id": "turn1_call0", "name": "set_vehicle_class",
              "input": {"id": "suv"}},
         ],

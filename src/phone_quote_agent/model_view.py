@@ -140,6 +140,15 @@ class AddOnsOffered:
     held: SelectionView
 
 
+@dataclass(frozen=True, slots=True)
+class ChangeAcknowledged:
+    """The acknowledgement of a change was sent (6.3, revision 29). `held` is
+    the selection the sentence said the quote holds, which is not complete.
+    The sentence's wording is not here."""
+
+    held: SelectionView
+
+
 ViewEvent = (
     CallerSpeech
     | CurrentQuote
@@ -149,6 +158,7 @@ ViewEvent = (
     | QuoteRead
     | PriceSpoken
     | AddOnsOffered
+    | ChangeAcknowledged
 )
 
 

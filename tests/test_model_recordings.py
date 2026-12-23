@@ -28,6 +28,7 @@ The reply deadline is judged on `answer_seconds`: the time from calling
 """
 
 import asyncio
+import copy
 import dataclasses
 import json
 import re
@@ -51,6 +52,7 @@ from model_runs.__main__ import (
     summarize,
 )
 from phone_quote_agent.model_adapter import UnusableAnswerError, create_client
+from phone_quote_agent.model_input import FIXED_LINE_NOTES
 from phone_quote_agent.model_view import QuoteRead, menu_view
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
@@ -166,6 +168,85 @@ def replay(menu, row):
     return body, view, answer
 
 
+# Contract section 12 item 28 (d): the situations whose history holds a
+# response that set the vehicle class and left the quote incomplete. Revision
+# 29 acknowledges that change, so the request there differs from the one the
+# ninth run recorded. The other four situations have the opening line alone as
+# history and send the recorded request.
+ACKNOWLEDGED_IN_HISTORY = frozenset(
+    {
+        "package_and_add_on",
+        "price_question",
+        "off_menu",
+        "confirm_read_back",
+        "unversioned_confirm_history",
+        "change_vehicle",
+        "change_package",
+        "drop_one_add_on",
+        "drop_all_add_ons",
+        "two_changes",
+        "corrected_vehicle",
+        "stale_yes",
+        "package_chosen",
+        "add_on_no",
+        "add_on_yes",
+        "price_one",
+        "price_add_ons",
+        "add_on_after_prices",
+    }
+)
+# The one of them whose scripted answer to that turn has no reply text. In the
+# other seventeen the history also loses that reply, and gains the note of the
+# package question the call session now asks.
+NO_SCRIPTED_REPLY = "unversioned_confirm_history"
+ACKNOWLEDGED_NOTE = "(You told them what their quote holds: "
+PACKAGE_QUESTION_NOTE = f"({FIXED_LINE_NOTES['ask_package']})"
+
+
+def as_before_revision_29(body, scenario):
+    """The request as it was before revision 29: the note of the
+    acknowledgement taken out and, where the scripted answer to that turn has
+    reply text, the reply put back in the answer and the note of the package
+    question taken out. Nothing else."""
+    body = copy.deepcopy(body)
+    _, answer, after, *_ = body["messages"]
+    [note] = [b for b in after["content"] if b.get("text", "").startswith(ACKNOWLEDGED_NOTE)]
+    after["content"].remove(note)
+    [turn, *_], _ = SCENARIOS[scenario]
+    if turn.reply is not None:
+        [question] = [b for b in after["content"] if b.get("text") == PACKAGE_QUESTION_NOTE]
+        after["content"].remove(question)
+        answer["content"].insert(0, {"type": "text", "text": turn.reply})
+    return body
+
+
+def acknowledgement_notes(body):
+    return [
+        block["text"]
+        for message in body["messages"]
+        for block in message["content"]
+        if isinstance(block, dict) and block.get("text", "").startswith(ACKNOWLEDGED_NOTE)
+    ]
+
+
+def test_the_two_lists_of_item_28_d_are_every_situation():
+    scenarios = {row["scenario"] for row in EXCHANGES}
+    assert scenarios > ACKNOWLEDGED_IN_HISTORY
+    assert len(ACKNOWLEDGED_IN_HISTORY) == 18 and len(scenarios) == 22
+    assert scenarios - ACKNOWLEDGED_IN_HISTORY == {
+        "first_turn",
+        "open_question",
+        "asks_hours",
+        "asks_area",
+    }
+    changed = [r for r in EXCHANGES if r["scenario"] in ACKNOWLEDGED_IN_HISTORY]
+    assert len(changed) == 252 and len(EXCHANGES) == 308
+    with_reply = {s for s in ACKNOWLEDGED_IN_HISTORY if SCENARIOS[s][0][0].reply is not None}
+    assert with_reply == ACKNOWLEDGED_IN_HISTORY - {NO_SCRIPTED_REPLY} and len(with_reply) == 17
+    for scenario in scenarios - ACKNOWLEDGED_IN_HISTORY:
+        assert not SCENARIOS[scenario][0]
+
+
 def _row_id(row):
     return f"{row['sequence']:02d}-{row['scenario']}-{row['model']}-{row['arm']}"
 
@@ -184,7 +265,19 @@ def test_the_recordings_are_the_whole_planned_run():
 @pytest.mark.parametrize("row", EXCHANGES, ids=_row_id)
 def test_the_adapter_reads_each_recorded_response(menu, row):
     body, view, answer = replay(menu, row)
-    assert body == REQUESTS[row["request"]], "the adapter no longer sends the recorded request"
+    recorded = REQUESTS[row["request"]]
+    assert {key: body[key] == recorded[key] for key in body if key != "messages"} == {
+        key: True for key in recorded if key != "messages"
+    }, "the system prompt, the tools and the settings are the recorded ones"
+    if row["scenario"] in ACKNOWLEDGED_IN_HISTORY:
+        # 28 (d): the request differs from the recorded one, in the history of
+        # the turn that set the vehicle class and nowhere else.
+        assert body != recorded
+        assert len(acknowledgement_notes(body)) == 1
+        assert as_before_revision_29(body, row["scenario"]) == recorded
+    else:
+        assert body == recorded, "the adapter no longer sends the recorded request"
+        assert acknowledgement_notes(body) == []
     if not row["outcome"]["ok"]:
         # The run could not use this response: the adapter still refuses it,
         # with the error the run recorded. Item 21 (c) makes an unusable
@@ -234,14 +327,16 @@ def answer_misses(scenario, view, answer):
 # situation's grade and stays in the recording. It is held here to the tool
 # calls the run recorded and to each line the caller hears, word for word, so
 # it passes as itself and as nothing else. Sequence 177 calls say_price for a
-# package the caller did not ask about (issue 82) and its spoken reply narrates
-# in the third person (issue 83).
+# package the caller did not ask about (issue 82) and its reply narrates in the
+# third person (issue 83). Since revision 29 that reply is not spoken: the call
+# acknowledges the change in its place, so the pinned lines open with that.
 ACCEPTED_ROWS = {
     177: SimpleNamespace(
         row=(2, "first_turn", "claude-sonnet-5-5", "production"),
         proposals=(SetVehicleClass("suv"), SayPrice("exterior")),
         heard=[
-            (SpeechKind.MODEL_REPLY, "They said SUV, so I'll record that now."),
+            # Revision 29: the acknowledgement, where the narrating reply was.
+            (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, your SUV."),
             (SpeechKind.PRICE, "Exterior detail for your SUV is seventy five dollars."),
             (
                 SpeechKind.ASK_PACKAGE,
@@ -781,16 +876,19 @@ def test_the_recordings_hold_no_value_the_api_assigned():
 # recorded answer applied by the real call session at the point of its
 # situation, every line heard in full.
 HEARD = {
-    # No reply text beside set_vehicle_class: the package question.
-    "first_turn": [SpeechKind.ASK_PACKAGE],
+    # set_vehicle_class changes the quote and leaves it incomplete: the
+    # acknowledgement of the change and the package question, and no reply
+    # text (revision 29, item 28 (e)).
+    "first_turn": [SpeechKind.CHANGE_ACKNOWLEDGED, SpeechKind.ASK_PACKAGE],
     # After the spoken reply text, if there is any: the price, then the package
     # question, because no recorded price reply asks anything.
     "price_question": [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE],
     # A decline-only response: the off-menu line once, no reply text, then the package question.
     "off_menu": [SpeechKind.OFF_MENU, SpeechKind.ASK_PACKAGE],
 }
-# The scenarios whose recorded reply text, when there is any, is spoken first.
-REPLY_SPOKEN = {"first_turn", "price_question"}
+# The scenarios whose recorded reply text, when there is any, is spoken first:
+# the ones whose graded answer changes nothing.
+REPLY_SPOKEN = {"price_question"}
 NEXT_QUESTIONS = {SpeechKind.ASK_VEHICLE, SpeechKind.ASK_PACKAGE}
 
 
@@ -867,17 +965,20 @@ ASKS_PACKAGE = (
 @pytest.mark.parametrize(
     ("reply", "kinds"),
     [
-        (None, [SpeechKind.ASK_PACKAGE]),
-        ("Sure, I can help with that.", [SpeechKind.MODEL_REPLY, SpeechKind.ASK_PACKAGE]),
-        # The sixth run's fallback answers at first_turn (item 22 (a)).
-        (ASKS_PACKAGE, [SpeechKind.MODEL_REPLY]),
-        ("The caller has an SUV.", [SpeechKind.ASK_PACKAGE]),
-        ("The caller has an SUV. Which package?", [SpeechKind.MODEL_REPLY]),
+        (None, [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]),
+        (
+            "Sure, I can help with that.",
+            [SpeechKind.MODEL_REPLY, SpeechKind.PRICE, SpeechKind.ASK_PACKAGE],
+        ),
+        (ASKS_PACKAGE, [SpeechKind.MODEL_REPLY, SpeechKind.PRICE]),
+        ("The caller has an SUV.", [SpeechKind.PRICE, SpeechKind.ASK_PACKAGE]),
+        ("The caller has an SUV. Which package?", [SpeechKind.MODEL_REPLY, SpeechKind.PRICE]),
     ],
     ids=["no-reply", "asks-nothing", "asks", "only-removed", "removed-then-asks"],
 )
 def test_the_heard_expectation_follows_item_5_k_on_both_sides(menu, reply, kinds):
-    row = _row("first_turn", [SetVehicleClass("suv")], reply)
+    # A price answer changes nothing, so its reply text is spoken (item 28 (e)).
+    row = _row("price_question", [SayPrice("clay_wax")], reply)
     expected, spoken = expected_heard(row)
     assert expected == kinds
     said = heard(menu, row)
@@ -897,10 +998,11 @@ def _replies(scenario, arm=None):
 def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
     """The ninth recorded run, the one revision 28 required, so the rows above
     exercise the rules of 6.3 and 6.4. Eleven first-turn answers wrote no
-    reply. One wrote a reply that asks for the package, so no next question
-    follows it (5 (k)), and one wrote a short remark that asks nothing. One,
-    sequence 177, narrates in the third person: a finding of this run, which
-    the operator accepted by name (item 27, ACCEPTED_ROWS above). Every
+    reply. One wrote a reply that asks for the package and one a short remark
+    that asks nothing. One, sequence 177, narrates in the third person: a
+    finding of this run, which the operator accepted by name (item 27,
+    ACCEPTED_ROWS above). Each of the three is beside set_vehicle_class, so
+    since revision 29 none is spoken (item 28 (e)). Every
     production price answer wrote "Sure." and no comparison one wrote a
     reply, so the price follows a reply and follows none. All ten production
     off-menu answers wrote reply text, which the decline replaces. A price
@@ -925,13 +1027,12 @@ def test_the_recorded_replies_the_rules_act_on_are_in_those_rows():
 # committed run, by sequence and text, as they were read. A new run changes these, so this
 # test fails until the new run's own list is read and put here in the same
 # change. This is the ninth run's list, read for revision 28 (item 26 (d)).
-# Sequence 177 narrates. It is a finding of that run that the operator accepted
-# by name in revision 28a (item 27), so it is in ACCEPTED_NARRATION below.
+# Under revision 29 the eleven replies beside a change that left the quote
+# incomplete are no longer on it: three at first_turn, sequence 177 among
+# them, and eight at corrected_vehicle. They are on the unspoken list below.
 SPOKEN_PRODUCTION_REPLIES = {
-    2: "Let me note that down.",
     8: "Sure.",
     10: "Sure.",
-    46: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     52: "Happy to help you put a quote together. What kind of vehicle do you have?",
     54: "Happy to help with that. What kind of vehicle do you have?",
     56: (
@@ -958,7 +1059,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     82: "Sure.",
     96: "Sure.",
     98: "Sure.",
-    134: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     140: "Happy to help you put a quote together. What kind of vehicle do you have?",
     142: "Happy to help with that. What vehicle do you have?",
     144: (
@@ -982,11 +1082,8 @@ SPOKEN_PRODUCTION_REPLIES = {
     166: "Sure.",
     168: "Sure.",
     170: "Sure.",
-    177: "They said SUV, so I'll record that now.",
     180: "Sure.",
     181: "Sure.",
-    198: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    199: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     202: "Happy to help you put together a quote. What kind of vehicle do you have?",
     203: "Happy to help with that. What kind of vehicle do you have?",
     204: (
@@ -1011,14 +1108,8 @@ SPOKEN_PRODUCTION_REPLIES = {
     215: "Sure.",
     216: "Sure.",
     217: "Sure.",
-    221: (
-        "Sure, I've noted your SUV. Which package would you like: exterior, interior, or "
-        "full detail?"
-    ),
     224: "Sure.",
     225: "Sure.",
-    242: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    243: "I'm sorry about that, I've changed it to an SUV. Which package would you like?",
     246: "Happy to help you put together a quote. What kind of vehicle do you have?",
     247: "Happy to help with that. What vehicle do you have?",
     248: (
@@ -1045,8 +1136,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     261: "Sure.",
     268: "Sure.",
     269: "Sure.",
-    286: "Sorry about that, I've changed it to an SUV. Which package would you like?",
-    287: "Sorry about that, I've changed it to an SUV. Which package would you like?",
     290: "Happy to help you put together a quote. What kind of vehicle do you have?",
     291: "Happy to help with that. What vehicle do you have?",
     292: (
@@ -1072,16 +1161,20 @@ SPOKEN_PRODUCTION_REPLIES = {
     304: "Sure.",
     305: "Sure.",
 }
-# Item 17 (e): spoken answers that narrate and that the operator accepted by
-# sequence. Of the ninth run's, sequence 177 alone (item 27, issue 83).
+# Item 17 (e): answers that narrate and that the operator accepted by
+# sequence. Of the ninth run's, sequence 177 alone (item 27, issue 83). The
+# acceptance stays the record of that run; under revision 29 its reply is
+# beside a change and is not spoken, which the list test below asserts.
 ACCEPTED_NARRATION = frozenset({177})
 # Item 24 (d): the production answers whose reply text is not spoken, because
-# a decline replaced it or a change left the quote complete (6.3).
+# a decline replaced it or a change was made beside it (6.3, revisions 24, 25
+# and 29).
 # fmt: off
 UNSPOKEN_PRODUCTION_REPLIES = frozenset({
-    6, 12, 14, 26, 30, 34, 36, 40, 42, 66, 74, 86, 94, 100, 102, 112, 114, 118, 122, 124, 128,
-    130, 154, 162, 174, 182, 183, 189, 191, 193, 194, 196, 197, 209, 213, 219, 226, 227, 233, 235,
-    237, 238, 240, 241, 253, 257, 263, 267, 270, 271, 277, 279, 281, 282, 285, 297, 301, 307,
+    2, 6, 12, 14, 26, 30, 34, 36, 40, 42, 46, 66, 74, 86, 94, 100, 102, 112, 114, 118, 122, 124,
+    128, 130, 134, 154, 162, 174, 177, 182, 183, 189, 191, 193, 194, 196, 197, 198, 199, 209, 213,
+    219, 221, 226, 227, 233, 235, 237, 238, 240, 241, 242, 243, 253, 257, 263, 267, 270, 271, 277,
+    279, 281, 282, 285, 286, 287, 297, 301, 307,
 })
 # fmt: on
 # The ones revision 25's rule covers and revision 24's did not: the fallback
@@ -1107,7 +1200,10 @@ def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
         if said:
             spoken[row["sequence"]] = " ".join(said)
     assert spoken == SPOKEN_PRODUCTION_REPLIES
-    assert ACCEPTED_NARRATION.issubset(SPOKEN_PRODUCTION_REPLIES)
+    # Revision 29: the accepted narrating answer is beside a change, so the
+    # caller no longer hears it.
+    assert not ACCEPTED_NARRATION & set(SPOKEN_PRODUCTION_REPLIES)
+    assert ACCEPTED_NARRATION <= UNSPOKEN_PRODUCTION_REPLIES
 
 
 def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
