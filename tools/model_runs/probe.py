@@ -162,8 +162,11 @@ def bodies(now: Body, control: Body) -> dict[str, Body]:
     return built
 
 
-def plan(names: Sequence[str]) -> list[tuple[int, str]]:
-    return [(repeat, name) for repeat in range(REPEATS) for name in names]
+def plan(names: Sequence[str], repeats: int | None = None) -> list[tuple[int, str]]:
+    """(repeat, variant) in the order sent: the variants take turns, so no
+    variant's answers all come before another's."""
+    times = REPEATS if repeats is None else repeats
+    return [(repeat, name) for repeat in range(times) for name in names]
 
 
 class Fixed(ClaudeModel):
@@ -176,13 +179,16 @@ class Fixed(ClaudeModel):
 
 
 async def measure(
-    transport: GuardedTransport, client: anthropic.AsyncAnthropic, built: Mapping[str, Body]
+    transport: GuardedTransport,
+    client: anthropic.AsyncAnthropic,
+    built: Mapping[str, Body],
+    repeats: int | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
     menu = load_menu(MENU_PATH)
     request, view = scenario_request(menu, SCENARIO)
     adapter = Fixed(client, menu_view(menu))
     rows: list[dict[str, Any]] = []
-    for repeat, name in plan(list(built)):
+    for repeat, name in plan(list(built), repeats):
         reason = transport.refusal(DEFAULT_PRIMARY_MODEL)
         if reason is not None:
             return rows, reason
@@ -252,7 +258,37 @@ def main(
     if len(args) != 3:
         print("usage: python -m model_runs.probe OUT_DIR RUN7_DIR RUN6_DIR", file=sys.stderr)
         return 2
-    out_dir, run7_dir, run6_dir = Path(args[0]), Path(args[1]), Path(args[2])
+    return execute(
+        "model_runs.probe",
+        Path(args[0]),
+        env,
+        inner,
+        lambda: bodies(recorded_body(Path(args[1])), recorded_body(Path(args[2]))),
+        REPEATS,
+        MAX_REQUESTS,
+        MAX_DOLLARS,
+        summarize,
+    )
+
+
+Summarize = Callable[[list[dict[str, Any]], GuardedTransport, str | None], dict[str, Any]]
+
+
+def execute(
+    program: str,
+    out_dir: Path,
+    env: Mapping[str, str],
+    inner: httpx2.AsyncBaseTransport | None,
+    build_bodies: Callable[[], dict[str, Body]],
+    repeats: int,
+    max_requests: int,
+    max_dollars: float,
+    summary_of: Summarize,
+) -> int:
+    """One probe from its refusals to its files: it starts only with a clean
+    key, an output directory that does not exist, bodies that build, and a
+    plan within the request cap, and it writes nothing a check finds the key
+    or an API-assigned value in."""
     key = env.get("ANTHROPIC_API_KEY", "")
     refusal = None
     if not key:
@@ -262,42 +298,42 @@ def main(
     elif out_dir.exists():
         refusal = "OUT_DIR already exists"
     if refusal is not None:
-        print(f"model_runs.probe: not starting: {refusal}", file=sys.stderr)
+        print(f"{program}: not starting: {refusal}", file=sys.stderr)
         return 2
 
-    transport = GuardedTransport(inner or httpx2.AsyncHTTPTransport(), MAX_REQUESTS, MAX_DOLLARS)
+    transport = GuardedTransport(inner or httpx2.AsyncHTTPTransport(), max_requests, max_dollars)
     try:
         client = create_client(
             key,
             CLIENT_TIMEOUT_SECONDS,
             http_client=anthropic.DefaultAsyncHttpxClient(transport=transport),
         )
-        built = bodies(recorded_body(run7_dir), recorded_body(run6_dir))
+        built = build_bodies()
     except (ClientEnvironmentError, ValueError, OSError) as exc:
-        print(f"model_runs.probe: not starting: {exc}", file=sys.stderr)
+        print(f"{program}: not starting: {exc}", file=sys.stderr)
         return 2
-    if len(plan(list(built))) > MAX_REQUESTS:
-        print("model_runs.probe: not starting: the plan is over the request cap", file=sys.stderr)
+    if len(plan(list(built), repeats)) > max_requests:
+        print(f"{program}: not starting: the plan is over the request cap", file=sys.stderr)
         return 2
 
     async def run() -> tuple[list[dict[str, Any]], str | None]:
         try:
-            return await measure(transport, client, built)
+            return await measure(transport, client, built, repeats)
         finally:
             await client.close()
 
     rows, stopped = asyncio.run(run())
-    summary = summarize(rows, transport, stopped)
+    summary = summary_of(rows, transport, stopped)
     files, banned = build(rows, transport.exchanges)
     files["summary.json"] = json.dumps(summary, indent=2, sort_keys=True) + "\n"
     try:
         check(files, key, banned)
     except LeakError as exc:
-        print(f"model_runs.probe: nothing written: {exc}", file=sys.stderr)
+        print(f"{program}: nothing written: {exc}", file=sys.stderr)
         return 1
     write(out_dir, files)
     print(files["summary.json"], end="")
-    print(f"model_runs.probe: wrote {', '.join(sorted(files))} to {out_dir}")
+    print(f"{program}: wrote {', '.join(sorted(files))} to {out_dir}")
     return 1 if stopped else 0
 
 
