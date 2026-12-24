@@ -31,6 +31,18 @@ Revision 30a was accepted by the operator at `d281c7c` on 2026-12-23. Asked
 nothing else.
 Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
 accept".
+Revision 31a is drafted and is not yet accepted by the operator.
+Revision 31a corrects one sentence of revision 31 that contradicted
+itself. Section 11 named the opening line among the kinds of agent line
+the speech debug log holds, and in the same sentence defined a logged
+line as one handed to the socket's send queue. The opening line never
+is: it travels in the TwiML, before the call has a socket (6.2b, 6.7).
+- With the setting on, no log record holds the opening line. The log's
+  agent lines start at the first line handed to the send queue. Every
+  other line the agent speaks goes through that queue, so each has its
+  record, as revision 31 says.
+- Nothing else of revision 31 changes. With the setting off, no record
+  holds any part of a line the agent speaks, the opening line included.
 Revision 31 builds the speech debug setting that section 11 has named
 since the first revision and that no code has held. The operator heard
 narration on a live call and no recording holds it, because the server
@@ -42,6 +54,8 @@ off by default speech debug".
 - With it on, the log holds each caller utterance, each line the agent
   sends to be spoken with its kind, and each model answer's reply text
   with its attempt, whether or not the reply is then spoken (section 11).
+  Since revision 31a: each line but the opening line, which is not sent
+  on the call's socket.
 - The caller's words are logged as transcribed. A phone number or an
   address the caller says aloud is in the log, unmasked, for as long as
   the host keeps its logs. The setting is for a test call and is turned
@@ -1921,9 +1935,13 @@ I10. A text is sent only for a version that is confirmed and current, with
     - each caller utterance the call session takes, with its turn number
       and its text as Twilio transcribed it;
     - each line the agent sends to Twilio to be spoken, with its kind
-      (the opening line, a question, a price, the read-back, a model
-      reply and so on) and its text, in the order sent. "Sent" here
+      (a question, a price, the read-back, a model reply and so on)
+      and its text, in the order sent. "Sent" here
       is the moment the call hands the line to the socket's send queue.
+      The opening line has no record (revision 31a): it is fixed text
+      that travels in the TwiML before the call has a socket (6.2b,
+      6.7), so it is never handed to that queue, and the log's agent
+      lines start at the first line that is.
       The record is written then, not when the line is heard: a line
       the caller interrupts is in the log in full, and so is a line
       still in the queue when the socket closes, which Twilio never
@@ -3415,7 +3433,9 @@ The contract is met when all of the following exist and pass.
     (b) On. The same call with the variable `1` writes one record for
     each caller utterance, one for each line sent to be spoken, in the
     order sent and with its kind, and one for each model answer with its
-    turn and attempt. Every one of them carries the `callSid`. An answer
+    turn and attempt. Every one of them carries the `callSid`. No record
+    has the opening kind or holds the opening line's text (revision
+    31a). An answer
     whose reply is not spoken (a reply beside an accepted change) still
     has its record, and no agent line of the model-reply kind follows it.
     An answer with no reply text writes "no reply text". An answer that
