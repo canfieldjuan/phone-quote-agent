@@ -467,6 +467,8 @@ def test_every_speech_record_reaches_the_processs_output():
     does not reach the output; the proposal outcome, an info line, is the
     control for that."""
     output = child(debug_speech="1")
+    # Item 30 (g): the start line is written at start, before any call's line.
+    assert "speech debug logging is on" in output[0]
     prefix = f"callSid {CALL}: "
     assert [line for line in output if "speech debug logging is on" in line] == [
         "speech debug logging is on: callers' words, the agent's lines and "
