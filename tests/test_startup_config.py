@@ -344,3 +344,26 @@ def test_a_watchdog_base_that_is_not_positive_seconds_refuses_to_start(raw):
 def test_a_watchdog_rate_that_is_not_seconds_refuses_to_start(raw):
     with pytest.raises(ConfigError, match="PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER"):
         load_config(_env(PHONE_QUOTE_WATCHDOG_SECONDS_PER_CHARACTER=raw))
+
+
+# --- the speech debug setting (section 11, section 12 item 30 (d)) --------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "setting"),
+    [(None, False), ("", False), ("0", False), ("1", True)],
+    ids=["unset", "empty", "zero", "one"],
+)
+def test_the_speech_debug_setting_is_on_only_for_one(value, setting):
+    assert load_config(_env(PHONE_QUOTE_DEBUG_SPEECH=value)).debug_speech is setting
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["true", "on", "yes", "2", "11", " 1", "1 ", "00", "01", "-1", "1\n", "１", "False", "off"],
+)
+def test_any_other_speech_debug_value_refuses_to_start(value):
+    with pytest.raises(ConfigError) as refused:
+        load_config(_env(PHONE_QUOTE_DEBUG_SPEECH=value))
+    # The same text whatever the value, so the error repeats none of it.
+    assert str(refused.value) == "PHONE_QUOTE_DEBUG_SPEECH must be 1, 0 or empty"

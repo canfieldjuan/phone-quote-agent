@@ -65,6 +65,28 @@ first deploy showed it: the build succeeded, then the log read
 `phone-quote-agent: not starting: TWILIO_AUTH_TOKEN is not set` and the process
 exited with status 2.
 
+## Speech debug logging, for a test call
+
+Off unless set. With `PHONE_QUOTE_DEBUG_SPEECH` set to `1`, the service's log
+holds what each caller says, each line the agent sends to be spoken, and each
+model reply, whether or not it was spoken (contract section 11). It records
+every call made while it is on, and a phone number or an address a caller says
+aloud is in the log as spoken, for as long as Render keeps its logs. The
+opening line is not in it: Twilio speaks that from the TwiML.
+
+To turn it on, the operator, in the dashboard's Environment page:
+
+1. Add `PHONE_QUOTE_DEBUG_SPEECH` with the value `1` and save.
+2. Deploy by hand, when no call is live. The setting is read once, at start.
+3. Check the log's first lines for
+   `speech debug logging is on: callers' words, the agent's lines and the model's reply text are written to the log`.
+4. Make the test call and read the lines that start with `callSid`.
+
+To turn it off, delete the variable, or set it to `0`, and deploy again. The
+start line above is then absent. Any other value, such as `true`, stops the
+process at start with
+`phone-quote-agent: not starting: PHONE_QUOTE_DEBUG_SPEECH must be 1, 0 or empty`.
+
 ## Pointing the number at it
 
 In the Twilio console, the phone number's voice configuration: "A call comes
