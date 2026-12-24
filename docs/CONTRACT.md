@@ -29,7 +29,8 @@ I accept revision 30".
 Revision 30a was accepted by the operator at `d281c7c` on 2026-12-23. Asked
 "Do you accept revision 30a?", he typed "Ues", a typo for "Yes", and
 nothing else.
-Revision 31 is drafted and is not yet accepted by the operator.
+Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
+accept".
 Revision 31 builds the speech debug setting that section 11 has named
 since the first revision and that no code has held. The operator heard
 narration on a live call and no recording holds it, because the server
