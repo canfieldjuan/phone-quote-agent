@@ -31,7 +31,8 @@ Revision 30a was accepted by the operator at `d281c7c` on 2026-12-23. Asked
 nothing else.
 Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
 accept".
-Revision 31a is drafted and is not yet accepted by the operator.
+Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
+I accept".
 Revision 31a corrects one sentence of revision 31 that contradicted
 itself. Section 11 named the opening line among the kinds of agent line
 the speech debug log holds, and in the same sentence defined a logged
