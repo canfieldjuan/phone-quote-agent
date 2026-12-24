@@ -9,6 +9,11 @@ socket closes. A model adapter that finishes anyway is discarded by the call
 session, which has ended (section 8).
 
 The handshake signature is checked before this runs (`web.py`).
+
+With the speech debug setting on (section 11) the call's log also holds the
+caller's words, each line sent to be spoken and each model answer's reply
+text. The setting only adds log lines: what is sent, asked and held is the
+same with it off.
 """
 
 from __future__ import annotations
@@ -118,10 +123,17 @@ class _Call:
     """One call's state: its session, event loop, writer, timers and model requests."""
 
     def __init__(
-        self, socket: Socket, call_sid: str, menu: Menu, timing: Timing, model: Model
+        self,
+        socket: Socket,
+        call_sid: str,
+        menu: Menu,
+        timing: Timing,
+        model: Model,
+        debug_speech: bool,
     ) -> None:
         self._socket = socket
         self._model = model
+        self._debug_speech = debug_speech
         self._reply_deadline = timing.reply_deadline_seconds
         self.log = CallLog(log, call_sid)  # every line about this call (section 11)
         self._send_failed = False
@@ -140,9 +152,19 @@ class _Call:
 
     def _carry_out(self, effect: Effect) -> None:
         match effect:
-            case Say() | EndCall():
+            case Say(kind=kind, text=text):
+                if self._debug_speech:
+                    # Written at the hand-over to the send queue, so the lines
+                    # are in the order sent, heard in full or not.
+                    self.log.warning("agent line (%s): %s", kind.value, text)
                 self._send(outbound(effect))
-            case RequestModel():
+            case EndCall():
+                self._send(outbound(effect))
+            case RequestModel(turn=turn, attempt=attempt, caller_text=caller_text):
+                if self._debug_speech and attempt == 1:
+                    # The session asks attempt 1 once for each utterance it
+                    # takes, and only then; attempt 2 repeats the same words.
+                    self.log.warning("turn %d caller said: %s", turn, caller_text)
                 self._ask(effect)
             case ProposalResult(turn=turn, index=index, accepted=accepted, reason=reason):
                 outcome = "accepted" if accepted else f"rejected: {reason}"
@@ -195,6 +217,15 @@ class _Call:
             # it: the result of a request past its deadline never reaches the call.
             self.log.warning("model request cancelled at its reply deadline")
             return
+        if self._debug_speech:
+            # Every answer within its deadline, spoken later or not. The
+            # answer holds no thinking: the adapter keeps none of it.
+            if answer.reply_text:
+                self.log.warning(
+                    "turn %d attempt %d model reply text: %s", turn, attempt, answer.reply_text
+                )
+            else:
+                self.log.warning("turn %d attempt %d model answer: no reply text", turn, attempt)
         self.post(lambda s: s.on_model_result(turn, attempt, answer.proposals, answer.reply_text))
 
     async def close(self) -> None:
@@ -216,10 +247,13 @@ class _Call:
 class Relay:
     """Every call on this process, keyed by `callSid` (section 8)."""
 
-    def __init__(self, menu: Menu, timing: Timing, model: Model) -> None:
+    def __init__(
+        self, menu: Menu, timing: Timing, model: Model, *, debug_speech: bool = False
+    ) -> None:
         self._menu = menu
         self._timing = timing
         self._model = model
+        self._debug_speech = debug_speech  # off unless the configuration turns it on
         self._calls: dict[str, _Call] = {}
 
     def has_call(self, call_sid: str) -> bool:
@@ -244,7 +278,7 @@ class Relay:
             CallLog(log, call_sid).warning("socket closed: its callSid already has call state")
             await socket.close(CLOSE_REFUSED)
             return
-        call = _Call(socket, call_sid, self._menu, self._timing, self._model)
+        call = _Call(socket, call_sid, self._menu, self._timing, self._model, self._debug_speech)
         self._calls[call_sid] = call
         try:
             call.start()

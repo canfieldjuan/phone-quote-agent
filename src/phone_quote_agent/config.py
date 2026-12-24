@@ -4,7 +4,8 @@ Contract section 7: without the Twilio auth token or the model API key the
 process refuses to start, and so it does with a model the adapter has no
 request settings for. The reply deadline is configuration with no default in
 code. Section 3: the menu is a configuration file. Section 11: secrets come
-from the environment and no error message repeats a configured value.
+from the environment and no error message repeats a configured value. The
+speech debug setting of section 11 is read here too: on, off, or no start.
 """
 
 from __future__ import annotations
@@ -30,6 +31,12 @@ RELAY_PATH = "/relay"
 
 DEFAULT_LISTEN_HOST = "127.0.0.1"
 DEFAULT_LISTEN_PORT = 8080
+
+# Section 11, the speech debug setting: every value the variable may hold.
+# Unset reads as empty. Any other value has no safe reading: taken as off it
+# hides a setting the operator meant to turn on, and taken as on it logs
+# callers' words the operator may have meant to keep out.
+_DEBUG_SPEECH = {"": False, "0": False, "1": True}
 
 # One DNS label: lower-case letters, digits and inner hyphens, 1 to 63 characters.
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -66,6 +73,7 @@ class Config:
     menu_path: Path
     timing: Timing
     model: ModelConfig
+    debug_speech: bool  # section 11: caller, agent and model words in the log
 
     @property
     def voice_url(self) -> str:
@@ -130,7 +138,16 @@ def load_config(env: Mapping[str, str]) -> Config:
             primary=_model(env, "PHONE_QUOTE_PRIMARY_MODEL", DEFAULT_PRIMARY_MODEL),
             fallback=_model(env, "PHONE_QUOTE_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
         ),
+        debug_speech=_debug_speech(env.get("PHONE_QUOTE_DEBUG_SPEECH", "")),
     )
+
+
+def _debug_speech(raw: str) -> bool:
+    setting = _DEBUG_SPEECH.get(raw)
+    if setting is None:
+        # The same text for every refused value, so it repeats none of it.
+        raise ConfigError("PHONE_QUOTE_DEBUG_SPEECH must be 1, 0 or empty")
+    return setting
 
 
 def _model(env: Mapping[str, str], name: str, default: str) -> str:
