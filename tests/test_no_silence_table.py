@@ -104,6 +104,7 @@ RESPONSES = {
     "caller_asked": lambda v: ([RequestHandoff("caller_asked")], None),
     "off-menu alone": lambda v: ([DeclineOffMenu()], None),
     "vehicle change": lambda v: ([SetVehicleClass("truck")], None),
+    "package change": lambda v: ([SetPackage("full")], None),
 }
 
 QUESTIONS = (
@@ -114,6 +115,8 @@ QUESTIONS = (
     K.ADD_ON_PRICE_LINE,
     K.READ_BACK,
     K.CONFIRM_QUESTION,
+    # "Would you like to change anything, or are you all set?"
+    K.CONFIRMATION,
 )
 
 
@@ -156,6 +159,7 @@ TABLE = {
         "caller_asked": ("no_one_available + ask_vehicle", "collecting"),
         "off-menu alone": ("off_menu + ask_vehicle", "collecting"),
         "vehicle change": ("change_acknowledged + ask_package", "collecting"),
+        "package change": ("change_acknowledged + ask_vehicle", "collecting"),
     },
     "vehicle only": {
         "reply that asks": ("asks", "collecting"),
@@ -168,6 +172,7 @@ TABLE = {
         "caller_asked": ("no_one_available + ask_package", "collecting"),
         "off-menu alone": ("off_menu + ask_package", "collecting"),
         "vehicle change": ("change_acknowledged + ask_package", "collecting"),
+        "package change": ("price_line", "collecting"),
     },
     "price line asked": {
         "reply that asks": ("asks", "collecting"),
@@ -180,6 +185,7 @@ TABLE = {
         "caller_asked": ("no_one_available + ask_add_ons", "collecting"),
         "off-menu alone": ("off_menu + ask_add_ons", "collecting"),
         "vehicle change": ("price_line", "collecting"),
+        "package change": ("price_line", "collecting"),
     },
     "add-on question asked": {
         "reply that asks": ("asks", "collecting"),
@@ -192,6 +198,7 @@ TABLE = {
         "caller_asked": ("no_one_available + read_back", "read_back"),
         "off-menu alone": ("off_menu + read_back", "read_back"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "held, COLLECTING": {
         "reply that asks": ("asks", "collecting"),
@@ -204,6 +211,7 @@ TABLE = {
         "caller_asked": ("no_one_available + read_back", "read_back"),
         "off-menu alone": ("off_menu + read_back", "read_back"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "held, READ_BACK": {
         "reply that asks": ("asks", "read_back"),
@@ -216,6 +224,7 @@ TABLE = {
         "caller_asked": ("no_one_available + confirm_question", "read_back"),
         "off-menu alone": ("off_menu + confirm_question", "read_back"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "held, CONFIRMED": {
         "reply that asks": ("asks", "confirmed"),
@@ -228,6 +237,7 @@ TABLE = {
         "caller_asked": ("no_one_available", "confirmed"),
         "off-menu alone": ("off_menu", "confirmed"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "line unanswered, COLLECTING": {
         "reply that asks": ("asks", "collecting"),
@@ -240,6 +250,7 @@ TABLE = {
         "caller_asked": ("no_one_available + read_back", "read_back"),
         "off-menu alone": ("off_menu + read_back", "read_back"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "line unanswered, CONFIRMED": {
         "reply that asks": ("asks", "confirmed"),
@@ -252,6 +263,7 @@ TABLE = {
         "caller_asked": ("no_one_available", "confirmed"),
         "off-menu alone": ("off_menu", "confirmed"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "READ_BACK": {
         "reply that asks": ("asks", "read_back"),
@@ -264,6 +276,7 @@ TABLE = {
         "caller_asked": ("no_one_available", "read_back"),
         "off-menu alone": ("off_menu", "read_back"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
     "CONFIRMED": {
         "reply that asks": ("asks", "confirmed"),
@@ -276,6 +289,7 @@ TABLE = {
         "caller_asked": ("no_one_available", "confirmed"),
         "off-menu alone": ("off_menu", "confirmed"),
         "vehicle change": ("read_back", "read_back"),
+        "package change": ("read_back", "read_back"),
     },
 }
 
@@ -289,6 +303,7 @@ SETTLED = {
     ("held, COLLECTING", "caller_asked"): ("read_back", True),
     ("held, COLLECTING", "off-menu alone"): ("read_back", True),
     ("held, COLLECTING", "vehicle change"): ("read_back", True),
+    ("held, COLLECTING", "package change"): ("read_back", True),
     ("held, READ_BACK", "reply that does not"): ("confirm_question", True),
     ("held, READ_BACK", "nothing"): ("confirm_question", True),
     ("held, READ_BACK", "confirm"): ("confirm_question", True),
@@ -296,26 +311,31 @@ SETTLED = {
     ("held, READ_BACK", "caller_asked"): ("confirm_question", True),
     ("held, READ_BACK", "off-menu alone"): ("confirm_question", True),
     ("held, READ_BACK", "vehicle change"): ("read_back", True),
+    ("held, READ_BACK", "package change"): ("read_back", True),
     ("held, CONFIRMED", "reply that does not"): ("asks", False),
-    ("held, CONFIRMED", "nothing"): ("asks", False),
-    ("held, CONFIRMED", "confirm"): ("asks", False),
+    ("held, CONFIRMED", "nothing"): ("confirmation", False),
+    ("held, CONFIRMED", "confirm"): ("confirmation", False),
     ("held, CONFIRMED", "add, priced"): ("read_back", True),
     ("held, CONFIRMED", "caller_asked"): ("asks", False),
     ("held, CONFIRMED", "off-menu alone"): ("asks", False),
     ("held, CONFIRMED", "vehicle change"): ("read_back", True),
+    ("held, CONFIRMED", "package change"): ("read_back", True),
     ("line unanswered, COLLECTING", "reply that does not"): ("read_back", True),
     ("line unanswered, COLLECTING", "nothing"): ("read_back", True),
     ("line unanswered, COLLECTING", "add, priced"): ("read_back", True),
     ("line unanswered, COLLECTING", "caller_asked"): ("read_back", True),
     ("line unanswered, COLLECTING", "off-menu alone"): ("read_back", True),
     ("line unanswered, COLLECTING", "vehicle change"): ("read_back", True),
+    ("line unanswered, COLLECTING", "package change"): ("read_back", True),
     ("line unanswered, CONFIRMED", "reply that does not"): ("add_on_price_line", False),
-    ("line unanswered, CONFIRMED", "nothing"): ("add_on_price_line", False),
+    ("line unanswered, CONFIRMED", "nothing"): ("confirmation", False),
     ("line unanswered, CONFIRMED", "add, priced"): ("read_back", True),
     ("line unanswered, CONFIRMED", "caller_asked"): ("add_on_price_line", False),
     ("line unanswered, CONFIRMED", "off-menu alone"): ("add_on_price_line", False),
     ("line unanswered, CONFIRMED", "vehicle change"): ("read_back", True),
+    ("line unanswered, CONFIRMED", "package change"): ("read_back", True),
 }
+
 
 CELLS = [(state, response) for state in STATES for response in RESPONSES]
 
@@ -324,11 +344,11 @@ def test_the_table_names_every_state_and_every_response():
     assert set(TABLE) == set(STATES) and len(STATES) == 11
     for state, row in TABLE.items():
         assert set(row) == set(RESPONSES), state
-    assert len(RESPONSES) == 10 and len(CELLS) == 110
+    assert len(RESPONSES) == 11 and len(CELLS) == 121
     assert set(SETTLED) <= set(CELLS)
 
 
-@pytest.mark.parametrize(("state", "response"), CELLS, ids=" | ".join)
+@pytest.mark.parametrize(("state", "response"), CELLS, ids=[" | ".join(cell) for cell in CELLS])
 def test_no_response_is_answered_with_silence_and_each_leaves_the_state_named(state, response):
     lines, after, settled, last, confirms = walk(state, response)
     assert lines, "nothing was sent"
@@ -347,10 +367,28 @@ def test_a_yes_confirms_only_after_the_read_backs_or_the_confirm_question():
         assert confirms == (after == State.READ_BACK.value), (state, response)
         if confirms:
             assert last in (K.READ_BACK.value, K.CONFIRM_QUESTION.value), (state, response)
-    # Both kinds of last question occur, and both states that do not confirm.
+    # Both kinds of last question occur, and each question that does not confirm.
     assert {last for last, _ in SETTLED.values()} == {
         "read_back",
         "confirm_question",
         "asks",
         "add_on_price_line",
+        "confirmation",
     }
+
+
+ADDED = "Great, I've added it."
+
+
+@pytest.mark.parametrize("state", [s for s in STATES if s.startswith(("held", "line unanswered"))])
+def test_a_confirm_beside_a_reply_is_heard_as_the_confirm_alone(state):
+    """A yes to the other question sent as `confirm`, with a reply that says
+    something was added: the reply is neither spoken nor shown to the model,
+    and the caller hears what the cell for `confirm` names."""
+    call = STATES[state]()
+    says = call.turn([Confirm(call.session.version)], ADDED)
+    assert says, "nothing was sent"
+    assert all(ADDED not in s.text for s in call.sent)
+    assert all(ADDED not in getattr(event, "text", "") for event in call.session.view)
+    assert " + ".join(s.kind.value for s in says) == TABLE[state]["confirm"][0]
+    assert call.session.state.value == TABLE[state]["confirm"][1]
