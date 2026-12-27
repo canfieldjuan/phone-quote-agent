@@ -699,7 +699,7 @@ and, since revision 33, `price_line` (`open`, `asked`, `settled`; starts
 empty when no add-on price line is unanswered; 6.3), `priced` (the
 set of add-on ids whose price has been spoken; 6.3), `held` (true
 after a reply of the model's that asked the caller something; 6.3) and
-`quote_asked` (true while the last question the caller was sent is the
+`quote_asked` (true while the last question the caller heard is the
 quote's own: the read-back's or the confirm question; starts false;
 6.3, "A yes to another question").
 
@@ -1483,11 +1483,41 @@ proposals are answered by the add-on price line and not as before:
   not in `priced`. It is **held back**: the quote does not change, and
   its outcome tells the model that the price was told first and nothing
   was added.
-- an accepted `say_price(id)` for an add-on the selection does not hold.
-  No separate price answer is spoken for it.
-An `add_add_on` for an add-on in `priced` is applied as before. The
-test is the selection before the response, so it does not depend on
-the order of a response's proposals. When the selection was not
+- an accepted `say_price(id)` for an add-on the selection holds neither
+  before the response nor once the response's changes are applied. No
+  separate price answer is spoken for it.
+An `add_add_on` for an add-on in `priced` is applied as before.
+
+**Two proposals in one response.** Only completeness is read before
+the response. Everything else is read so that the order of a
+response's proposals does not matter:
+- Whether the quote holds an add-on, for `say_price`, is read both
+  before the response and after its changes. `say_price(id)` beside an
+  applied `add_add_on(id)`, in either order, gets the plain price
+  answer and then the read-back: the add-on is in the quote, so the
+  caller is not asked whether to include it. `say_price(id)` beside
+  `remove_add_on(id)` gets the plain price answer too: they asked what
+  the thing they dropped cost. Beside a held-back `add_add_on(id)` it
+  is one entry in the add-on price line, not two.
+- `priced` is read as the response's vehicle class leaves it. A
+  response that changes the vehicle class empties `priced` before any
+  of its proposals is tested, wherever the change stands among them.
+  So "make it an SUV and add the clay bar" holds the add-on back and
+  the add-on price line states it at the SUV's price, in either order.
+- A response that causes the add-on price line settles `add_on_offer`
+  for the whole response (6.2 rule 2), so a vehicle class or package
+  change beside it does not put `price_line` back to `open`: the
+  add-on price line states the amount and the total of the changed
+  quote.
+- An applied add or removal beside a held-back add or a price question
+  for another add-on: the change is applied, the add-on price line is
+  the response's last speech with the total of the changed quote plus
+  that add-on, the state is `COLLECTING` (6.2 rule 1), and the
+  read-back follows the caller's answer.
+- `confirm` beside each of these is ruled by 6.2 rules 1 and 5: beside
+  an applied change, the change cancels it or makes its version stale;
+  beside the add-on price line it is rejected; beside a plain price
+  answer it confirms, price answer first. When the selection was not
 complete before the response, nothing is held back, also in the
 response that completes it ("an SUV, the exterior detail and a clay
 bar" in one answer): the add-on is applied, `add_on_offer` stays `open`
@@ -1625,7 +1655,7 @@ without the add-on.
     question is emptied and the next bullets apply, so a model that
     keeps sending `confirm` cannot loop the caller;
   - otherwise in `READ_BACK(v)`, the confirm question, so the next yes
-    is a yes to the quote;
+    is a yes to the quote (the next bullet is the whole rule there);
   - otherwise in `COLLECTING`, what 6.2 rule 2 makes due: the price
     line, the add-on question or the read-back;
   - otherwise in `CONFIRMED(v)`, the confirmation line of 6.3 with the
@@ -1636,6 +1666,20 @@ without the add-on.
   A response with such a rejected `confirm` and an accepted change
   follows the rules for a change: its reply text is not spoken and the
   read-back follows.
+- **Any rejected `confirm` in `READ_BACK(v)`.** One rule, in place of
+  a list of reasons: in `READ_BACK(v)`, a response whose `confirm` is
+  rejected for any reason of 6.2 rule 5, with no accepted proposal that
+  changes the quote and no add-on price line, has its reply text
+  dropped, and the confirm question is its last speech, after any
+  price answer or fixed line of its other proposals. No rejected
+  `confirm` there leaves a reply that says something was confirmed or
+  added. This covers the caller who starts "ok yes" before the confirm
+  question ends while it still plays in full with no interrupt:
+  `quote_asked` is true by then, the `confirm` fails only the
+  eligibility point, and without this rule "Great, I've added it."
+  would be spoken with no question after it. It also covers a stale
+  version, a version never read, and the plain early yes after a
+  read-back with reply text beside it, which revision 32 left spoken.
 - **The all-set line after another question.** In `CONFIRMED(v)`, a
   response that ends a hold or empties the add-on price question, and
   for which the all-set line would be spoken (6.3, no silence), gets
@@ -1712,7 +1756,12 @@ are new.
 - Each of the two is spoken for every response that meets the
   condition. A response with spoken reply text, a price answer or a fixed
   line of its own, the no-one-available line included (6.6), gets
-  neither.
+  neither, with the exceptions revision 33 makes in "A yes to another
+  question", below: in `READ_BACK(v)` the confirm question also follows
+  such speech when the quote's question was not the last one heard, and
+  whenever the response's `confirm` was rejected; and in `CONFIRMED(v)`
+  the confirmation line takes the all-set line's place after another
+  question.
 - The model's input gets a note of each in the model's voice, and the
   model view records each by its kind, as it does the other fixed lines.
   No recorded situation holds a response that meets the condition in
@@ -2501,7 +2550,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | With the quote complete, an add-on is added only after its price has been spoken (6.3, revision 33) | One more turn for a caller who names an add-on: they hear the price and the new total and are asked | The operator's feedback: an add-on doubled the quote before the caller heard what it cost. An add-on named before the quote is complete, or in the answer that completes it, is not held back, because the price line then states it |
 | No confirmation is accepted while an add-on price line is unanswered or after a reply of the model's that asked something, and an add-on price line asked after a read-back sends the call back to `COLLECTING` (6.3, revision 33) | After a "no" to an add-on the caller hears the read-back a second time. After a question of the model's in `READ_BACK`, a yes gets the confirm question and one more turn | A "yes" to another question would otherwise confirm the quote without the add-on, with the old total in the snapshot. The oversight review drove that path on the code of revision 31 |
 | Nothing that 6.2 rule 2 makes due is spoken after a reply of the model's that asks something (6.3, revision 33) | The price line, the add-on question or the read-back comes one turn later | Two questions at once, and a read-back's question on top of the model's lets a yes confirm the wrong thing. It takes the place of revision 22's instruction to the model |
-| A confirmation is accepted only when the last question the caller was sent is the quote's own (6.2 rule 5, revision 33) | After a reply of the model's that asks something, or an add-on price line, the caller is asked about the quote once more before a yes confirms it: one more turn | A bare yes cannot be told apart by the model. The oversight review drove a yes to "Would you like that added?" that confirmed the quote without the add-on, and in `CONFIRMED` a reply saying it was added when it was not. Revision 22's lighter rule told the model not to ask at two points of the call; it does not cover a question the model asks anywhere else, or the add-on price line, which is the call session's own |
+| A confirmation is accepted only when the last question the caller heard, played in full, is the quote's own (6.2 rule 5, revision 33) | After a reply of the model's that asks something, or an add-on price line, the caller is asked about the quote once more before a yes confirms it: one more turn | A bare yes cannot be told apart by the model. The oversight review drove a yes to "Would you like that added?" that confirmed the quote without the add-on, and in `CONFIRMED` a reply saying it was added when it was not. Revision 22's lighter rule told the model not to ask at two points of the call; it does not cover a question the model asks anywhere else, or the add-on price line, which is the call session's own |
 | A `confirm` is rejected when its own response causes the add-on price line (6.2 rule 5, revision 33) | "Yes, and how much is clay bar?" does not confirm; after a "no" to the add-on the caller hears the read-back once more | Two lines would each end with a question, and a snapshot would be taken of a quote the caller may be about to change |
 | The price line comes before the add-on question (6.2 rule 2, revision 33) | One more turn before add-ons are offered | The operator's feedback: the caller should know the base price before being offered more. It is not a gate: any answer moves on |
 | The add-on question is asked once per call, when the quote first becomes complete (6.2 rule 2) | A caller who changes the package later is not offered add-ons again | The caller has already heard the list. Asking again at every change would repeat it in a call where the caller may change their mind several times |
@@ -4309,6 +4358,32 @@ The contract is met when all of the following exist and pass.
     is the one line spoken, the state is `COLLECTING`, and after a
     "no" the read-back of `v` is spoken again. `confirm(v)` with
     `say_price` of the package still confirms, price answer first.
+    (e6) Any rejected `confirm` in `READ_BACK(v)`. The confirm
+    question re-asked after a hold; caller activity arrives before its
+    speech end; it is played in full with no interrupt; the final
+    `prompt` and then `confirm(v)` with the reply "Great, I've added
+    it." The `confirm` is rejected as begun early, the reply is not
+    spoken or recorded, and the confirm question is spoken. The same
+    reply beside a `confirm` of a stale version, of a version never
+    read, and beside a plain early yes after a read-back. A `confirm`
+    rejected beside a `say_price` of the package: the price answer,
+    then the confirm question, and no reply.
+    (e7) Two proposals in one response, each pair in both orders, from
+    `READ_BACK(v)` with the quote complete: `say_price(id)` with an
+    applied `add_add_on(id)` for a priced add-on (the plain price
+    answer, the read-back of the new version, no add-on price line,
+    and a "no" cannot leave an add-on the caller was asked about);
+    `say_price(id)` with `remove_add_on(id)` (the plain price answer,
+    the read-back); `say_price(id)` with a held-back `add_add_on(id)`
+    (one add-on price line naming it once); a vehicle class change
+    with `add_add_on(id)` for an add-on priced at the old class (held
+    back, the line at the new class's amount); a package change with a
+    held-back add while the price line is `asked` (the add-on price
+    line, `price_line` not reopened); an applied add with a held-back
+    add of another (applied, then the line with the new total); an
+    applied removal with `say_price` of another add-on (the same);
+    two held-back adds (one line, no total); and `confirm` with each
+    of add, removal, `say_price` and a class or package change.
     (f) No silence. The table of state by response in the pull request
     is walked in a test: for each state (nothing selected, vehicle
     only, price line asked, add-on question asked, held in `COLLECTING`,
@@ -4358,7 +4433,11 @@ The contract is met when all of the following exist and pass.
     `confirm` accepted beside a `say_price` that causes the add-on
     price line, once for each order; beside a held-back add, once for
     each order; `confirm` rejected beside a `say_price` of the
-    package.
+    package; the reply spoken beside a `confirm` rejected as begun
+    early; no confirm question after it; the add-on price line for an
+    add-on the response adds; for one it removes; `priced` not emptied
+    for a proposal that stands before the class change; `price_line`
+    reopened by a change beside an add-on price line.
     (i) The model run. Every request changes (the system prompt changes
     listed in 6.3, "The system prompt"), so the run is made again whole, on
     the operator's go, once for this revision, revision 32's part B
@@ -4409,7 +4488,13 @@ The contract is met when all of the following exist and pass.
       was replaced by item 24 (c), and so now by the line above.
     - Item 31 (d2): in `CONFIRMED`, where a hold ends or the add-on
       price question is emptied, the confirmation line takes the
-      all-set line's place (32 (e4)). Elsewhere it stands.
+      all-set line's place (32 (e4)). In `READ_BACK`, the confirm
+      question also follows a spoken reply, a price answer or a fixed
+      line when the quote's question was not the last one heard
+      (32 (e3)), and follows every rejected `confirm` (32 (e6)). Where
+      neither holds it stands.
+    - Item 31 (c): after a rejected `confirm` in `READ_BACK` the reply
+      text beside it is no longer spoken (32 (e6)).
     - Item 31 (a): "In a response that also holds a `say_price`, the
       price answer is sent first and the confirmation line last"
       stands for a `say_price` of a package or of an add-on the quote
