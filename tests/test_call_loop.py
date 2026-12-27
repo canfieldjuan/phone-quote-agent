@@ -280,28 +280,40 @@ def test_read_back_waits_for_the_retry(rig):
     rig.final("Full detail.")
     rig.clock.advance(DEADLINE)
     rig.hear(ONE_MOMENT)
-    # The add-on question takes the read-back's place (6.2 rule 2), so it is
-    # the one that waits for this retry.
-    assert rig.says(SpeechKind.ASK_ADD_ONS) == []
+    # The price line takes the read-back's place (6.2 rule 2), so it is the
+    # one that waits for this retry. The add-on question and the read-back
+    # each wait for theirs.
+    assert rig.says(SpeechKind.PRICE_LINE) == []
     rig.result(2, 2, [SetPackage("full")])
+    (price,) = rig.says(SpeechKind.PRICE_LINE)
+    rig.hear(price.text)
+    rig.final("Sounds good.")
+    rig.clock.advance(DEADLINE)
+    rig.hear(ONE_MOMENT)
+    assert rig.says(SpeechKind.ASK_ADD_ONS) == []
+    rig.result(3, 2, [])
     (question,) = rig.says(SpeechKind.ASK_ADD_ONS)
     rig.hear(question.text)
     rig.final("No, that's all.")
     rig.clock.advance(DEADLINE)
     rig.hear(ONE_MOMENT)
     assert rig.says(SpeechKind.READ_BACK) == []
-    rig.result(3, 2, [])
+    rig.result(4, 2, [])
     assert len(rig.says(SpeechKind.READ_BACK)) == 1
 
 
 def _to_read_back(rig):
-    """A sedan and the full package, the add-on question heard and answered."""
+    """A sedan and the full package, the price line and the add-on question
+    each heard and answered."""
     rig.hear(OPENING)
     rig.final("A sedan, full detail.")
     rig.result(1, 1, [SetVehicleClass("sedan"), SetPackage("full")])
+    rig.hear(rig.says(SpeechKind.PRICE_LINE)[-1].text)
+    rig.final("Sounds good.")
+    rig.result(2, 1, [])
     rig.hear(rig.says(SpeechKind.ASK_ADD_ONS)[-1].text)
     rig.final("No, that's all.")
-    rig.result(2, 1, [])
+    rig.result(3, 1, [])
 
 
 def test_speech_watchdog_fires_through_the_loop_and_the_read_back_repeats(rig):

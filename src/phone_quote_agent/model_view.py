@@ -143,10 +143,17 @@ class PriceSpoken:
 @dataclass(frozen=True, slots=True)
 class AddOnsOffered:
     """The add-on question was sent (6.2 rule 2). `add_ons` are the menu ids it
-    offered, in menu order: each add-on the selection did not hold. `held` is
-    the selection its opening sentence acknowledged (revision 28)."""
+    offered, in the order of the menu's offer list for the package: each one
+    the selection did not hold. Its total is not recorded."""
 
     add_ons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PriceLineSpoken:
+    """The price line was sent (6.2 rule 2, revision 33). `held` is the
+    complete selection whose price it stated. No amount is recorded."""
+
     held: SelectionView
 
 
@@ -169,6 +176,7 @@ ViewEvent = (
     | QuoteConfirmed
     | PriceSpoken
     | AddOnsOffered
+    | PriceLineSpoken
     | ChangeAcknowledged
 )
 

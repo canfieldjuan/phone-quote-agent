@@ -106,8 +106,19 @@ def test_a_question_asked_while_the_quote_is_incomplete_holds_nothing():
     says = call.turn([], "Sure. Which one would you like?")
     assert kinds(says) == [K.MODEL_REPLY]
     assert not call.session.held
-    # The package completes the quote and the add-on question follows at once.
-    assert kinds(call.turn([SetPackage("exterior")])) == [K.ASK_ADD_ONS]
+    # The package completes the quote and the price line follows at once.
+    assert kinds(call.turn([SetPackage("exterior")])) == [K.PRICE_LINE]
+
+
+def test_a_reply_that_asks_after_the_price_line_holds_the_add_on_question():
+    call = Call().at_price_line()
+    assert heard(call.turn([], ASKS)) == [(K.MODEL_REPLY, ASKS)]
+    assert call.session.held
+    assert K.ASK_ADD_ONS not in kinds(call.sent)
+    says = call.turn([Confirm(call.session.version)], ADDED)
+    assert call.results(1) == [(False, Reason.ANOTHER_QUESTION)]
+    assert kinds(says) == [K.ASK_ADD_ONS]
+    assert not said_or_shown(call, ADDED)
 
 
 def test_the_hold_ends_only_for_a_turn_that_began_after_the_reply_was_sent():

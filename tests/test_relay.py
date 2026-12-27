@@ -155,18 +155,28 @@ def test_a_call_runs_from_setup_to_the_read_back(menu, caplog):
         proposals = [SetVehicleClass("boat"), SetVehicleClass("sedan"), SetPackage("full")]
         model.pending[0].set_result(ModelAnswer(proposals, None))
         await settle()
-        # The quote is complete for the first time: the add-on question, in the
-        # read-back's place (6.2 rule 2). The caller answers it.
-        [question] = socket.sent
-        assert question["token"].startswith(
-            "Got it, the full detail for your sedan. We also offer "
+        # The quote is complete for the first time: the price line, then the
+        # add-on question, each in the read-back's place (6.2 rule 2). The
+        # caller answers each.
+        [price] = socket.sent
+        assert price["token"] == (
+            "Got it. The full detail for your sedan is one hundred forty dollars. "
+            "How does that sound?"
         )
-        socket.push(played(question["token"]), AGENT_OFF, prompt("No, that's all."))
+        socket.push(played(price["token"]), AGENT_OFF, prompt("Sounds good."))
         await settle()
         model.pending[1].set_result(ModelAnswer([], None))
         await settle()
+        question = socket.sent[-1]
+        assert question["token"].startswith(
+            "We also have a few extras that go with the full detail: "
+        )
+        socket.push(played(question["token"]), AGENT_OFF, prompt("No, that's all."))
+        await settle()
+        model.pending[2].set_result(ModelAnswer([], None))
+        await settle()
         read_back = socket.sent[-1]
-        assert len(socket.sent) == 2
+        assert len(socket.sent) == 3
         assert read_back["type"] == "text" and read_back["last"] is True
         assert read_back["token"].startswith("Here is your quote.")
         assert read_back["token"].endswith("Does that sound right?")

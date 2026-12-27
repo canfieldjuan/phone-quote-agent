@@ -21,6 +21,7 @@ from phone_quote_agent.model_view import (
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
+    PriceLineSpoken,
     PriceSpoken,
     ProposalOutcome,
     QuoteConfirmed,
@@ -50,6 +51,7 @@ from phone_quote_agent.session import (
     Confirm,
     DeclineOffMenu,
     Lines,
+    PriceLine,
     ProposalResult,
     RemoveAddOn,
     RequestHandoff,
@@ -62,9 +64,10 @@ from phone_quote_agent.session import (
     Timing,
 )
 from phone_quote_agent.spoken_lines import (
-    acknowledgement,
+    add_on_question,
     change_acknowledgement,
     package_question,
+    price_line,
     price_text,
     read_back_text,
 )
@@ -155,7 +158,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 10
+    assert len(event_types) == 11
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -349,23 +352,29 @@ def test_events_are_recorded_when_sent_not_when_played(call):
             1, 1, [SetVehicleClass("suv"), SetPackage("full"), SayPrice("pet_hair")], "Okay."
         )
     )
-    # The price answer has been sent and not yet reported played; the add-on
-    # question, in the read-back's place, waits behind it. The response
+    # The price answer has been sent and not yet reported played; the price
+    # line, in the read-back's place, waits behind it. The response
     # completed the quote, so its "Okay." is not spoken (6.3).
     assert [s.kind for s in call.sent] == [SpeechKind.PRICE]
     assert PriceSpoken("pet_hair", "suv") in call.session.view
-    assert not any(isinstance(e, AddOnsOffered) for e in call.session.view)
+    assert not any(isinstance(e, PriceLineSpoken) for e in call.session.view)
     take(call.session.on_tokens_played(call.sent[-1].text))
     take(call.session.on_agent_speaking_off())
-    every_add_on = tuple(item.id for item in call.menu.add_ons)
-    offered = AddOnsOffered(every_add_on, SelectionView("suv", "full", ()))
+    spoken = PriceLineSpoken(SelectionView("suv", "full", ()))
+    assert call.session.view[-1] == spoken  # sent, not yet heard
+    assert not any(isinstance(e, AddOnsOffered) for e in call.session.view)
+    call.hear(call.sent[-1].text)
+    take(call.session.on_client_speaking_on())
+    take(call.session.on_prompt("Sounds good.", last=True))
+    take(call.session.on_model_result(2, 1, [], None))
+    offered = AddOnsOffered(call.menu.add_on_offers["full"])
     assert call.session.view[-1] == offered  # sent, not yet heard
     call.hear(call.sent[-1].text)
     # The caller's answer; "Fine." waits ahead of the read-back.
     take(call.session.on_client_speaking_on())
     take(call.session.on_prompt("No, that's all.", last=True))
-    take(call.session.on_model_result(2, 1, [], "Fine."))
-    assert ModelReply(2, "Fine.") in call.session.view
+    take(call.session.on_model_result(3, 1, [], "Fine."))
+    assert ModelReply(3, "Fine.") in call.session.view
     assert not any(isinstance(e, QuoteRead) for e in call.session.view)
     take(call.session.on_tokens_played("Fine."))
     take(call.session.on_agent_speaking_off())
@@ -470,7 +479,8 @@ def test_say_price_for_anything_but_a_package_or_add_on_is_rejected(call, bad):
 
 def _to_read_back_state(call):
     call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
-    call.turn("No, that's all.", [])  # the add-on question's answer (6.2 rule 2)
+    call.turn("Sounds good.", [])  # the price line's answer (6.2 rule 2)
+    call.turn("No, that's all.", [])  # the add-on question's answer
     assert call.session.state is State.READ_BACK
     return call.session.version
 
@@ -661,22 +671,23 @@ def test_order_proposal_lines_then_the_add_on_question_in_the_read_backs_place(c
         [SayPrice("pet_hair"), DeclineOffMenu(), SetPackage("full"), SayPrice("clay_wax")],
         "Sure thing. That is 40 dollars.",
     )
-    # The quote is complete for the first time: the add-on question is sent
+    # The quote is complete for the first time: the price line is sent
     # after all of the response's speech, in the read-back's place. The
     # change completed the quote, so the reply text is not spoken, and
-    # nothing is held back from it (6.3).
+    # nothing is held back from it (6.3). An add-on priced in the response
+    # that completes the quote settles nothing (6.2 rule 2).
     assert _kinds(says) == [
         SpeechKind.PRICE,
         SpeechKind.OFF_MENU_CHANGED,
         SpeechKind.PRICE,
-        SpeechKind.ASK_ADD_ONS,
+        SpeechKind.PRICE_LINE,
     ]
     assert call.session.state is State.COLLECTING
+    assert call.session.add_on_offer is AddOnOffer.OPEN
 
 
 def test_order_reply_text_then_proposal_lines_then_the_read_back(call):
-    call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
-    assert call.session.add_on_offer is AddOnOffer.ASKED
+    _to_the_add_on_question(call)
     says = call.turn(
         "No. Do you do boats? What's the exterior detail?",
         [DeclineOffMenu(), SayPrice("exterior")],
@@ -1025,8 +1036,10 @@ def test_a_vehicle_and_no_package_asks_the_package_question(call, menu):
     assert call.session.view[-1] == FixedLineSpoken("ask_package")
 
 
-def test_a_complete_quote_gets_the_add_on_question_once_then_its_read_back(call):
+def test_a_complete_quote_gets_the_price_line_the_add_on_question_then_its_read_back(call):
     says = call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert _kinds(says) == [SpeechKind.PRICE_LINE]
+    says = call.turn("Sounds good.", [])
     assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
     says = call.turn("No, that's all.", [])
     assert _kinds(says) == [SpeechKind.READ_BACK]
@@ -1201,7 +1214,8 @@ REMOVE_ALL = [RemoveAddOn("pet_hair"), RemoveAddOn("engine_bay"), RemoveAddOn("o
 
 def _read_back_with_three_add_ons(call):
     """The drop_all_add_ons situation of the recorded runs: an SUV, the full
-    detail and three add-ons, read back after the add-on question."""
+    detail and three add-ons, read back after the price line and the add-on
+    question."""
     says = call.turn(
         "An SUV, full detail, with pet hair removal, engine bay cleaning and odor treatment.",
         [
@@ -1212,7 +1226,8 @@ def _read_back_with_three_add_ons(call):
             AddAddOn("odor_treatment"),
         ],
     )
-    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert _kinds(says) == [SpeechKind.PRICE_LINE]
+    assert _kinds(call.turn("Okay.", [])) == [SpeechKind.ASK_ADD_ONS]
     assert _kinds(call.turn("No, that's all.", [])) == [SpeechKind.READ_BACK]
 
 
@@ -1360,8 +1375,15 @@ def _only_the_read_back(call, says, reply):
     assert FixedLineSpoken("neutral") not in call.session.view
 
 
-def _to_the_add_on_question(call):
+def _to_the_price_line(call):
     says = call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+    assert _kinds(says) == [SpeechKind.PRICE_LINE]
+    assert call.session.price_line is PriceLine.ASKED
+
+
+def _to_the_add_on_question(call):
+    _to_the_price_line(call)
+    says = call.turn("Sounds good.", [])
     assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
     assert call.session.add_on_offer is AddOnOffer.ASKED
 
@@ -1449,30 +1471,29 @@ NARRATED_BEFORE_THE_QUESTION = (
 )
 
 
-def test_a_reply_that_narrates_a_change_before_the_add_on_question_is_not_spoken(call):
+def test_a_reply_that_narrates_a_change_before_the_price_line_is_not_spoken(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn(
         "The full package. I have a dog, so pet hair removal too.",
         [SetPackage("full"), AddAddOn("pet_hair")],
         NARRATED_BEFORE_THE_QUESTION,
     )
-    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
-    # 26 (e): the acknowledgement names pet hair removal, and the list of
-    # add-ons offered does not.
-    acknowledged, offered = says[0].text.split(" We also offer ")
-    assert acknowledged == "Got it, the full detail for your SUV, with pet hair removal."
-    assert "pet hair" not in offered.lower()
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.PRICE_LINE, PRICE_SUV_FULL_PET_HAIR)]
+    # 26 (e): the price line names pet hair removal, and the list of add-ons
+    # offered after it does not.
+    (question,) = call.turn("Okay.", [])
+    assert question.text == EXTRAS_TWO
     assert _replies_viewed(call) == []
     assert NARRATED_BEFORE_THE_QUESTION not in _texts_heard_and_viewed(call)
     assert not any("asked for me" in text for text in _texts_heard_and_viewed(call))
     assert FixedLineSpoken("neutral") not in call.session.view
 
 
-def test_an_acknowledged_package_before_the_add_on_question_speaks_only_the_question(call):
+def test_an_acknowledged_package_before_the_price_line_speaks_only_the_price_line(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     reply = "Sure, the full detail."
     says = call.turn("Full.", [SetPackage("full")], reply)
-    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert _kinds(says) == [SpeechKind.PRICE_LINE]
     assert reply not in _texts_heard_and_viewed(call)
     assert _replies_viewed(call) == []
 
@@ -1499,10 +1520,7 @@ def test_a_reply_beside_a_change_to_an_incomplete_quote_is_not_spoken(call):
 
 
 def test_on_a_menu_with_no_add_ons_each_change_is_acknowledged_by_the_session(raw_menu):
-    raw_menu["add_ons"] = []
-    raw_menu["add_on_price_cents"] = {}
-    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
-    call = Call(parse_menu(json.dumps(raw_menu)))
+    call = Call(parse_menu(json.dumps(_no_add_ons(raw_menu))))
     says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
     assert _kinds(says) == [SpeechKind.CHANGE_ACKNOWLEDGED, SpeechKind.ASK_PACKAGE]
     assert call.session.add_on_offer is AddOnOffer.OPEN
@@ -1511,30 +1529,53 @@ def test_on_a_menu_with_no_add_ons_each_change_is_acknowledged_by_the_session(ra
     assert _replies_viewed(call) == []
 
 
-# --- 6.2 rule 2, revision 28: the acknowledgement (evidence 26 (a) and (b)) ----------
+# --- 6.2 rule 2, revision 33: the price line and the add-on question ---------------
+# (evidence 32 (a) and (c); it takes the place of revision 28's acknowledgement)
 
-# Hand-copied from 6.2 rule 2, "The acknowledgement", and the sample menu.
-GOT_SUV_FULL = "Got it, the full detail for your SUV."
-GOT_SUV_FULL_PET_HAIR = "Got it, the full detail for your SUV, with pet hair removal."
-GOT_SUV_FULL_TWO = (
-    "Got it, the full detail for your SUV, with pet hair removal and engine bay cleaning."
+# Hand-copied from 6.2 rule 2, "The price line" and "The add-on question",
+# with the sample menu's amounts for an SUV.
+PRICE_SUV_FULL = (
+    "Got it. The full detail for your SUV is one hundred seventy dollars. How does that sound?"
 )
-OFFER_FIVE = (
-    "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
-    "clay bar and wax, and odor treatment. Would you like to add any of those?"
+PRICE_SUV_FULL_PET_HAIR = (
+    "Got it. The full detail for your SUV is one hundred seventy dollars. "
+    "Pet hair removal is forty dollars. That's two hundred ten dollars so far. "
+    "How does that sound?"
 )
-OFFER_FOUR = (
-    "We also offer engine bay cleaning, headlight restoration, clay bar and wax, "
-    "and odor treatment. Would you like to add any of those?"
+PRICE_SUV_FULL_TWO = (
+    "Got it. The full detail for your SUV is one hundred seventy dollars. "
+    "Pet hair removal is forty dollars. Engine bay cleaning is thirty five dollars. "
+    "That's two hundred forty five dollars so far. How does that sound?"
 )
-OFFER_THREE = (
-    "We also offer headlight restoration, clay bar and wax, and odor treatment. "
-    "Would you like to add any of those?"
+PRICE_SUV_EXTERIOR = (
+    "Got it. The exterior detail for your SUV is seventy five dollars. How does that sound?"
+)
+EXTRAS_THREE = (
+    "We also have a few extras that go with the full detail: pet hair removal, "
+    "clay bar and wax, and odor treatment. Would you like to hear about any of those, "
+    "or keep it at one hundred seventy dollars?"
+)
+EXTRAS_TWO = (
+    "We also have a few extras that go with the full detail: clay bar and wax and "
+    "odor treatment. Would you like to hear about any of those, or keep it at "
+    "two hundred ten dollars?"
+)
+EXTRAS_EXTERIOR = (
+    "We also have a few extras that go with the exterior detail: clay bar and wax, "
+    "headlight restoration, and engine bay cleaning. Would you like to hear about any "
+    "of those, or keep it at seventy five dollars?"
 )
 
 
-def _acknowledgements(call):
-    return [s for s in call.sent if "Got it, the " in s.text]
+def _no_add_ons(raw_menu):
+    raw_menu["add_ons"] = []
+    raw_menu["add_on_price_cents"] = {}
+    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
+    return raw_menu
+
+
+def _price_lines(call):
+    return [s for s in call.sent if s.kind is SpeechKind.PRICE_LINE]
 
 
 @pytest.mark.parametrize(
@@ -1545,81 +1586,175 @@ def _acknowledgements(call):
     ],
     ids=["vehicle_then_package", "package_then_vehicle"],
 )
-def test_the_add_on_question_opens_by_acknowledging_the_quote(call, turns):
-    # One stretch of speech: the sentence is read from the quote, so it is the
+def test_the_price_line_states_the_quote_whichever_change_completed_it(call, turns):
+    # One stretch of speech: the line is read from the quote, so it is the
     # same whichever change completed it.
     call.turn("First.", turns[0])
     says = call.turn("Second.", turns[1])
-    assert [(s.kind, s.text) for s in says] == [
-        (SpeechKind.ASK_ADD_ONS, f"{GOT_SUV_FULL} {OFFER_FIVE}")
-    ]
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.PRICE_LINE, PRICE_SUV_FULL)]
+    says = call.turn("Sounds good.", [])
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.ASK_ADD_ONS, EXTRAS_THREE)]
 
 
-def test_an_add_on_held_is_acknowledged_and_not_offered(call):
+def test_the_sample_lines_of_the_contract_are_spoken_word_for_word(call):
+    call.turn("An SUV.", [SetVehicleClass("suv")])
+    says = call.turn("Just the outside.", [SetPackage("exterior")])
+    assert [s.text for s in says] == [PRICE_SUV_EXTERIOR]
+    assert [s.text for s in call.turn("Okay.", [])] == [EXTRAS_EXTERIOR]
+
+
+def test_an_add_on_held_is_priced_by_the_price_line_and_not_offered(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")])
-    assert [s.text for s in says] == [f"{GOT_SUV_FULL_PET_HAIR} {OFFER_FOUR}"]
+    assert [s.text for s in says] == [PRICE_SUV_FULL_PET_HAIR]
+    # Named before the selection was complete, it settled nothing: the add-on
+    # question offers the rest.
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    assert [s.text for s in call.turn("Okay.", [])] == [EXTRAS_TWO]
 
 
-def test_add_ons_held_are_acknowledged_in_menu_order(call):
+def test_add_ons_held_are_priced_in_menu_order(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn(
         "Full, engine bay and pet hair.",
         [AddAddOn("engine_bay"), AddAddOn("pet_hair"), SetPackage("full")],
     )
-    assert [s.text for s in says] == [f"{GOT_SUV_FULL_TWO} {OFFER_THREE}"]
+    assert [s.text for s in says] == [PRICE_SUV_FULL_TWO]
 
 
-def test_the_models_own_acknowledgement_is_not_spoken_beside_the_sessions(call):
+def test_the_models_own_acknowledgement_is_not_spoken_beside_the_price_line(call):
     call.turn("An SUV.", [SetVehicleClass("suv")])
     says = call.turn("Full.", [SetPackage("full")], "Great, the full detail.")
-    assert [s.text for s in says] == [f"{GOT_SUV_FULL} {OFFER_FIVE}"]
-    assert len(_acknowledgements(call)) == 1
+    assert [s.text for s in says] == [PRICE_SUV_FULL]
     assert "Great, the full detail." not in _texts_heard_and_viewed(call)
 
 
-def test_a_read_back_in_the_questions_place_has_no_acknowledgement(call, raw_menu):
-    every = [AddAddOn(item.id) for item in call.menu.add_ons]
-    says = call.turn("Everything.", [SetVehicleClass("suv"), SetPackage("full"), *every])
+def test_a_read_back_in_the_price_lines_place_has_no_price_line(call, raw_menu):
+    listed = [AddAddOn(item_id) for item_id in call.menu.add_on_offers["full"]]
+    says = call.turn("Everything.", [SetVehicleClass("suv"), SetPackage("full"), *listed])
     assert _kinds(says) == [SpeechKind.READ_BACK]
-    assert _acknowledgements(call) == []
-    raw_menu["add_ons"] = []
-    raw_menu["add_on_price_cents"] = {}
-    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
-    bare = Call(parse_menu(json.dumps(raw_menu)))
+    assert _price_lines(call) == []
+    bare = Call(parse_menu(json.dumps(_no_add_ons(raw_menu))))
     says = bare.turn("An SUV, full.", [SetVehicleClass("suv"), SetPackage("full")])
     assert _kinds(says) == [SpeechKind.READ_BACK]
-    assert _acknowledgements(bare) == []
+    assert _price_lines(bare) == []
 
 
-def test_a_later_change_gets_its_read_back_and_no_acknowledgement(call):
+def test_a_later_change_gets_its_read_back_and_no_second_price_line(call):
     _to_read_back_state(call)
-    assert len(_acknowledgements(call)) == 1
+    assert len(_price_lines(call)) == 1
     says = call.turn("Make it the exterior.", [SetPackage("exterior")])
     assert _kinds(says) == [SpeechKind.READ_BACK]
-    assert len(_acknowledgements(call)) == 1
+    assert len(_price_lines(call)) == 1
+    assert len([s for s in call.sent if s.kind is SpeechKind.ASK_ADD_ONS]) == 1
 
 
-def test_the_add_on_follow_up_has_no_acknowledgement(call):
-    call.turn("An SUV, full detail.", [SetVehicleClass("suv"), SetPackage("full")])
+@pytest.mark.parametrize(
+    ("change", "line"),
+    [
+        (SetPackage("exterior"), PRICE_SUV_EXTERIOR),
+        (
+            SetVehicleClass("sedan"),
+            "Got it. The full detail for your sedan is one hundred forty dollars. "
+            "How does that sound?",
+        ),
+    ],
+    ids=["package", "vehicle-class"],
+)
+def test_a_change_of_what_is_priced_before_any_offer_gets_the_price_line_again(call, change, line):
+    """6.2 rule 2: with the offer still open, a changed vehicle class or
+    package puts the price line back to open, from asked."""
+    _to_the_price_line(call)
+    says = call.turn("Actually, change that.", [change])
+    assert [(s.kind, s.text) for s in says] == [(SpeechKind.PRICE_LINE, line)]
+    assert call.session.price_line is PriceLine.ASKED
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    assert _kinds(call.turn("Okay.", [])) == [SpeechKind.ASK_ADD_ONS]
+
+
+def test_setting_what_the_quote_already_holds_does_not_repeat_the_price_line(call):
+    _to_the_price_line(call)
+    says = call.turn("The full detail, yes.", [SetPackage("full"), SetVehicleClass("suv")])
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert len(_price_lines(call)) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [SetPackage("exterior"), SetVehicleClass("sedan")],
+    ids=["package", "vehicle-class"],
+)
+def test_once_the_offer_is_asked_a_change_gets_the_read_back_not_the_price_line(call, change):
+    _to_the_add_on_question(call)
+    says = call.turn("Actually, change that.", [change])
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert call.session.price_line is PriceLine.SETTLED
+    assert call.session.add_on_offer is AddOnOffer.SETTLED
+    assert len(_price_lines(call)) == 1
+
+
+def test_an_add_on_asked_for_at_the_price_line_is_not_followed_by_the_add_on_question(call):
+    """6.2 rule 2: with the selection complete before the response, an
+    accepted add settles the offer too. The read-back still lets them change."""
+    _to_the_price_line(call)
+    says = call.turn("Add the clay bar.", [AddAddOn("clay_wax")])
+    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert call.session.add_on_offer is AddOnOffer.SETTLED
+    assert [s for s in call.sent if s.kind is SpeechKind.ASK_ADD_ONS] == []
+
+
+def test_the_add_on_follow_up_comes_with_no_price_line(call):
+    _to_the_add_on_question(call)
     says = call.turn("How much is pet hair?", [SayPrice("pet_hair")])
     assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
     assert says[-1].text == "Would you like to add that?"
-    assert len(_acknowledgements(call)) == 1
+    assert len(_price_lines(call)) == 1
 
 
-def test_no_acknowledgement_states_an_amount(menu):
-    # 26 (b): every vehicle class, package and add-on subset of the sample menu.
+def test_every_amount_of_the_price_line_and_the_question_is_the_quotes(menu):
+    """32 (a): every vehicle class, package and add-on subset of the sample
+    menu. The lines hold the amounts `quote` gives for the selection, as
+    `amount_words` says them, and no digit."""
     count = 0
     for vehicle in menu.vehicle_classes:
         for package in menu.packages:
             for size in range(len(menu.add_ons) + 1):
                 for held in combinations(menu.add_ons, size):
-                    line = acknowledgement(package.label, vehicle.label, [a.label for a in held])
-                    assert not is_money_shaped(line)
+                    ids = frozenset(a.id for a in held)
+                    priced = quote(Selection(vehicle.id, package.id, ids), menu)
+                    line = price_line(priced, vehicle.label)
+                    for part in priced.lines:
+                        assert f" is {amount_words(part.cents)}." in line
+                    so_far = f"That's {amount_words(priced.total_cents)} so far."
+                    assert (so_far in line) == bool(held)
+                    assert line.count(" dollars") + line.count(" dollar ") >= len(priced.lines)
                     assert not any(ch.isdigit() for ch in line)
+                    offered = [i for i in menu.add_on_offers[package.id] if i not in ids]
+                    if offered:
+                        question = add_on_question(
+                            package.label, [menu.label(i) for i in offered], priced.total_cents
+                        )
+                        assert question.endswith(
+                            f"or keep it at {amount_words(priced.total_cents)}?"
+                        )
+                        assert not any(ch.isdigit() for ch in question)
                     count += 1
     assert count == len(menu.vehicle_classes) * len(menu.packages) * 2 ** len(menu.add_ons)
+
+
+def test_the_add_on_question_names_no_price_of_an_add_on(menu):
+    """It states the total and nothing else: on a menu where every add-on
+    price differs from every total, no add-on amount is in it."""
+    for package in menu.packages:
+        offered = menu.add_on_offers[package.id]
+        priced = quote(Selection("suv", package.id, frozenset()), menu)
+        question = add_on_question(
+            package.label, [menu.label(i) for i in offered], priced.total_cents
+        )
+        for item_id in offered:
+            cents = menu.add_on_price_cents[(item_id, "suv")]
+            if cents != priced.total_cents:
+                assert amount_words(cents) not in question
 
 
 # --- 6.3, revision 29: the acknowledgement of a change (evidence 28 (a) and (b)) ------
@@ -1738,9 +1873,10 @@ def test_a_price_answer_gets_no_acknowledgement_of_a_change(call):
 def test_a_change_that_completes_the_quote_gets_no_acknowledgement_of_a_change(call):
     _with_an_suv(call)
     says = call.turn("Full.", [SetPackage("full")])
-    # The add-on question alone, opening with its own acknowledgement (26 (a)).
-    assert _heard(says) == [(SpeechKind.ASK_ADD_ONS, f"{GOT_SUV_FULL} {OFFER_FIVE}")]
+    # The price line alone: it names everything the quote holds (32 (a)).
+    assert _heard(says) == [(SpeechKind.PRICE_LINE, PRICE_SUV_FULL)]
     assert len(_changes_acknowledged(call)) == 1
+    call.turn("Okay.", [])
     call.turn("No.", [])
     says = call.turn("Make it the exterior.", [SetPackage("exterior")])
     exterior = quote(Selection("suv", "exterior", frozenset()), call.menu)

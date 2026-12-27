@@ -42,6 +42,7 @@ from phone_quote_agent.model_view import (
     ItemView,
     MenuView,
     ModelReply,
+    PriceLineSpoken,
     PriceSpoken,
     ProposalName,
     ProposalOutcome,
@@ -254,19 +255,21 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
             case PriceSpoken(item=item, vehicle_class=vehicle_class):
                 note = f"(You told them the price of {item} for {vehicle_class}.)"
                 add("user", [_text(note)])
-            case AddOnsOffered(add_ons=(item_id,), held=held):
+            case AddOnsOffered(add_ons=(item_id,)):
                 note = (
-                    f"({_acknowledged(held, labels)} You told them about the add-on "
-                    f"{_named(item_id, labels)}, and asked whether they would like to add it.)"
+                    f"(You told them about the add-on {_named(item_id, labels)}, and asked "
+                    "whether they would like to hear about it or keep their quote as it is.)"
                 )
                 add("user", [_text(note)])
-            case AddOnsOffered(add_ons=add_ons, held=held):
+            case AddOnsOffered(add_ons=add_ons):
                 named = ", ".join(_named(item_id, labels) for item_id in add_ons)
                 note = (
-                    f"({_acknowledged(held, labels)} You told them about the add-ons "
-                    f"{named}, and asked whether they would like to add any of them.)"
+                    f"(You told them about the add-ons {named}, and asked whether they "
+                    "would like to hear about any of them or keep their quote as it is.)"
                 )
                 add("user", [_text(note)])
+            case PriceLineSpoken(held=held):
+                add("user", [_text(f"({_price_line(held, labels)})")])
             case ChangeAcknowledged(held=held):
                 add("user", [_text(f"({_change_acknowledged(held, labels)})")])
     if not messages or messages[-1]["role"] != "user":
@@ -322,15 +325,18 @@ def _parts(selection: SelectionView, labels: Mapping[str, str]) -> str:
     )
 
 
-def _acknowledged(held: SelectionView, labels: Mapping[str, str]) -> str:
-    """What the add-on question's opening sentence told the caller the quote
-    holds (6.2 rule 2, revision 28), in the model's voice."""
+def _price_line(held: SelectionView, labels: Mapping[str, str]) -> str:
+    """What the price line told the caller (6.2 rule 2, revision 33), in the
+    model's voice: everything the quote holds, each by label and menu id, and
+    that it asked how that sounds. No amount."""
     assert held.package is not None and held.vehicle_class is not None
-    add_ons = ", ".join(_named(item_id, labels) for item_id in held.add_ons)
+    add_ons = ", ".join(f"the add-on {_named(item_id, labels)}" for item_id in held.add_ons)
     return (
-        f"You told them their quote has the package {_named(held.package, labels)} for the "
-        f"vehicle class {_named(held.vehicle_class, labels)}"
-        + (f", with {add_ons}." if add_ons else ".")
+        "You told them what their quote costs so far: the package "
+        f"{_named(held.package, labels)} for the vehicle class "
+        f"{_named(held.vehicle_class, labels)}"
+        + (f", with {add_ons}" if add_ons else "")
+        + ", and asked how that sounds."
     )
 
 
