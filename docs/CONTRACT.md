@@ -33,6 +33,38 @@ Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
 accept".
 Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
 I accept".
+Revision 32 says what the caller hears at the end of a quote. The
+operator placed a test call on 2026-12-26 with the speech debug setting
+on. He confirmed his quote and heard nothing for about nine seconds: the
+call session takes the confirmation and speaks no line (6.2, 6.3). Read
+against the code, a second gap showed: a caller who asks for a person is
+cut off with nothing said, because no hand-off has been built and nothing
+dials anyone (6.6).
+- When a confirmation is accepted, the call session speaks at once: the
+  quote is confirmed at its total, and a question whether the caller
+  wants to change anything. The total is the confirmed snapshot's, spoken
+  through `amount_words`. The reply text of that response is not spoken
+  (6.3, the confirmation line).
+- No call is passed to a person, because no one answers after hours and
+  nothing that reaches a person is built. Every hand-off now ends with a
+  fixed closing line and then the call ends. A caller who asks for a
+  person hears that no one is available right now and is asked to call
+  again. A call that ends on a fault hears that the line is having
+  trouble and is asked to call again. No closing line promises a person
+  or a callback (6.6, 6.2a).
+- Left for the revision that next changes the model's requests: the
+  off-menu line still says a person can help, and the system prompt and
+  the `request_handoff` tool still speak of a person (6.4). Changing
+  either changes a recorded request, so it waits for the model run that
+  revision makes. Until then a caller who takes that offer up hears the
+  closing line, which is true.
+- The callback request the operator directed on 2026-12-16 is not in
+  this revision. When it is built it replaces the question at the end of
+  the confirmation line and the no-one-available line (6.5, 6.6).
+- No system prompt, tool or existing note changes, and no recorded
+  situation holds an accepted confirmation or a hand-off in its history,
+  so no recorded request changes and no model run is needed (section 12
+  item 31 (f)).
 Revision 31a corrects one sentence of revision 31 that contradicted
 itself. Section 11 named the opening line among the kinds of agent line
 the speech debug log holds, and in the same sentence defined a logged
@@ -459,7 +491,8 @@ text-to-speech are done by Twilio Conversation Relay. This contract covers the
 server behind it.
 
 In scope (V1): one inbound call, one vehicle, one quote, an SMS of the
-confirmed quote, hand-off to a person.
+confirmed quote, and an honest end to a call the agent cannot finish
+(6.6). Since revision 32 no call is passed to a person.
 
 Out of scope (V1): booking, payment, calendars, outbound calls, more than one
 vehicle per call, languages other than English, storing customer records.
@@ -584,7 +617,7 @@ Two pure functions. They are the only code that reads the price maps.
 | `COLLECTING` | Selection incomplete, or complete but not yet heard in full |
 | `READ_BACK(v)` | The quote for version `v` was spoken and not interrupted |
 | `CONFIRMED(v)` | The caller confirmed version `v` after hearing it |
-| `HANDOFF` | The call is being passed to a person |
+| `HANDOFF` | The call is ending with a closing line (6.6). Since revision 32 it is passed to no one |
 | `ENDED` | Terminal |
 
 Three further per-call fields: `pending_read_back` (a version or none),
@@ -839,9 +872,11 @@ the timing estimate of revision 3, which is removed: there is no
   mismatch or the watchdog) has failed. When that stretch ends,
   `pending_read_back` is cleared, the state stays `COLLECTING`, and rule 2
   speaks the read-back again. If that happens twice
-  in a row for the same version, the caller hears a fixed line saying the
-  line is having trouble and a person will help, and the call is handed off
-  with reason `read_back_failed` (6.6). The reason is set only by the call
+  in a row for the same version, the caller hears the trouble line, a fixed
+  line saying the line is having trouble and asking them to call again, and
+  the call ends with reason `read_back_failed` (6.6). Until revision 32 the
+  line said a person would help; no person is reached, so it no longer
+  says so. The reason is set only by the call
   session. Read-backs the caller interrupted do not count toward the two;
   the 10-minute call cap bounds those.
 - The silence clock (7) starts at the end of the agent's last stretch of
@@ -1186,8 +1221,15 @@ an add-on question that takes its place.
   - The selection is not complete (revision 29). The call session speaks
     the acknowledgement of a change, below, where the reply text would
     have been spoken.
+- When the state is `CONFIRMED` once the whole response is applied
+  (revision 32), its reply text is not spoken at all, as for a response
+  that changes the quote: it reaches neither Twilio nor the model view,
+  and neither the notes rule, the backstop nor the sentence rule applies
+  to it. The call session speaks the confirmation line, below, where the
+  reply text would have been spoken.
 - A response that does not change the quote keeps its reply text, unless
-  it is a decline-only response, above, or hands the call off (6.6).
+  it is a decline-only response, above, leaves the state `CONFIRMED`,
+  above, or hands the call off (6.6).
 
 **The acknowledgement of a change** (revision 29). When an accepted
 proposal of a response changes the quote, the selection with the whole
@@ -1228,6 +1270,57 @@ menu id and its label as the other notes do, or that it told them it had
 taken the change and that their quote holds nothing yet. The model view
 records the sentence as an event of its own, which carries the selection
 and no text. The system prompt and the tools do not change.
+
+**The confirmation line** (revision 32). On the operator's test call of
+2026-12-26 the caller answered the read-back with "That sounds about
+right.", the model's answer held an accepted `confirm` and no reply text,
+and nothing was spoken until the caller asked "What's next?" about nine
+seconds later. A confirmation was the one accepted proposal that the call
+session answered with no line of its own.
+
+When a response is applied and the state is then `CONFIRMED(v)` for a
+version `v` that the response itself confirmed, the call session speaks
+the confirmation line. It is a stretch of speech of its own, the first of
+that response: before the fixed lines and price answers of the response's
+other proposals. It is spoken once for a response.
+
+The line is: "Your quote is confirmed at {total}. Would you like to change
+anything, or are you all set?" Here `{total}` is `amount_words` of the
+total in the snapshot for `v` (section 4), and nothing else: not the
+quote form as it stands when the line is sent, and no word from the
+model. With the sample menu, an SUV exterior detail with clay bar and wax
+is confirmed with "Your quote is confirmed at one hundred fifty dollars.
+Would you like to change anything, or are you all set?"
+
+- The line is a template (templates, above): it states money, so its
+  words are fixed here and its amount comes from the snapshot through
+  `amount_words`. It falls under I1 as the read-back does.
+- It is spoken for every version that is confirmed. A caller who
+  confirms, changes the quote, hears the new read-back and confirms again
+  hears the line again with the new total. It does not say that an
+  earlier quote is replaced; the text message says that (6.5).
+- It is not spoken when the response's `confirm` was rejected (6.2 rule
+  5), and not when a later proposal of the same response changed the
+  quote: that change puts the state at `COLLECTING` (6.2 rule 1) and
+  cancels the confirmation, so rule 2 speaks instead. It is not spoken
+  when the response handed the call off.
+- The state stays `CONFIRMED(v)` whether the line is played in full,
+  interrupted or not reported as played. The confirmation was the
+  caller's answer to the read-back, which they heard in full (6.2 rule
+  5); the line reports it and does not make it. The line is not repeated.
+- The question it ends with is true today: the caller can still change
+  the quote (6.2 rule 1), and nothing else is on offer. The line does not
+  offer a booking, a person or a text. When the text message is built
+  (6.5), the consent question takes the place of this question on a
+  textable call with `sms_consent` `unknown`. When the callback request
+  is built, its offer does.
+- The model's input gets a note of it in the model's voice (whose voice,
+  below): that it told them their quote is confirmed and asked whether
+  they want to change anything. The model view records the line as an
+  event of its own, which carries the version and no text and no amount.
+  The system prompt and the tools do not change. No recorded situation
+  holds an accepted confirmation in its history, so no recorded request
+  holds the new event (section 12 item 31 (f)).
 
 **The next question.** The model's reply is normally where the next question
 to the caller is, and a response can leave it out. In the first recorded
@@ -1683,7 +1776,11 @@ change leaves the quote complete or not (6.3, order of speech; revisions
   texted.
 - **Consent.** Per call. On entering `CONFIRMED(v)` with `sms_consent`
   `unknown` on a textable call, the call session asks a fixed permission
-  question. The caller's answer reaches the call session only as
+  question. Since revision 32 the confirmation line (6.3) is spoken on
+  entering `CONFIRMED(v)`. When this section is built, the permission
+  question is spoken in place of that line's closing question, in the
+  same stretch, so the caller hears the confirmed total and then one
+  question. Until then the line ends with its own question. The caller's answer reaches the call session only as
   `set_sms_consent(granted)`, which sets `granted` or `declined`. It is
   accepted in any non-terminal state and can be changed later in the call.
   Whether the caller really agreed depends on the model reporting it
@@ -1710,6 +1807,16 @@ change leaves the quote complete or not (6.3, order of speech; revisions
 
 ### 6.6 Hand-off
 
+Since revision 32 a hand-off ends the call with a closing line. It passes
+the call to no one. Before revision 32 this section had the `<Connect>`
+action handler dial a configured owner number. That handler was never
+built: the TwiML sets no action, so after the `end` message the call
+simply ended, and a caller who asked for a person heard nothing. The
+business in this contract is closed when the agent answers (6.7), so a
+dial would ring an owner who is not working. The operator's direction of
+2026-12-16 is a callback request and not a live transfer; that is a later
+revision.
+
 - Hand-off happens when the caller asks for a person or accepts the offer of
   one (`caller_asked`), when the model cannot make progress
   (`cannot_understand`), when the call session itself gives up on the model
@@ -1717,15 +1824,35 @@ change leaves the quote complete or not (6.3, order of speech; revisions
   played (`read_back_failed`, 6.2a). `agent_unavailable` and
   `read_back_failed` are set only by the call session and are not in the
   model's enum.
-- The call session sends Conversation Relay an `end` message with
-  `handoffData` carrying the reason code. The `<Connect>` action handler
-  returns TwiML that dials the configured owner number.
-- If no owner number is configured, or the dial is not answered, the caller
-  hears a fixed line saying no one is available right now and asking them to
-  call again, and the call ends. The line promises no callback: this system
-  keeps no caller number to call back (11). Sending the owner the caller's
-  number so a callback is possible is operator decision D4 and needs an
-  amendment to 6.6 and 11.
+- On entering `HANDOFF` the call session drops the speech it has queued,
+  as before, and speaks one closing line. The reply text of a response
+  that hands the call off is not spoken (6.3, order of speech).
+  - For `caller_asked` and `cannot_understand` it is the no-one-available
+    line: it says sorry, that no one is available to take the call right
+    now, and asks the caller to call again.
+  - For `agent_unavailable` and `read_back_failed` it is the trouble line:
+    it says the line is having trouble and asks the caller to call again.
+    For `agent_unavailable` the "one moment" line owed for attempt 1 is
+    still heard first when it has not been spoken (section 7).
+- Neither closing line holds an amount, offers a person, or promises a
+  callback: this system keeps no caller number to call back (11). The
+  contract sets what each line says; its words are chosen in code, as for
+  the other fixed lines.
+- When the closing line's stretch of speech has ended (6.2a), whether it
+  was played in full, interrupted or closed by the speech watchdog, the
+  call session sends Conversation Relay an `end` message with
+  `handoffData` carrying the reason code, and the call ends. Nothing the
+  caller says in `HANDOFF` is sent to the model or changes the quote
+  (6.4), so an interrupt cannot keep the call open.
+- No number is dialed. The TwiML sets no `<Connect>` action, and no owner
+  number is read from configuration (D4, section 13).
+- After `HANDOFF` no model request is made, so no request holds a note of
+  a closing line.
+- Still said until the next revision that changes the model's requests:
+  the off-menu line's "a person can help" (6.4), and the system prompt's
+  and the `request_handoff` tool's words about a person. Each is in a
+  recorded request. A caller who takes the offer up reaches
+  `caller_asked` and hears the no-one-available line.
 
 ### 6.7 Opening line
 
@@ -1897,9 +2024,10 @@ I10. A text is sent only for a version that is confirmed and current, with
 | A model reply is not spoken when an accepted proposal of its response changes the quote and leaves the selection incomplete (6.3, revision 29). With revisions 24 and 25 that is every response that changes the quote | The model's own words after a change are lost: an apology on a correction ("Sorry about that, I've changed it to an SUV."), a remark, and a next question in the model's wording. The call session's acknowledgement ("Got it, your SUV.") and its own next question are heard in their place. Anything else the reply said in the same response is lost too, such as "I can't help with opening hours on this call" to a question asked in the same breath as the vehicle. In the ninth run that is eleven of the 80 spoken production replies | The caller never hears the call described to them. The ninth run's sequence 177 said "They said SUV, so I'll record that now." at this point, with no word the sentence rule keys on, and narration has come back at each point a rule left open, in the third to the ninth runs. A reply beside a change describes what is done with the quote, which is what narration is; a reply beside no change answers the caller. A screen on "they" and "them" was the lighter rule considered: it removes sentences that speak to the caller about add-ons and misses narration without those words. Replies beside no change, 69 of the ninth run's 80, stay spoken |
 | The current quote holds no version (6.3) | The model learns a version only from a read-back note, so a change made after a read-back has no version in the input until its own read-back is sent | One version in the input for the model to confirm, the read-back's (6.2 rule 5). The call session rejects any other version anyway, so this only removes a wrong call the model could make |
 | One current-quote note per caller turn, kept in every later request (6.3) | A short note per turn in each later request's input | The input only grows, so the cached conversation stays valid from one request to the next, and the model sees how the quote changed over the call |
-| English only | Other languages go to a person | V1 scope |
+| English only | A caller the model cannot make progress with hears the no-one-available line and the call ends (6.6, revision 32) | V1 scope |
 | Speech is sent only when no stretch of agent speech is in progress | Text that is ready while the agent is still speaking waits for the speech to end | What was heard is decided by matching played text to sent text (6.2a), and Twilio's handling of text sent over playing speech was not observed |
-| Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller gets a person, not a quote | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
+| Two read-backs in a row not played in full, with no interrupt, hand the call off | That caller hears the trouble line and the call ends without a quote (6.6, revision 32) | Repeating cannot help when the fault is in reporting and not the caller, and an unbounded repeat would run to the call cap |
+| No call is passed to a person (6.6, revision 32) | A caller who wants a person hears that no one is available and must call again | The business is closed when the agent answers (6.7) and nothing that reaches a person is built. Before revision 32 such a caller was cut off with nothing said, so this row records what was already so and adds the line. The callback request the operator directed replaces it |
 | `vehicle_classes` and `packages` must not be empty; labels and descriptions must not start or end with a space | A menu file with either is refused at startup | No quote can exist without a vehicle class and a package; a stray space would be spoken and texted |
 | The model host is fixed in code (11) | Sending model requests to another host is a code change. The host's own proxy variables, read by the HTTP library, still route the connection; TLS to the model host stays end to end | Every model request carries the model key and the caller's words. An address read from the environment, which the configuration check does not see, would send both wherever it points |
 | With `ANTHROPIC_CUSTOM_HEADERS` set, with any value, the process does not start (7) | A deployment that sets it, even empty, does not start until it is removed | The library adds the variable's headers to every model request, and the client cannot be told not to. Refusing any value means the check never parses the variable, so a library update that changes how the library parses it cannot let a header through |
@@ -3471,6 +3599,61 @@ The contract is met when all of the following exist and pass.
     (h) No request changes, so the eleventh run's files stay and no model
     run is made for this revision.
 
+31. **What is heard at the end of a quote** (6.3, 6.6, revision 32).
+
+    (a) The confirmation line. A call session is driven to `READ_BACK(v)`
+    and a response with `confirm(v)` and no reply text is applied. The
+    first thing sent to be spoken is the confirmation line, with no
+    further caller turn and no further model request. Its amount is
+    `amount_words` of the snapshot total for `v`. The case is run for two
+    quotes with different totals, and for the test call's quote the text
+    is exactly "Your quote is confirmed at one hundred fifty dollars.
+    Would you like to change anything, or are you all set?"
+    (b) Its reply text. The same response with reply text speaks the
+    confirmation line and no word of the reply; the model view holds the
+    line's event and not the reply. A reply that states an amount causes
+    no neutral line.
+    (c) When it is not spoken. A rejected `confirm` (a stale version, a
+    version never read, a caller who began early) speaks no confirmation
+    line. A response with `confirm(v)` and then an accepted change leaves
+    the state `COLLECTING` and speaks no confirmation line. A response
+    with `confirm(v)` and `request_handoff` speaks the closing line and no
+    confirmation line.
+    (d) Again after a change. After a confirmation, a change, the new
+    read-back heard in full and a second confirmation, the line is spoken
+    a second time with the second snapshot's total, and the first
+    snapshot is unchanged. The line interrupted, or reported as not
+    played in full, leaves the state `CONFIRMED(v)` and is not sent
+    again.
+    (e) The closing lines. For each of the four reasons, entering
+    `HANDOFF` sends exactly one closing line and then, after its speech
+    end and not before, the `end` message with that reason: the
+    no-one-available line for `caller_asked` and `cannot_understand`, the
+    trouble line for `agent_unavailable` and `read_back_failed`. Speech
+    queued before the hand-off is not sent. For `agent_unavailable` with
+    the "one moment" line still owed, that line is heard first. The `end`
+    message follows a closing line that was interrupted, and one closed
+    by the speech watchdog. Neither line holds a digit or an amount word,
+    the word "person" as an offer, or a promise to call back; the test
+    reads the lines' text. The generated TwiML holds no `action`.
+    (f) No recorded request changes. Every recorded situation's request
+    is built from this revision's code and is equal, byte for byte, to
+    the request recorded for it. The system prompt and the tool
+    definitions are equal to those before the revision.
+    (g) The mutants. One per clause above, each failing a test: the line
+    never spoken; its amount read from the quote form and not the
+    snapshot; the reply text spoken beside it; the line spoken after a
+    rejected `confirm`; spoken when a later change cancelled the
+    confirmation; not spoken for the second confirmation; sent again
+    after an interrupt; a hand-off with no closing line; the `end`
+    message sent before the closing line's speech end; the two closing
+    lines swapped; the "one moment" line dropped.
+    (h) No model run. This revision changes no request at a recorded
+    situation ((f)), so it needs none. The requests a live call makes
+    after a confirmation hold one new event. A situation that holds it is
+    added to the next model run, which the revision that changes the
+    off-menu line makes.
+
 ## 13. Open decisions (operator)
 
 - D1. Model for the model adapter and its fallback. **Decided 2026-12-10:**
@@ -3495,7 +3678,10 @@ The contract is met when all of the following exist and pass.
 - D4. Owner number for hand-off during the judging window, and whether the
   owner is sent the caller's number so a callback can be promised (6.6).
   **Decided 2026-12-11:** the operator's own number, set in configuration; no
-  caller number is sent, so 6.6 and 11 are unchanged.
+  caller number is sent, so 6.6 and 11 are unchanged. **Since revision 32**
+  no number is dialed and none is read from configuration (6.6). The dial
+  was never built, and the operator's direction of 2026-12-16 replaces the
+  live transfer with a callback request, which a later revision adds.
 - D5. Hosting provider for the server. **Decided 2026-12-11:** Render. The
   plan, the service and its settings are created only with the operator's go
   (build sheet section 5).
