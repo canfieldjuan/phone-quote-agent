@@ -33,6 +33,8 @@ Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
 accept".
 Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
 I accept".
+Revision 32 was accepted by the operator at `c4654f2` on 2026-12-26: "I
+accept".
 Revision 32 says what the caller hears at the end of a quote, and that
 the agent never connects a caller to a person and never offers to. The
 operator placed a test call on 2026-12-26 with the speech debug setting
