@@ -1304,6 +1304,11 @@ them. So the system prompt:
   is not read the prices of services for the inside of the car. When it
   cannot tell which item the caller means, it asks.
 
+Since revision 33 a price answer states the price for the vehicle class
+the quote holds once its whole response is applied, not as it stood
+when the `say_price` was reached (6.3, "Two proposals in one
+response").
+
 The rule against the model stating, estimating, agreeing with, denying or
 repeating an amount is unchanged, and so is the backstop (I1, I9). The
 model's input still holds no amount (section 12 item 5 (a)), so the
@@ -1504,6 +1509,14 @@ response's proposals does not matter:
   of its proposals is tested, wherever the change stands among them.
   So "make it an SUV and add the clay bar" holds the add-on back and
   the add-on price line states it at the SUV's price, in either order.
+- A plain price answer reads the vehicle class as the response leaves
+  it too. Every price answer of a response is built once the whole
+  response is applied, with the vehicle class the quote then holds,
+  wherever its `say_price` stands among the proposals; the answers
+  stay in the order of their proposals. The oversight review drove it
+  from a read-back sedan exterior: `say_price(exterior)` before
+  `set_vehicle_class(suv)` said the sedan's sixty dollars, and the
+  other order the SUV's seventy five. Both now say the SUV's.
 - A response that causes the add-on price line settles `add_on_offer`
   for the whole response (6.2 rule 2), so a vehicle class or package
   change beside it does not put `price_line` back to `open`: the
@@ -2551,6 +2564,7 @@ I10. A text is sent only for a version that is confirmed and current, with
 | No confirmation is accepted while an add-on price line is unanswered or after a reply of the model's that asked something, and an add-on price line asked after a read-back sends the call back to `COLLECTING` (6.3, revision 33) | After a "no" to an add-on the caller hears the read-back a second time. After a question of the model's in `READ_BACK`, a yes gets the confirm question and one more turn | A "yes" to another question would otherwise confirm the quote without the add-on, with the old total in the snapshot. The oversight review drove that path on the code of revision 31 |
 | Nothing that 6.2 rule 2 makes due is spoken after a reply of the model's that asks something (6.3, revision 33) | The price line, the add-on question or the read-back comes one turn later | Two questions at once, and a read-back's question on top of the model's lets a yes confirm the wrong thing. It takes the place of revision 22's instruction to the model |
 | A confirmation is accepted only when the last question the caller heard, played in full, is the quote's own (6.2 rule 5, revision 33) | After a reply of the model's that asks something, or an add-on price line, the caller is asked about the quote once more before a yes confirms it: one more turn | A bare yes cannot be told apart by the model. The oversight review drove a yes to "Would you like that added?" that confirmed the quote without the add-on, and in `CONFIRMED` a reply saying it was added when it was not. Revision 22's lighter rule told the model not to ask at two points of the call; it does not cover a question the model asks anywhere else, or the add-on price line, which is the call session's own |
+| In `READ_BACK`, the reply text beside a `confirm` rejected for any reason is not spoken, and the confirm question follows (6.3, revision 33) | Something else the model answered in the same breath is lost, and the caller has to ask it again | A rejected `confirm` can sit beside "Great, I've added it." or "You're confirmed.", and the call session cannot tell such a reply from a harmless one. Dropping only replies with certain words was the kind of check the seventh run's reply got past |
 | A `confirm` is rejected when its own response causes the add-on price line (6.2 rule 5, revision 33) | "Yes, and how much is clay bar?" does not confirm; after a "no" to the add-on the caller hears the read-back once more | Two lines would each end with a question, and a snapshot would be taken of a quote the caller may be about to change |
 | The price line comes before the add-on question (6.2 rule 2, revision 33) | One more turn before add-ons are offered | The operator's feedback: the caller should know the base price before being offered more. It is not a gate: any answer moves on |
 | The add-on question is asked once per call, when the quote first becomes complete (6.2 rule 2) | A caller who changes the package later is not offered add-ons again | The caller has already heard the list. Asking again at every change would repeat it in a call where the caller may change their mind several times |
@@ -4383,7 +4397,12 @@ The contract is met when all of the following exist and pass.
     add of another (applied, then the line with the new total); an
     applied removal with `say_price` of another add-on (the same);
     two held-back adds (one line, no total); and `confirm` with each
-    of add, removal, `say_price` and a class or package change.
+    of add, removal, `say_price` and a class or package change. And
+    from a read-back sedan exterior, `say_price(exterior)` with
+    `set_vehicle_class(suv)` in both orders: each speaks the SUV's
+    amount and names the SUV, then the read-back of the changed quote;
+    with two `say_price` beside the change, the answers keep the order
+    of their proposals.
     (f) No silence. The table of state by response in the pull request
     is walked in a test: for each state (nothing selected, vehicle
     only, price line asked, add-on question asked, held in `COLLECTING`,
@@ -4437,7 +4456,9 @@ The contract is met when all of the following exist and pass.
     early; no confirm question after it; the add-on price line for an
     add-on the response adds; for one it removes; `priced` not emptied
     for a proposal that stands before the class change; `price_line`
-    reopened by a change beside an add-on price line.
+    reopened by a change beside an add-on price line; a price answer
+    built with the vehicle class as it stood when its `say_price` was
+    reached.
     (i) The model run. Every request changes (the system prompt changes
     listed in 6.3, "The system prompt"), so the run is made again whole, on
     the operator's go, once for this revision, revision 32's part B
