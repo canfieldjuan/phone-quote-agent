@@ -8,6 +8,7 @@ import pytest
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.reply_screen import split_sentences
+from phone_quote_agent.spoken_lines import all_set_line
 
 LINES = {f.name: getattr(FIXED_LINES, f.name) for f in dataclasses.fields(FIXED_LINES)}
 
@@ -39,9 +40,21 @@ def test_each_line_says_what_the_contract_requires():
     assert "person can help" in FIXED_LINES.off_menu_changed
     assert "chang" not in FIXED_LINES.off_menu_changed
     assert "quote" not in FIXED_LINES.off_menu_changed
-    # 6.2a: the line is having trouble and a person will help.
+    # 6.2a, 6.6, the trouble line: the line is having trouble; call again.
     assert "having trouble" in FIXED_LINES.read_back_failed
-    assert "person will help" in FIXED_LINES.read_back_failed
+    assert "call again" in FIXED_LINES.read_back_failed
+    # 6.6, the cannot-help line: sorry, cannot help further, call again.
+    assert FIXED_LINES.cannot_help.startswith("Sorry")
+    assert "can't help any further on this call" in FIXED_LINES.cannot_help
+    assert "call again" in FIXED_LINES.cannot_help
+    # 6.6: no one is available because the business is closed, and the agent
+    # can still help with the quote.
+    assert "No one is available right now" in FIXED_LINES.no_one_available
+    assert "closed" in FIXED_LINES.no_one_available
+    assert "still help you with your quote" in FIXED_LINES.no_one_available
+    # 6.3, the confirm question: asks whether the quote they heard is right.
+    assert FIXED_LINES.confirm_question.endswith("?")
+    assert "quote you heard" in FIXED_LINES.confirm_question
     # Section 7: the "one moment" line.
     assert FIXED_LINES.one_moment.startswith("One moment")
     # 6.4: asks what vehicle the caller has.
@@ -52,3 +65,36 @@ def test_the_neutral_line_repeats_nothing_a_model_might_have_said():
     # 6.3: it does not repeat what was held back, so it is one fixed sentence
     # with no amount, whatever the held-back text was.
     assert split_sentences(FIXED_LINES.neutral) == [FIXED_LINES.neutral]
+
+
+# Item 31 (f): every line the call session can speak that is not built from a
+# price, the all-set line included. The off-menu lines still name a person
+# until part B of revision 32 changes them with the model run.
+PART_B = {"off_menu", "off_menu_changed"}
+SPOKEN = {**LINES, "all_set": all_set_line("Curbside Shine Mobile Detailing")}
+
+
+@pytest.mark.parametrize("name", sorted(SPOKEN))
+def test_no_line_offers_a_person_a_transfer_or_a_callback(name):
+    line = SPOKEN[name].lower()
+    assert not any(ch.isdigit() for ch in line)
+    assert not is_money_shaped(SPOKEN[name])
+    assert "dollar" not in line and "cent" not in line.split()
+    for word in ("transfer", "connect", "call you back", "callback"):
+        assert word not in line, (name, word)
+    assert ("person" in line) == (name in PART_B), name
+
+
+def test_the_closing_lines_and_the_answer_promise_nothing():
+    for line in (
+        FIXED_LINES.cannot_help,
+        FIXED_LINES.read_back_failed,
+        FIXED_LINES.no_one_available,
+    ):
+        assert "will help" not in line and "someone" not in line.lower()
+
+
+def test_the_all_set_line_names_the_business_and_asks_nothing():
+    line = all_set_line("Curbside Shine Mobile Detailing")
+    assert line == "You're all set. Thanks for calling Curbside Shine Mobile Detailing."
+    assert "?" not in line

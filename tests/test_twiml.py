@@ -6,6 +6,7 @@ text, not configuration; only the business name comes from the menu file."""
 import dataclasses
 import json
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -117,6 +118,9 @@ def _session(menu) -> CallSession:
         off_menu="Off menu.",
         off_menu_changed="I can't quote that. A person can help.",
         read_back_failed="Trouble.",
+        cannot_help="Sorry, I cannot help further on this call.",
+        no_one_available="No one is available right now.",
+        confirm_question="Is that quote right?",
         one_moment="One moment.",
         ask_vehicle="Which vehicle?",
         neutral="Neutral.",
@@ -160,3 +164,16 @@ def test_other_text_reported_played_does_not_match_the_opening_speech(menu):
     session = _session(menu)
     session.on_tokens_played(CONTRACT_OPENING_LINE.replace("closed", "open"))
     assert session._speech.mismatches == 1
+
+
+def test_nothing_is_dialed_after_the_relay(menu):
+    # 6.6, item 31 (f): no <Connect> action, so nothing follows the `end`
+    # message, and no number to dial is read from configuration.
+    root = ET.fromstring(connect_twiml(RELAY_URL, menu.business_name))
+    assert [child.tag for child in root] == ["Connect"]
+    assert "action" not in root[0].attrib
+    assert not root.findall(".//Dial") and not root.findall(".//Number")
+    package = Path(__file__).resolve().parent.parent / "src" / "phone_quote_agent"
+    for source in sorted(package.glob("*.py")):
+        text = source.read_text().lower()
+        assert "owner_number" not in text and "<dial" not in text, source.name

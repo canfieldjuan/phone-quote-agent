@@ -23,6 +23,7 @@ from phone_quote_agent.model_view import (
     PriceSpoken,
     ProposalName,
     ProposalOutcome,
+    QuoteConfirmed,
     QuoteRead,
     Reason,
     RecordedProposal,
@@ -44,7 +45,9 @@ from phone_quote_agent.speech import (
 from phone_quote_agent.spoken_lines import (
     add_on_follow_up,
     add_on_question,
+    all_set_line,
     change_acknowledgement,
+    confirmation_line,
     package_question,
     price_text,
     read_back_text,
@@ -53,6 +56,7 @@ from phone_quote_agent.spoken_lines import (
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
 MODEL_HANDOFF_REASONS = frozenset({"caller_asked", "cannot_understand"})
+CALLER_ASKED = "caller_asked"
 
 
 def _model_handoff_reason(value: object) -> str | None:
@@ -84,17 +88,23 @@ class SpeechKind(Enum):
     ADD_ON_FOLLOW_UP = "add_on_follow_up"
     CHANGE_ACKNOWLEDGED = "change_acknowledged"
     NEUTRAL = "neutral"
+    CONFIRMATION = "confirmation"
+    CONFIRM_QUESTION = "confirm_question"
+    ALL_SET = "all_set"
+    NO_ONE_AVAILABLE = "no_one_available"
+    CANNOT_HELP = "cannot_help"
 
 
 # Speech the model view records as its own event: the model's reply, a price
-# answer, the read-back, the add-on question and the acknowledgement of a
-# change. Every other kind is a fixed line, recorded by its kind alone and
+# answer, the read-back, the confirmation line, the add-on question and the
+# acknowledgement of a change. Every other kind is a fixed line, recorded by its kind alone and
 # given a note (6.3).
 OWN_EVENT_KINDS = frozenset(
     {
         SpeechKind.MODEL_REPLY,
         SpeechKind.PRICE,
         SpeechKind.READ_BACK,
+        SpeechKind.CONFIRMATION,
         SpeechKind.ASK_ADD_ONS,
         SpeechKind.CHANGE_ACKNOWLEDGED,
     }
@@ -218,7 +228,10 @@ class Lines:
 
     off_menu: str  # 6.4, first form: the response changed nothing in the quote
     off_menu_changed: str  # 6.4, second form: the response also changed the quote
-    read_back_failed: str
+    read_back_failed: str  # the trouble line: closes the call when it cannot go on
+    cannot_help: str  # closes the call for `cannot_understand` (6.6)
+    no_one_available: str  # answers a caller who asks for a person (6.6)
+    confirm_question: str  # a response with nothing to speak in READ_BACK (6.3)
     one_moment: str
     ask_vehicle: str  # spoken for a price question when no vehicle is chosen
     neutral: str  # spoken once when the backstop held back model reply text
@@ -245,6 +258,7 @@ class CallSession:
         self._menu_ids = menu.vehicle_class_ids() | menu.package_ids() | menu.add_on_ids()
         self._lines = lines
         self._package_question = package_question([item.label for item in menu.packages])
+        self._all_set = all_set_line(menu.business_name)
         self._timing = timing
         self._form = QuoteForm(menu)
         opening = opening_line(menu.business_name)
@@ -402,6 +416,21 @@ class CallSession:
                 accepted.append(recorded)
         accepted_names = [recorded.name for recorded in accepted]
         changed = self._form.version != version_before
+        # 6.3, the confirmation line: a confirm of this response was accepted
+        # and no later proposal of it cancelled the confirmation.
+        confirmed = next(
+            (
+                recorded.argument
+                for recorded in accepted
+                if recorded.name is ProposalName.CONFIRM
+                and self.state is State.CONFIRMED
+                and recorded.argument == self.state_version
+            ),
+            None,
+        )
+        # 6.6: a caller who asked for a person was answered by the call
+        # session's own line, so the reply text is not spoken.
+        asked_for_person = any(kind is SpeechKind.NO_ONE_AVAILABLE for kind, _, _ in lines)
         if changed:
             # 6.4: the response decides the form of the off-menu line, not the
             # decline, so a change applied after the decline counts too. The
@@ -423,12 +452,16 @@ class CallSession:
             # (revisions 24, 25 and 29). A change that leaves the selection
             # complete is acknowledged by the add-on question or the read-back,
             # which comes next. One that leaves it incomplete is acknowledged
-            # here, first, in a sentence built from the selection alone.
+            # here, first, in a sentence built from the selection alone. Since
+            # revision 32 two more speak none: the response that confirms,
+            # which the confirmation line answers, and one in which the caller
+            # asked for a person.
+            queued_before = len(self._queue)
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
             screened = ScreenedReply("", held_back=False, asks=False)
-            if not declined_only and not changed:
+            if not (declined_only or changed or asked_for_person or confirmed is not None):
                 screened = screen_reply(reply_text or "")
             if changed and not self._form.selection.is_complete:
                 held = self._selection_view(self._form.selection)
@@ -455,6 +488,18 @@ class CallSession:
                     self._queue.append(
                         (SpeechKind.ADD_ON_FOLLOW_UP, add_on_follow_up(follow_up), None)
                     )
+            if isinstance(confirmed, int):
+                # Last of its response: it ends with a question, and the caller
+                # answers what they heard last. Its amount is the snapshot's.
+                self._queue.append(
+                    (
+                        SpeechKind.CONFIRMATION,
+                        confirmation_line(self.snapshots[confirmed].total_cents),
+                        QuoteConfirmed(confirmed),
+                    )
+                )
+            if len(self._queue) == queued_before:
+                self._speak_for_silence()
         self._pump()
         return self._drain()
 
@@ -467,6 +512,17 @@ class CallSession:
         if len(priced) != len(accepted) or not all(item in not_held for item in priced):
             return frozenset()
         return frozenset(item for item in priced if isinstance(item, str))
+
+    def _speak_for_silence(self) -> None:
+        """6.3, "No response is answered with silence": nothing is spoken for
+        the response just applied. In `COLLECTING` the next question or 6.2
+        rule 2 already speaks. After a read-back the caller hears the confirm
+        question, and after a confirmation the all-set line. Neither changes
+        any state."""
+        if self.state is State.READ_BACK:
+            self._queue.append((SpeechKind.CONFIRM_QUESTION, self._lines.confirm_question, None))
+        elif self.state is State.CONFIRMED:
+            self._queue.append((SpeechKind.ALL_SET, self._all_set, None))
 
     def _ask_next_question(self, lines: Sequence[Queued]) -> None:
         """6.3 "The next question": no spoken reply text of the response asks the
@@ -502,11 +558,9 @@ class CallSession:
             # The line owed for attempt 1 may still be waiting behind earlier
             # speech. The caller hears it before the hand-off (section 7).
             owed = SpeechKind.ONE_MOMENT in (kind for kind, _, _ in self._queue)
-            self._hand_off(
-                "agent_unavailable",
-                line=self._lines.one_moment if owed else None,
-                kind=SpeechKind.ONE_MOMENT,
-            )
+            self._hand_off("agent_unavailable", self._trouble_line())
+            if owed:
+                self._queue.appendleft((SpeechKind.ONE_MOMENT, self._lines.one_moment, None))
         self._pump()
         return self._drain()
 
@@ -551,7 +605,15 @@ class CallSession:
             case RequestHandoff(reason=reason):
                 if type(reason) is not str or reason not in MODEL_HANDOFF_REASONS:
                     return False, Reason.UNKNOWN_HANDOFF_REASON
-                self._hand_off(reason, line=None)
+                if reason == CALLER_ASKED:
+                    # 6.6: no one is available, and the call goes on. No state
+                    # changes. The line is spoken once for a response.
+                    if SpeechKind.NO_ONE_AVAILABLE not in (kind for kind, _, _ in lines):
+                        lines.append(
+                            (SpeechKind.NO_ONE_AVAILABLE, self._lines.no_one_available, None)
+                        )
+                    return True, Reason.NO_ONE_AVAILABLE
+                self._hand_off(reason, (SpeechKind.CANNOT_HELP, self._lines.cannot_help, None))
                 return True, Reason.HANDOFF_STARTED
             case _:
                 return False, Reason.UNKNOWN_PROPOSAL
@@ -684,20 +746,22 @@ class CallSession:
             self._failed_version, self._failed_count = version, 0
         self._failed_count += 1
         if self._failed_count >= READ_BACK_FAILURE_LIMIT and self._live():
-            self._hand_off("read_back_failed", line=self._lines.read_back_failed)
+            self._hand_off("read_back_failed", self._trouble_line())
 
-    def _hand_off(
-        self, reason: str, *, line: str | None, kind: SpeechKind = SpeechKind.READ_BACK_FAILED
-    ) -> None:
-        """Enter HANDOFF. Queued speech is dropped; `line`, if given, is the one
-        thing still said before the call is handed over."""
+    def _trouble_line(self) -> Queued:
+        """6.6: the closing line for `read_back_failed` and `agent_unavailable`."""
+        return (SpeechKind.READ_BACK_FAILED, self._lines.read_back_failed, None)
+
+    def _hand_off(self, reason: str, closing_line: Queued) -> None:
+        """Enter HANDOFF: the agent cannot go on (6.6). Queued speech is
+        dropped and the closing line is the one thing still said. The `end`
+        message follows its speech end (`_pump`); the call goes to no one."""
         self.state = State.HANDOFF
         self.state_version = None
         self.pending_read_back = None
         self.handoff_reason = reason
         self._queue.clear()
-        if line is not None:
-            self._queue.append((kind, line, None))
+        self._queue.append(closing_line)
 
     def _pump(self) -> None:
         """Send the next speech, if any is due and no stretch is in progress."""

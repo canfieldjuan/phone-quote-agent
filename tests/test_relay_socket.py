@@ -165,12 +165,16 @@ def test_a_second_socket_for_a_live_call_is_closed(caplog, first_path, second_pa
             with pytest.raises(ConnectionClosed) as closed:
                 second.recv(timeout=5)
         assert closed.value.rcvd is not None and closed.value.rcvd.code == 1008
-        # The session sends the hand-off once the line it owes has played.
-        for frame in (
-            {"type": "info", "name": "tokensPlayed", "value": FIXED_LINES.one_moment},
-            {"type": "info", "name": "agentSpeaking", "value": "off"},
-        ):
-            first.send(json.dumps(frame))
+        # The session says the trouble line once the line it owes has played,
+        # and sends the end once that has played (6.6).
+        for line in (FIXED_LINES.one_moment, FIXED_LINES.read_back_failed):
+            for frame in (
+                {"type": "info", "name": "tokensPlayed", "value": line},
+                {"type": "info", "name": "agentSpeaking", "value": "off"},
+            ):
+                first.send(json.dumps(frame))
+            if line == FIXED_LINES.one_moment:
+                assert json.loads(first.recv(timeout=5))["token"] == FIXED_LINES.read_back_failed
         assert json.loads(first.recv(timeout=5)) == {
             "type": "end",
             "handoffData": json.dumps({"reason": "agent_unavailable"}),

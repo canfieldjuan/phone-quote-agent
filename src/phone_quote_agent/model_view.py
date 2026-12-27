@@ -33,6 +33,7 @@ class Reason(StrEnum):
     ASKED_FOR_VEHICLE = "asked for the vehicle"
     PRICE_ANSWER = "price answer queued"
     HANDOFF_STARTED = "hand-off started"
+    NO_ONE_AVAILABLE = "they were told no one is available right now, and the call goes on"
     UNKNOWN_HANDOFF_REASON = "unknown hand-off reason"
     HANDING_OFF = "the call is being handed off"
     UNKNOWN_PROPOSAL = "unknown proposal"
@@ -125,6 +126,14 @@ class QuoteRead:
 
 
 @dataclass(frozen=True, slots=True)
+class QuoteConfirmed:
+    """The confirmation line was sent (6.3, revision 32): the version it said
+    is confirmed. No text and no amount."""
+
+    version: int
+
+
+@dataclass(frozen=True, slots=True)
 class PriceSpoken:
     item: str
     vehicle_class: str
@@ -156,6 +165,7 @@ ViewEvent = (
     | ProposalOutcome
     | FixedLineSpoken
     | QuoteRead
+    | QuoteConfirmed
     | PriceSpoken
     | AddOnsOffered
     | ChangeAcknowledged

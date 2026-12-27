@@ -23,8 +23,18 @@ FIXED_LINES = Lines(
     off_menu_changed=(
         "I can't give a price for that here. A person can help with that if you'd like."
     ),
-    # 6.2a: the line is having trouble and a person will help.
-    read_back_failed="Sorry, this line is having trouble. A person will help you.",
+    # 6.2a and 6.6, the trouble line: the closing line for `read_back_failed`
+    # and `agent_unavailable`. The line is having trouble; please call again.
+    read_back_failed="Sorry, this line is having trouble. Please call again.",
+    # 6.6, the cannot-help line: the closing line for `cannot_understand`.
+    cannot_help="Sorry, I can't help any further on this call. Please call again.",
+    # 6.6: no one is available because the business is closed, and the agent
+    # can still help with the quote. It promises nothing.
+    no_one_available=(
+        "No one is available right now because we're closed. I can still help you with your quote."
+    ),
+    # 6.3, the confirm question: whether the quote they heard is right.
+    confirm_question="Does the quote you heard sound right?",
     # Section 7, model-failure row: the "one moment" line.
     one_moment="One moment, please.",
     # 6.4 say_price with no vehicle class set: asks what vehicle the caller has.
