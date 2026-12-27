@@ -275,7 +275,8 @@ def test_the_system_prompt_carries_the_rule_on_amounts_the_caller_states(menu):
 
 def test_a_menu_with_no_add_ons_says_so(menu):
     data = json.loads(MENU_PATH.read_text(encoding="utf-8"))
-    data.update(add_ons=[], add_on_price_cents={})
+    no_offers = {package: [] for package in data["add_on_offers"]}
+    data.update(add_ons=[], add_on_price_cents={}, add_on_offers=no_offers)
     assert "Add-ons:\n- none" in system_prompt(menu_view(parse_menu(json.dumps(data))))
 
 

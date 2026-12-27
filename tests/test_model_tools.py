@@ -114,7 +114,8 @@ def test_prices_cannot_reach_the_definitions(menu):
 
 
 def test_a_menu_with_no_add_ons_offers_no_add_on_tools():
-    menu = parse_menu(_menu_text(add_ons=[], add_on_price_cents={}))
+    no_offers = {"exterior": [], "interior": [], "full": []}
+    menu = parse_menu(_menu_text(add_ons=[], add_on_price_cents={}, add_on_offers=no_offers))
     tools = definitions(menu)
     assert "add_add_on" not in tools and "remove_add_on" not in tools
     assert argument_schema(tools["say_price"])["enum"] == [i.id for i in menu.packages]

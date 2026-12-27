@@ -31,6 +31,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "add_ons",
         "base_price_cents",
         "add_on_price_cents",
+        "add_on_offers",
     }
 )
 _ITEM_KEYS = frozenset({"id", "label", "description"})
@@ -58,6 +59,10 @@ class Menu:
     # functions in pricing.py read these.
     base_price_cents: Mapping[tuple[str, str], int]
     add_on_price_cents: Mapping[tuple[str, str], int]
+    # Keyed by package: the add-ons the add-on question offers with it, in the
+    # order they are named (section 3, revision 33). It decides what is
+    # offered and nothing else.
+    add_on_offers: Mapping[str, tuple[str, ...]]
     menu_version: str
 
     def vehicle_class_ids(self) -> frozenset[str]:
@@ -114,6 +119,10 @@ def parse_menu(text: str) -> Menu:
         data["add_on_price_cents"], [i.id for i in add_ons], vehicle_ids, "add_on_price_cents"
     )
 
+    offers = _parse_offers(
+        data["add_on_offers"], [i.id for i in packages], frozenset(i.id for i in add_ons)
+    )
+
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return Menu(
         business_name=business_name,
@@ -122,6 +131,7 @@ def parse_menu(text: str) -> Menu:
         add_ons=add_ons,
         base_price_cents=MappingProxyType(base),
         add_on_price_cents=MappingProxyType(add_on),
+        add_on_offers=MappingProxyType(offers),
         menu_version=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
     )
 
@@ -208,3 +218,28 @@ def _parse_price_map(
                 )
             prices[(outer, inner)] = cents
     return prices
+
+
+def _parse_offers(
+    raw: Any, package_ids: list[str], add_on_ids: frozenset[str]
+) -> dict[str, tuple[str, ...]]:
+    """`add_on_offers` (section 3): exactly one key for each package, each
+    value a list of this menu's add-on ids with no id twice. A list may be
+    empty."""
+    where = "add_on_offers"
+    if type(raw) is not dict:
+        raise MenuError(f"{where} must be an object")
+    _require_exact_keys(raw, frozenset(package_ids), where)
+    offers: dict[str, tuple[str, ...]] = {}
+    for package in package_ids:
+        listed = raw[package]
+        if type(listed) is not list:
+            raise MenuError(f"{where}.{package} must be a list")
+        for item_id in listed:
+            # `type(...) is str` first: an unhashable value must not reach the set.
+            if type(item_id) is not str or item_id not in add_on_ids:
+                raise MenuError(f"{where}.{package} must hold add-on ids of this menu")
+        if len(set(listed)) != len(listed):
+            raise MenuError(f"{where}.{package} names an add-on more than once")
+        offers[package] = tuple(listed)
+    return offers

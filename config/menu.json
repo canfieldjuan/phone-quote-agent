@@ -30,5 +30,10 @@
     "headlight_restoration": {"sedan": 5000, "suv": 5000, "truck": 5000, "van": 5000},
     "clay_wax": {"sedan": 6000, "suv": 7500, "truck": 8000, "van": 9000},
     "odor_treatment": {"sedan": 4500, "suv": 5500, "truck": 5500, "van": 6500}
+  },
+  "add_on_offers": {
+    "exterior": ["clay_wax", "headlight_restoration", "engine_bay"],
+    "interior": ["pet_hair", "odor_treatment"],
+    "full": ["pet_hair", "clay_wax", "odor_treatment"]
   }
 }

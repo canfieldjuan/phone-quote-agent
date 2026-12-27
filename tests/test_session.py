@@ -876,6 +876,7 @@ def test_a_menu_with_no_add_ons_gets_no_question(raw_menu):
     # 19 (a)
     raw_menu["add_ons"] = []
     raw_menu["add_on_price_cents"] = {}
+    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
     call = Call(parse_menu(json.dumps(raw_menu)))
     call.hear(OPENING)
     call.say("A sedan, full detail.")
