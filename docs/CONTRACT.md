@@ -41,7 +41,8 @@ said any price, two of them for the inside of the car on an exterior
 detail, and added an add-on that doubled the quote without saying what it
 cost. The operator's feedback asks for three moments where the caller
 has the price first: the base price, each add-on, and the final quote.
-It is not accepted.
+Revision 33 was accepted by the operator at `f8c8fd0` on 2026-12-26:
+"Yes ui accept".
 - The price line. When the quote first becomes complete and an add-on
   question will follow, the call session first says what the quote
   costs so far and asks how that sounds. Whatever the caller answers
