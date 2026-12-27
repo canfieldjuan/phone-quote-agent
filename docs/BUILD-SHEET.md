@@ -36,7 +36,7 @@ contract wins and this sheet gets amended.
 | Voice layer | Twilio Conversation Relay | Contract section 1 |
 | Code base | The existing local repository, pushed to a new public one. No code from any other project | Coding session recommendation, hackathon rules |
 | Prices | Invented samples unless D3 says otherwise | Contract section 3 |
-| V1 scope | One inbound call, one vehicle, one quote that can change, a text of each confirmed version, hand-off to a person | Contract sections 1 and 6.5 |
+| V1 scope | One inbound call, one vehicle, one quote that can change, a text of each confirmed version, a spoken end to a call the agent cannot finish. No call is passed to a person (contract revision 32) | Contract sections 1 and 6.5 |
 | Not in V1 | Booking, payment, calendars, outbound calls, several vehicles, other languages, customer records | Contract section 1 |
 
 ## 4. Hackathon facts
@@ -84,7 +84,7 @@ contract holds the wording.
 | D1 | Model and its fallback | Slice 7 | 2026-12-10 |
 | D2 | Repository name, owner, license | Slice 1 | |
 | D3 | Invented price list or a real detailer's menu with permission | Checkpoint B | 2026-12-10 |
-| D4 | Owner number for hand-off, and whether the owner is sent the caller's number so a callback can be promised | Slice 10 | 2026-12-11 |
+| D4 | Owner number for hand-off, and whether the owner is sent the caller's number so a callback can be promised. Dropped by contract revision 32: no number is dialed | Slice 10 | 2026-12-11 |
 | D5 | Hosting provider | Slice 8 | 2026-12-11: Render |
 | D6 | Opening line: whether the agent says it is automated and that prices are samples | Slice 6 | 2026-12-10; amended 2026-12-16 (contract revision 19) |
 
@@ -113,7 +113,7 @@ Evidence numbers are items in contract section 12.
 | 8 | Deployment on Render (D5): public https and wss, secrets from the environment, the number pointed at it, the request body cap, exactly one instance with no autoscaling | 7 (request body row), 8 (one instance), 11 | A signed request from Twilio reaches the deployed server; the request-body part of evidence 8 |
 | A | **Checkpoint: first live call, no text yet** | | A real call gets a quote, a mid-call change, the new read-back and a confirmation. Delay from end of caller speech to start of agent speech is measured |
 | 9 | Text message and consent | 6.5 | Evidence 7, and the one-SMS script of evidence 6 |
-| 10 | Hand-off and the remaining failure rows: silence, call cap, concurrency cap | 6.2a, 6.6, 7, 8 | Each of those rows has a test that fails when the behavior is removed; the silence and admission scripts of evidence 6 |
+| 10 | The remaining failure rows: silence, call cap, concurrency cap. The dial of the old hand-off is dropped (contract revision 32, 6.6); its closing lines are built with that revision | 6.2a, 6.6, 7, 8 | Each of those rows has a test that fails when the behavior is removed; the silence and admission scripts of evidence 6 |
 | 11 | Evidence closure | 12 | Evidence 9 and 10 |
 | B | **Checkpoint: live proof** | 12 | Evidence 11, on the deployed number |
 | 12 | Submission: README, architecture diagram, demo video, text description. The demo video is built around one call in which the caller changes their mind three times and still gets an exact quote. The call is a real call to the deployed number. Any cut inside the call is marked on screen, and the uncut recording is linked in the text description, so a viewer can check that the quote shown is the one the caller heard. The text description and the video description each carry the statement that contract 6.7 requires wherever the number is published. A take in which the caller hears a wrong line is recorded again. If the video shows a caller's "yes" to a read-back they talked over, it says that the call session refuses that "yes" (contract 6.2 rule 5). The model does not: in the third recorded model run, both models tried to confirm the unheard read-back every time | 6.7 | Submitted on Devpost; number confirmed reachable; the video shows the three changes, the read-back of the final quote and its confirmation; the text description and the video description carry the 6.7 statement |
