@@ -10,6 +10,7 @@ from test_end_of_quote import MENU, Call, K, kinds
 
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.model_view import ModelReply, QuoteConfirmed, Reason
+from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.session import (
     AddAddOn,
     Confirm,
@@ -365,10 +366,11 @@ def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(r
     assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
 
 
-def test_a_waiting_add_on_price_line_is_dropped_when_the_vehicle_changes():
-    """6.3, "How it is answered": a vehicle class change empties the add-on
-    price question, also one whose line is still waiting to be sent. Its
-    amounts were the old class's, and nothing it names counts as priced."""
+def test_a_waiting_add_on_price_line_states_the_vehicle_it_is_sent_for():
+    """6.3, `priced`: an add-on counts as priced when its price for the
+    vehicle class the quote now holds was sent. A line still waiting when a
+    later response changes the class states the new class's amounts, and the
+    read-back waits for its answer."""
     call = Call()
     call.read_back(None)
     call.ask("How much is the exterior?")
@@ -377,19 +379,20 @@ def test_a_waiting_add_on_price_line_is_dropped_when_the_vehicle_changes():
     assert call.answer([AddAddOn("clay_wax")]) == []  # the line waits behind the price answer
     call.ask("Sorry, it's a van.")
     assert call.answer([SetVehicleClass("van")]) == []
-    [read] = hear(call, price.text)
-    assert read.kind is K.READ_BACK and "van" in read.text
-    assert K.ADD_ON_PRICE_LINE not in kinds(call.sent[-3:])
     assert call.session.priced == set() and call.session.add_on_price_question == ()
-    call.hear(read.text)
-    # The add is held back again, and the line states the van's amounts.
-    [line] = call.turn([AddAddOn("clay_wax")])
+    [line] = hear(call, price.text)
     assert (line.kind, line.text) == (
         K.ADD_ON_PRICE_LINE,
         "Clay bar and wax is an additional ninety dollars, which would bring your total to "
         "one hundred eighty dollars. Would you like me to include that?",
     )
-    assert call.session.selection.add_ons == frozenset()
+    assert call.session.priced == {"clay_wax"}
+    assert call.session.add_on_price_question == ("clay_wax",)
+    assert hear(call, line.text) == []  # no read-back on top of its question
+    # A yes adds it at the price they heard.
+    [read] = call.turn([AddAddOn("clay_wax")])
+    assert read.kind is K.READ_BACK and "one hundred eighty dollars" in read.text
+    assert call.session.selection == Selection("van", "exterior", frozenset({"clay_wax"}))
 
 
 # --- which question was last ------------------------------------------------------------
