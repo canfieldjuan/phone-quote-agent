@@ -199,9 +199,9 @@ def test_every_id_a_tool_can_name_is_accepted_by_the_call_session(menu):
 
 @pytest.mark.parametrize("reason", sorted(MODEL_HANDOFF_REASONS))
 def test_each_hand_off_reason_the_schema_admits_is_accepted(menu, reason):
-    assert _results_of(menu, [decode("request_handoff", {"reason": reason})]) == [
-        (True, Reason.HANDOFF_STARTED)
-    ]
+    # 6.6: `caller_asked` is answered and the call goes on; the other ends it.
+    expected = Reason.NO_ONE_AVAILABLE if reason == "caller_asked" else Reason.HANDOFF_STARTED
+    assert _results_of(menu, [decode("request_handoff", {"reason": reason})]) == [(True, expected)]
 
 
 def test_calls_outside_the_schema_are_rejected_by_the_call_session(menu):

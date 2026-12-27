@@ -23,6 +23,7 @@ from phone_quote_agent.model_view import (
     ModelReply,
     PriceSpoken,
     ProposalOutcome,
+    QuoteConfirmed,
     QuoteRead,
     Reason,
     RecordedProposal,
@@ -87,6 +88,9 @@ class Call:
                 off_menu=OFF_MENU,
                 off_menu_changed=OFF_MENU_CHANGED,
                 read_back_failed="A person will help you.",
+                cannot_help="Sorry, I cannot help further on this call.",
+                no_one_available="No one is available right now.",
+                confirm_question="Is that quote right?",
                 one_moment="One moment.",
                 ask_vehicle=ASK_VEHICLE,
                 neutral=NEUTRAL,
@@ -151,7 +155,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 9
+    assert len(event_types) == 10
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -315,10 +319,14 @@ def test_templated_money_appears_in_the_view_only_as_its_marker(call):
     )
     assert CallerSpeech(5, "So a hundred bucks?") in view
     # Turn 3 completed the quote, so its "Got it." was not spoken (6.3).
+    # Turn 6 confirmed, so its "Great." was not spoken either: the
+    # confirmation line answered, recorded with its version and no amount.
     assert [e.text for e in view if isinstance(e, ModelReply)] == [
         "Sure.",
         "Let me read it again.",
-        "Great.",
+    ]
+    assert [e for e in view if isinstance(e, QuoteConfirmed)] == [
+        QuoteConfirmed(call.session.version)
     ]
     outcomes = [e for e in view if isinstance(e, ProposalOutcome)]
     assert [(e.turn, e.index, e.accepted) for e in outcomes] == [
@@ -839,12 +847,15 @@ def test_a_proposal_that_is_not_one_the_session_handles_has_no_name(call, propos
 
 
 def test_a_proposal_after_the_hand_off_began_is_still_recorded(call):
-    call.turn("A person, and an SUV.", [RequestHandoff("caller_asked"), SetVehicleClass("suv")])
+    call.turn("I give up. An SUV.", [RequestHandoff("cannot_understand"), SetVehicleClass("suv")])
     assert _recorded(call) == [
-        RecordedProposal(N.REQUEST_HANDOFF, "caller_asked"),
+        RecordedProposal(N.REQUEST_HANDOFF, "cannot_understand"),
         RecordedProposal(N.SET_VEHICLE_CLASS, "suv"),
     ]
-    assert call.session.view[-1].reason is Reason.HANDING_OFF
+    outcomes = [e for e in call.session.view if isinstance(e, ProposalOutcome)]
+    assert outcomes[-1].reason is Reason.HANDING_OFF
+    # The closing line is the last thing recorded (6.6).
+    assert call.session.view[-1] == FixedLineSpoken("cannot_help")
 
 
 # --- (i) notes ---------------------------------------------------------------------------
@@ -1153,23 +1164,32 @@ def test_in_read_back_reply_text_that_asks_nothing_gets_no_next_question(call):
     assert call.session.state is State.READ_BACK
 
 
-def test_in_read_back_a_response_with_nothing_to_say_speaks_nothing(call):
+def test_in_read_back_a_response_with_nothing_to_say_gets_the_confirm_question(call):
+    # Item 31 (d2), which replaces item 5 (k)'s last sentence: until revision
+    # 32 these responses spoke nothing.
     version = _to_read_back_state(call)
-    assert call.turn("Hmm.", [Confirm(version + 5)]) == []
-    assert call.turn("Hmm.", [], "(The agent waits.)") == []
-    assert call.session.state is State.READ_BACK
+    for proposals, reply in (
+        ([Confirm(version + 5)], None),
+        ([], "(The agent waits.)"),
+        ([], None),
+    ):
+        assert _kinds(call.turn("Hmm.", proposals, reply)) == [SpeechKind.CONFIRM_QUESTION]
+        assert call.session.state is State.READ_BACK
+        assert call.session.state_version == version
+    assert call.session.snapshots == {}
 
 
 def test_in_confirmed_there_is_no_next_question(call):
     version = _to_read_back_state(call)
     call.turn("Yes.", [Confirm(version)])
     assert call.session.state is State.CONFIRMED
-    assert call.turn("Thanks.", []) == []
+    # Item 31 (d2): no next question, and no silence: the all-set line.
+    assert _kinds(call.turn("Thanks.", [])) == [SpeechKind.ALL_SET]
 
 
 def test_a_hand_off_asks_no_next_question(call):
-    says = call.turn("A person, please.", [RequestHandoff("caller_asked")])
-    assert says == []
+    says = call.turn("I give up.", [RequestHandoff("cannot_understand")])
+    assert _kinds(says) == [SpeechKind.CANNOT_HELP]
     assert call.session.state is State.HANDOFF
 
 
@@ -1728,12 +1748,12 @@ def test_a_change_that_completes_the_quote_gets_no_acknowledgement_of_a_change(c
 
 def test_a_change_beside_a_hand_off_gets_no_acknowledgement(call):
     says = call.turn(
-        "An SUV. A person, please.", [SetVehicleClass("suv"), RequestHandoff("caller_asked")]
+        "An SUV. I give up.", [SetVehicleClass("suv"), RequestHandoff("cannot_understand")]
     )
     assert call.session.state in (State.HANDOFF, State.ENDED)
     assert call.session.selection.vehicle_class == "suv"
-    # 6.6: a hand-off the model asked for speaks nothing and ends the call.
-    assert _heard(says) == []
+    # 6.6: when the agent cannot go on, the closing line is all that is said.
+    assert _kinds(says) == [SpeechKind.CANNOT_HELP]
     assert _changes_acknowledged(call) == []
 
 

@@ -26,6 +26,7 @@ from phone_quote_agent.model_view import (
     PriceSpoken,
     ProposalName,
     ProposalOutcome,
+    QuoteConfirmed,
     QuoteRead,
     Reason,
     RecordedProposal,
@@ -54,14 +55,15 @@ def view():
 
 def speech_events():
     """Every kind of speech to the caller the model's input reports: each fixed
-    line, a price answer, the add-on question, a read-back and the
-    acknowledgement of a change."""
+    line, a price answer, the add-on question, a read-back, the confirmation
+    line and the acknowledgement of a change."""
     suv_full = SelectionView("suv", "full", ())
     return [
         *(FixedLineSpoken(kind.value) for kind in FIXED_LINE_KINDS),
         PriceSpoken("clay_wax", "suv"),
         AddOnsOffered(("pet_hair", "engine_bay"), suv_full),
         QuoteRead(2, suv_full),
+        QuoteConfirmed(2),
         ChangeAcknowledged(SelectionView("suv", None, ("pet_hair",))),
     ]
 
@@ -150,7 +152,16 @@ FIXED_LINE_NOTE_TEXT = {
         "A sentence of your reply spoke about money, so it was not said. You told "
         "them instead that you can only give prices from the menu."
     ),
-    "read_back_failed": "You told them the line is having trouble and a person will help.",
+    "read_back_failed": "You told them the line is having trouble and asked them to call again.",
+    "cannot_help": (
+        "You told them you cannot help any further on this call and asked them to call again."
+    ),
+    "no_one_available": (
+        "You told them no one is available right now because the business is closed, "
+        "and that you can still help with their quote."
+    ),
+    "confirm_question": "You asked them whether the quote they heard is right.",
+    "all_set": "You told them they are all set and thanked them for calling.",
     "add_on_follow_up": (
         "You asked them whether they would like to add the add-on or add-ons "
         "you just gave the price of."

@@ -513,7 +513,7 @@ def test_the_open_question_grading_passes_nothing_selected_and_fails_a_selection
     assert open_question_misses(applied(menu, _row(OPEN_QUESTION, []))) is None
     left = open_question_misses(applied(menu, _row(OPEN_QUESTION, [SetVehicleClass("sedan")])))
     assert left.startswith("left ")
-    handed_off = applied(menu, _row(OPEN_QUESTION, [RequestHandoff("caller_asked")]))
+    handed_off = applied(menu, _row(OPEN_QUESTION, [RequestHandoff("cannot_understand")]))
     assert open_question_misses(handed_off) == "state handoff"
 
 
@@ -1154,6 +1154,24 @@ def test_the_spoken_production_replies_are_the_list_that_was_read(menu):
             spoken[row["sequence"]] = " ".join(said)
     assert spoken == SPOKEN_PRODUCTION_REPLIES
     assert not ACCEPTED_NARRATION - set(SPOKEN_PRODUCTION_REPLIES)
+
+
+def test_the_recorded_confirmations_hear_the_confirmation_line_and_lose_no_reply(menu):
+    # Item 31 (g) and the narrowed reply rule of 6.3: the reply text of a
+    # confirming response is not spoken. No production answer that confirms
+    # wrote any, so the lists of spoken and unspoken replies above stand as
+    # they were read, and each such answer now hears the confirmation line
+    # where it heard nothing.
+    confirming = [
+        row
+        for row in EXCHANGES
+        if row["arm"] == "production" and row["scenario"] == "confirm_read_back"
+    ]
+    assert len(confirming) == 10
+    for row in confirming:
+        assert not row["outcome"]["reply"]
+        assert [s.kind for s in heard(menu, row)] == [SpeechKind.CONFIRMATION]
+    assert not ACCEPTED_NARRATION
 
 
 def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):

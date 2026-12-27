@@ -39,7 +39,10 @@ MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
 OPENING = opening_line(load_menu(MENU_PATH).business_name)
 OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
-FAILED = "This line is having trouble. A person will help you."
+FAILED = "This line is having trouble. Please call again."
+CANNOT_HELP = "Sorry, I cannot help further on this call."
+NO_ONE = "No one is available right now."
+CONFIRM_QUESTION = "Is that quote right?"
 ONE_MOMENT = "One moment."
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
@@ -54,6 +57,9 @@ class Call:
             off_menu=OFF_MENU,
             off_menu_changed="I can't quote that. A person can help if you like.",
             read_back_failed=FAILED,
+            cannot_help=CANNOT_HELP,
+            no_one_available=NO_ONE,
+            confirm_question=CONFIRM_QUESTION,
             one_moment=ONE_MOMENT,
             ask_vehicle=ASK_VEHICLE,
             neutral=NEUTRAL,
@@ -618,16 +624,21 @@ def test_interrupt_abandons_the_model_request_and_queued_speech(call):
     assert call.says(SpeechKind.OFF_MENU) == []  # the queued line was dropped
 
 
-@pytest.mark.parametrize("reason", ["caller_asked", "cannot_understand"])
-def test_model_hand_off(call, reason):
+def test_model_hand_off(call):
+    # 6.6: `cannot_understand` ends the call with the cannot-help line, and
+    # the end message follows that line's speech end.
     call.hear(OPENING)
     call.say("Let me talk to someone.")
-    out = call.model([RequestHandoff(reason), SetVehicleClass("sedan")], reply="Sure.")
+    out = call.model([RequestHandoff("cannot_understand"), SetVehicleClass("sedan")], reply="Sure.")
     assert _results(out) == [(True, "hand-off started"), (False, "the call is being handed off")]
-    assert out[-1] == EndCall(reason)
+    assert [(e.kind, e.text) for e in out if isinstance(e, Say)] == [
+        (SpeechKind.CANNOT_HELP, CANNOT_HELP)
+    ]
+    assert not any(isinstance(e, EndCall) for e in out)
     assert call.session.state is State.HANDOFF
     assert call.session.version == 0
     assert call.says(SpeechKind.MODEL_REPLY) == []
+    assert call.hear(CANNOT_HELP) == [EndCall("cannot_understand")]
 
 
 @pytest.mark.parametrize("reason", ["agent_unavailable", "read_back_failed", "", None, 3])
@@ -641,9 +652,12 @@ def test_model_cannot_use_a_reason_reserved_for_the_session(call, reason):
 
 def test_nothing_happens_after_hand_off(call):
     call.hear(OPENING)
-    call.say("A person please.")
-    call.model([RequestHandoff("caller_asked")])
+    call.say("I give up.")
+    call.model([RequestHandoff("cannot_understand")])
     assert call.say("Hello?") == []
+    # 6.6: the end message follows the closing line, also when the caller
+    # talks over it. Nothing else happens.
+    assert call.interrupt() == [EndCall("cannot_understand")]
     assert call.interrupt() == []
     assert call.model([SetVehicleClass("sedan")]) == []
     assert call.session.state is State.HANDOFF

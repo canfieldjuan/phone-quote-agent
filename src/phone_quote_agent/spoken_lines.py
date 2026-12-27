@@ -31,6 +31,21 @@ def read_back_text(priced: Quote, vehicle_label: str) -> str:
     return " ".join(sentences)
 
 
+def confirmation_line(total_cents: int) -> str:
+    """The confirmation line (6.3, revision 32): the total of the confirmed
+    snapshot, and a question whether the caller wants to change anything."""
+    return (
+        f"Your quote is confirmed at {amount_words(total_cents)}. "
+        "Would you like to change anything, or are you all set?"
+    )
+
+
+def all_set_line(business_name: str) -> str:
+    """The all-set line (6.3, revision 32): the caller is all set, and thanks
+    for calling the business by its name. It holds no amount and asks nothing."""
+    return f"You're all set. Thanks for calling {business_name}."
+
+
 def price_text(item_label: str, vehicle_label: str, cents: int) -> str:
     """The answer to "how much is X" for one package or add-on."""
     return f"{_sentence_start(item_label)} for your {vehicle_label} is {amount_words(cents)}."

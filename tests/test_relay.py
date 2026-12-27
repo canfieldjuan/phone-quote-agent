@@ -513,6 +513,11 @@ def test_without_a_model_the_call_hands_off_as_agent_unavailable(menu, caplog):
         assert socket.texts() == [FIXED_LINES.one_moment]
         socket.push(played(FIXED_LINES.one_moment), AGENT_OFF)
         await settle()
+        # 6.6: the trouble line closes the call; the end follows its speech end.
+        assert socket.texts() == [FIXED_LINES.one_moment, FIXED_LINES.read_back_failed]
+        assert socket.sent[-1]["type"] == "text"
+        socket.push(played(FIXED_LINES.read_back_failed), AGENT_OFF)
+        await settle()
         assert socket.sent[-1] == {
             "type": "end",
             "handoffData": json.dumps({"reason": "agent_unavailable"}),
@@ -562,6 +567,8 @@ def test_both_attempts_past_their_deadlines_are_cancelled_and_the_call_hands_off
         socket.push(played(FIXED_LINES.one_moment), AGENT_OFF)
         await asyncio.sleep(TIMING.reply_deadline_seconds * 1.5)
         assert [f.cancelled() for f in model.pending] == [True, True]
+        socket.push(played(FIXED_LINES.read_back_failed), AGENT_OFF)
+        await settle()
         assert socket.sent[-1] == {
             "type": "end",
             "handoffData": json.dumps({"reason": "agent_unavailable"}),

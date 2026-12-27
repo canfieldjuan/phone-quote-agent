@@ -45,6 +45,7 @@ from phone_quote_agent.model_view import (
     PriceSpoken,
     ProposalName,
     ProposalOutcome,
+    QuoteConfirmed,
     QuoteRead,
     SelectionView,
     ViewEvent,
@@ -98,8 +99,17 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
         "them instead that you can only give prices from the menu."
     ),
     SpeechKind.READ_BACK_FAILED.value: (
-        "You told them the line is having trouble and a person will help."
+        "You told them the line is having trouble and asked them to call again."
     ),
+    SpeechKind.CANNOT_HELP.value: (
+        "You told them you cannot help any further on this call and asked them to call again."
+    ),
+    SpeechKind.NO_ONE_AVAILABLE.value: (
+        "You told them no one is available right now because the business is "
+        "closed, and that you can still help with their quote."
+    ),
+    SpeechKind.CONFIRM_QUESTION.value: ("You asked them whether the quote they heard is right."),
+    SpeechKind.ALL_SET.value: ("You told them they are all set and thanked them for calling."),
 }
 
 UNNAMED_CALL_NOTE = "A tool call in your last reply named no tool you have, and was rejected: {}."
@@ -233,6 +243,12 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 note = (
                     f"(You read the quote back to them as version {version}: "
                     f"{_parts(selection, labels)}. You asked them to confirm it.)"
+                )
+                add("user", [_text(note)])
+            case QuoteConfirmed(version=version):
+                note = (
+                    f"(You told them their quote, version {version}, is confirmed, and "
+                    "asked whether they want to change anything.)"
                 )
                 add("user", [_text(note)])
             case PriceSpoken(item=item, vehicle_class=vehicle_class):

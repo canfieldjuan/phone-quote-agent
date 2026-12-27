@@ -27,6 +27,7 @@ from phone_quote_agent.session import (
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
 OPENING = opening_line(load_menu(MENU_PATH).business_name)
+TROUBLE = "This line is having trouble. Please call again."
 ONE_MOMENT = "One moment."
 ASK_VEHICLE = "What kind of vehicle do you have?"
 NEUTRAL = "I can't speak to that here."
@@ -54,7 +55,10 @@ class Rig:
         lines = Lines(
             off_menu="I can't quote that.",
             off_menu_changed="I can't quote that. A person can help.",
-            read_back_failed="A person will help you.",
+            read_back_failed=TROUBLE,
+            cannot_help="Sorry, I cannot help further on this call.",
+            no_one_available="No one is available right now.",
+            confirm_question="Is that quote right?",
             one_moment=ONE_MOMENT,
             ask_vehicle=ASK_VEHICLE,
             neutral=NEUTRAL,
@@ -129,9 +133,15 @@ def test_second_failure_hands_off_as_agent_unavailable(rig):
     rig.hear(ONE_MOMENT)
     rig.clock.advance(DEADLINE)
     assert rig.session.state is State.HANDOFF
+    # 6.6: the trouble line closes the call, and the end message follows its
+    # speech end, not before.
+    assert [(e.kind, e.text) for e in rig.says()[-1:]] == [(SpeechKind.READ_BACK_FAILED, TROUBLE)]
+    assert not any(isinstance(e, EndCall) for e in rig.out)
+    rig.hear(TROUBLE)
     assert rig.out[-1] == EndCall("agent_unavailable")
     assert len(rig.requests()) == 2
     assert len(rig.says(SpeechKind.ONE_MOMENT)) == 1
+    assert len(rig.says(SpeechKind.READ_BACK_FAILED)) == 1
 
 
 def test_hand_off_waits_for_the_one_moment_line_to_end(rig):
@@ -142,6 +152,9 @@ def test_hand_off_waits_for_the_one_moment_line_to_end(rig):
     assert rig.session.state is State.HANDOFF
     assert not any(isinstance(e, EndCall) for e in rig.out)
     rig.hear(ONE_MOMENT)
+    assert rig.says()[-1].text == TROUBLE
+    assert not any(isinstance(e, EndCall) for e in rig.out)
+    rig.hear(TROUBLE)
     assert rig.out[-1] == EndCall("agent_unavailable")
 
 
@@ -156,8 +169,12 @@ def test_one_moment_line_still_waiting_is_said_before_the_hand_off(rig):
     assert [(e.kind, e.text) for e in rig.says()] == [(SpeechKind.ONE_MOMENT, ONE_MOMENT)]
     assert not any(isinstance(e, EndCall) for e in rig.out)
     rig.hear(ONE_MOMENT)
+    # The line owed is heard first, then the trouble line, then the end.
+    assert [e.kind for e in rig.says()] == [SpeechKind.ONE_MOMENT, SpeechKind.READ_BACK_FAILED]
+    assert not any(isinstance(e, EndCall) for e in rig.out)
+    rig.hear(TROUBLE)
     assert rig.out[-1] == EndCall("agent_unavailable")
-    assert len(rig.says()) == 1
+    assert len(rig.says()) == 2
 
 
 def test_hand_off_drops_other_queued_speech_and_says_one_moment_once(rig):
@@ -168,7 +185,8 @@ def test_hand_off_drops_other_queued_speech_and_says_one_moment_once(rig):
     rig.loop.post(lambda s: s.on_model_failure(2, 2))
     rig.hear(OPENING)
     rig.hear(ONE_MOMENT)
-    assert [e.kind for e in rig.says()] == [SpeechKind.ONE_MOMENT]
+    rig.hear(TROUBLE)
+    assert [e.kind for e in rig.says()] == [SpeechKind.ONE_MOMENT, SpeechKind.READ_BACK_FAILED]
     assert rig.out[-1] == EndCall("agent_unavailable")
 
 
@@ -178,7 +196,8 @@ def test_hand_off_after_the_line_was_already_said_does_not_repeat_it(rig):
     rig.loop.post(lambda s: s.on_model_failure(1, 1))
     rig.hear(ONE_MOMENT)
     rig.loop.post(lambda s: s.on_model_failure(1, 2))
-    assert len(rig.says()) == 1
+    assert [e.kind for e in rig.says()] == [SpeechKind.ONE_MOMENT, SpeechKind.READ_BACK_FAILED]
+    rig.hear(TROUBLE)
     assert rig.out[-1] == EndCall("agent_unavailable")
 
 
