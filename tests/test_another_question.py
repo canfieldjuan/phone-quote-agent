@@ -11,12 +11,14 @@ from test_end_of_quote import MENU, Call, K, kinds
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.model_view import ModelReply, QuoteConfirmed, Reason
 from phone_quote_agent.session import (
+    AddAddOn,
     Confirm,
     DeclineOffMenu,
     RequestHandoff,
     Say,
     SayPrice,
     SetPackage,
+    SetVehicleClass,
     State,
 )
 from phone_quote_agent.spoken_lines import all_set_line, confirmation_line
@@ -361,6 +363,33 @@ def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(r
     # The answer to the model's question ends the hold as before.
     assert heard(call.turn([Confirm(version)], ADDED)) == [CONFIRM_QUESTION]
     assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
+
+
+def test_a_waiting_add_on_price_line_is_dropped_when_the_vehicle_changes():
+    """6.3, "How it is answered": a vehicle class change empties the add-on
+    price question, also one whose line is still waiting to be sent. Its
+    amounts were the old class's, and nothing it names counts as priced."""
+    call = Call()
+    call.read_back(None)
+    call.ask("How much is the exterior?")
+    [price] = call.answer([SayPrice("exterior")])
+    call.ask("And add the clay bar.")
+    assert call.answer([AddAddOn("clay_wax")]) == []  # the line waits behind the price answer
+    call.ask("Sorry, it's a van.")
+    assert call.answer([SetVehicleClass("van")]) == []
+    [read] = hear(call, price.text)
+    assert read.kind is K.READ_BACK and "van" in read.text
+    assert K.ADD_ON_PRICE_LINE not in kinds(call.sent[-3:])
+    assert call.session.priced == set() and call.session.add_on_price_question == ()
+    call.hear(read.text)
+    # The add is held back again, and the line states the van's amounts.
+    [line] = call.turn([AddAddOn("clay_wax")])
+    assert (line.kind, line.text) == (
+        K.ADD_ON_PRICE_LINE,
+        "Clay bar and wax is an additional ninety dollars, which would bring your total to "
+        "one hundred eighty dollars. Would you like me to include that?",
+    )
+    assert call.session.selection.add_ons == frozenset()
 
 
 # --- which question was last ------------------------------------------------------------
