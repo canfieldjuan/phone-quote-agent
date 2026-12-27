@@ -28,6 +28,7 @@ class Reason(StrEnum):
     NOT_THE_VERSION_READ = "that is not the version that was read back"
     VERSION_NOT_CURRENT = "that version is not current"
     CALLER_BEGAN_EARLY = "they began speaking before the quote had been heard"
+    ANOTHER_QUESTION = "they were answering another question, and the quote was not confirmed"
     OFF_MENU_LINE = "off-menu line queued"
     NOT_PRICED_ITEM = "item is not a package or an add-on"
     ASKED_FOR_VEHICLE = "asked for the vehicle"

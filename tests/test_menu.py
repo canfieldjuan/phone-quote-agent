@@ -190,6 +190,10 @@ def rename_add_on(raw: dict, old: str, new) -> dict:
     raw["add_on_price_cents"][new if isinstance(new, str) else "x"] = raw["add_on_price_cents"].pop(
         old
     )
+    raw["add_on_offers"] = {
+        package: [new if item_id == old else item_id for item_id in listed]
+        for package, listed in raw["add_on_offers"].items()
+    }
     return raw
 
 
@@ -267,8 +271,10 @@ def _without_items(raw_menu, group):
         raw_menu["add_on_price_cents"] = {k: {} for k in raw_menu["add_on_price_cents"]}
     elif group == "packages":
         raw_menu["base_price_cents"] = {k: {} for k in raw_menu["base_price_cents"]}
+        raw_menu["add_on_offers"] = {}
     else:
         raw_menu["add_on_price_cents"] = {}
+        raw_menu["add_on_offers"] = {k: [] for k in raw_menu["add_on_offers"]}
     return raw_menu
 
 
@@ -297,6 +303,7 @@ def test_one_vehicle_class_or_package_is_enough(raw_menu, group):
         raw_menu["base_price_cents"] = {
             k: {keep: v[keep]} for k, v in raw_menu["base_price_cents"].items()
         }
+        raw_menu["add_on_offers"] = {keep: raw_menu["add_on_offers"][keep]}
     assert parse(raw_menu)
 
 
@@ -415,3 +422,98 @@ def test_menu_version_changes_with_content(raw_menu):
     raw_menu["packages"][0]["label"] = "outside detail"
     label_changed = parse(raw_menu).menu_version
     assert len({before, price_changed, label_changed}) == 3
+
+
+# --- Section 3, revision 33: add_on_offers (evidence 32 (c)) ---------------------
+
+
+def test_the_sample_menu_offers_the_add_ons_listed_for_each_package(menu):
+    """Hand-copied from section 3: the lists, in the order they are named."""
+    assert dict(menu.add_on_offers) == {
+        "exterior": ("clay_wax", "headlight_restoration", "engine_bay"),
+        "interior": ("pet_hair", "odor_treatment"),
+        "full": ("pet_hair", "clay_wax", "odor_treatment"),
+    }
+
+
+def test_an_offer_list_keeps_its_own_order_not_the_menus(raw_menu):
+    raw_menu["add_on_offers"]["full"] = ["odor_treatment", "pet_hair"]
+    assert parse(raw_menu).add_on_offers["full"] == ("odor_treatment", "pet_hair")
+
+
+def test_an_offer_list_may_be_empty(raw_menu):
+    raw_menu["add_on_offers"]["interior"] = []
+    assert parse(raw_menu).add_on_offers["interior"] == ()
+
+
+def test_an_add_on_may_be_on_no_list(raw_menu):
+    """The lists decide what is offered and nothing else."""
+    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
+    menu = parse(raw_menu)
+    assert menu.add_on_ids() == {i["id"] for i in raw_menu["add_ons"]}
+
+
+def test_the_offers_change_the_menu_version(raw_menu):
+    before = parse(raw_menu).menu_version
+    raw_menu["add_on_offers"]["full"].reverse()
+    assert parse(raw_menu).menu_version != before
+
+
+def _offers(raw_menu, change):
+    change(raw_menu["add_on_offers"])
+    return raw_menu
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda offers: offers.pop("interior"),
+        lambda offers: offers.update(deluxe=[]),
+        lambda offers: offers.update(pet_hair=[]),
+        lambda offers: offers.update(full=["pet_hair", "wheels"]),
+        lambda offers: offers.update(full=["pet_hair", "exterior"]),
+        lambda offers: offers.update(full=["pet_hair", "suv"]),
+        lambda offers: offers.update(full=["pet_hair", "clay_wax", "pet_hair"]),
+        lambda offers: offers.update(full="pet_hair"),
+        lambda offers: offers.update(full={"pet_hair": True}),
+        lambda offers: offers.update(full=None),
+        lambda offers: offers.update(full=["pet_hair", 7]),
+        lambda offers: offers.update(full=["pet_hair", None]),
+        lambda offers: offers.update(full=[["pet_hair"]]),
+        lambda offers: offers.update(full=[{"id": "pet_hair"}]),
+        lambda offers: offers.update(full=["Pet hair removal"]),
+    ],
+    ids=[
+        "package-missing",
+        "key-not-a-package",
+        "key-an-add-on",
+        "id-not-in-the-menu",
+        "id-a-package",
+        "id-a-vehicle-class",
+        "id-twice",
+        "a-string",
+        "an-object",
+        "null",
+        "a-number-in-the-list",
+        "null-in-the-list",
+        "a-list-in-the-list",
+        "an-object-in-the-list",
+        "a-label-not-an-id",
+    ],
+)
+def test_a_bad_offer_list_is_a_startup_failure(raw_menu, change):
+    with pytest.raises(MenuError):
+        parse(_offers(raw_menu, change))
+
+
+@pytest.mark.parametrize("value", [None, [], "full", 7])
+def test_add_on_offers_must_be_an_object(raw_menu, value):
+    raw_menu["add_on_offers"] = value
+    with pytest.raises(MenuError):
+        parse(raw_menu)
+
+
+def test_a_menu_without_add_on_offers_is_a_startup_failure(raw_menu):
+    del raw_menu["add_on_offers"]
+    with pytest.raises(MenuError):
+        parse(raw_menu)

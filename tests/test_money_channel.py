@@ -1501,6 +1501,7 @@ def test_a_reply_beside_a_change_to_an_incomplete_quote_is_not_spoken(call):
 def test_on_a_menu_with_no_add_ons_each_change_is_acknowledged_by_the_session(raw_menu):
     raw_menu["add_ons"] = []
     raw_menu["add_on_price_cents"] = {}
+    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
     call = Call(parse_menu(json.dumps(raw_menu)))
     says = call.turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV.")
     assert _kinds(says) == [SpeechKind.CHANGE_ACKNOWLEDGED, SpeechKind.ASK_PACKAGE]
@@ -1584,6 +1585,7 @@ def test_a_read_back_in_the_questions_place_has_no_acknowledgement(call, raw_men
     assert _acknowledgements(call) == []
     raw_menu["add_ons"] = []
     raw_menu["add_on_price_cents"] = {}
+    raw_menu["add_on_offers"] = {package: [] for package in raw_menu["add_on_offers"]}
     bare = Call(parse_menu(json.dumps(raw_menu)))
     says = bare.turn("An SUV, full.", [SetVehicleClass("suv"), SetPackage("full")])
     assert _kinds(says) == [SpeechKind.READ_BACK]

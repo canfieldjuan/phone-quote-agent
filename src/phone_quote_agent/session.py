@@ -276,11 +276,26 @@ class CallSession:
         self.state_version: int | None = None
         self.pending_read_back: int | None = None
         self.add_on_offer = AddOnOffer.OPEN
+        # 6.3, "A yes to another question" (revision 33). `quote_asked`: the
+        # last question the caller heard is the quote's own, the read-back's
+        # or the confirm question. `held`: a reply of the model's has asked
+        # them something, and they have not answered it yet.
+        self.quote_asked = False
+        self.held = False
+        self._held_since_turn = 0
+        # The turn whose reply will hold when it is sent. Turns only go up
+        # and a result for an older turn is discarded, so a value left by a
+        # reply that was never sent matches no later reply.
+        self._asking_reply_turn: int | None = None
+        self._held_at_response = False
+        self._asked_at_response = False
         self.turn = 0
         self.snapshots: dict[int, Snapshot] = {}
         self.handoff_reason: str | None = None
-        # Counts promotions, so "after the speech end of the read-back of v"
-        # can be told apart from an earlier read-back of the same version.
+        # Counts the speech ends a yes must come after (6.2 rule 5): each
+        # promotion, so "after the speech end of the read-back of v" can be
+        # told apart from an earlier read-back of the same version, and each
+        # speech end at which `quote_asked` went from false to true.
         self._promotion = 0
         self._utterance_mark: int | None = None
         self._turn_mark = -1
@@ -358,6 +373,7 @@ class CallSession:
         if self._awaiting_model:
             # The interrupt abandons the request: its wait has ended (6.2 rule 2).
             self._answered_add_on_offer()
+            self._end_hold()
         self.turn += 1
         self._awaiting_model = False
         self._utterance_open = True
@@ -384,6 +400,7 @@ class CallSession:
         self.state = State.ENDED
         self.state_version = None
         self.pending_read_back = None
+        self.quote_asked = False
         self._queue.clear()
         self._effects.clear()
         return []
@@ -403,8 +420,15 @@ class CallSession:
             return self._drain()
         self._awaiting_model = False
         version_before = self._form.version
+        # 6.2 rule 5 reads both as the response begins to be applied: the
+        # response that ends a hold is the answer to the model's question.
+        self._held_at_response = self.held
+        self._asked_at_response = self.quote_asked
+        hold_ended = self._end_hold()
         lines: list[Queued] = []
         accepted: list[RecordedProposal] = []
+        confirm_rejected = False
+        another_question = False
         for index, proposal in enumerate(proposals):
             # Recorded against the state this proposal is applied to, after the
             # ones before it in the response.
@@ -414,6 +438,9 @@ class CallSession:
             self.view.append(ProposalOutcome(turn, index, recorded, was_accepted, reason))
             if was_accepted:
                 accepted.append(recorded)
+            elif recorded.name is ProposalName.CONFIRM:
+                confirm_rejected = True
+                another_question = another_question or reason is Reason.ANOTHER_QUESTION
         accepted_names = [recorded.name for recorded in accepted]
         changed = self._form.version != version_before
         # 6.3, the confirmation line: a confirm of this response was accepted
@@ -455,14 +482,27 @@ class CallSession:
             # here, first, in a sentence built from the selection alone. Since
             # revision 32 two more speak none: the response that confirms,
             # which the confirmation line answers, and one in which the caller
-            # asked for a person.
+            # asked for a person. Since revision 33 two more: one whose
+            # `confirm` was a yes to another question, and one whose `confirm`
+            # was rejected after a read-back, for any reason. Either reply may
+            # say that something was confirmed or added (6.3).
             queued_before = len(self._queue)
+            unconfirmed = another_question or (confirm_rejected and self.state is State.READ_BACK)
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
             screened = ScreenedReply("", held_back=False, asks=False)
-            if not (declined_only or changed or asked_for_person or confirmed is not None):
+            if not (
+                declined_only or changed or asked_for_person or confirmed is not None or unconfirmed
+            ):
                 screened = screen_reply(reply_text or "")
+            # 6.3, "Held": a spoken reply that asks, with nothing left to
+            # collect, holds what 6.2 rule 2 makes due until they answer it.
+            will_hold = screened.asks and (
+                self.state is not State.COLLECTING or self._form.selection.is_complete
+            )
+            if will_hold:
+                self._asking_reply_turn = turn
             if changed and not self._form.selection.is_complete:
                 held = self._selection_view(self._form.selection)
                 sentence = change_acknowledgement(
@@ -498,8 +538,32 @@ class CallSession:
                         QuoteConfirmed(confirmed),
                     )
                 )
-            if len(self._queue) == queued_before:
-                self._speak_for_silence()
+            silent = len(self._queue) == queued_before
+            if self.state is State.READ_BACK:
+                # 6.3, "The quote is asked about again": the confirm question
+                # is the last speech of a response that leaves another
+                # question, or none, as the last one they heard. A reply that
+                # asks holds instead.
+                if confirm_rejected or silent or not (self.quote_asked or will_hold):
+                    self._queue.append(
+                        (SpeechKind.CONFIRM_QUESTION, self._lines.confirm_question, None)
+                    )
+            elif self.state is State.CONFIRMED and confirmed is None:
+                if another_question or (hold_ended and silent):
+                    # After a yes to another question "you're all set" would
+                    # sound as if it had been added: they hear what is
+                    # confirmed, from the snapshot (6.3).
+                    version = self.state_version
+                    assert version is not None  # CONFIRMED keeps the version read
+                    self._queue.append(
+                        (
+                            SpeechKind.CONFIRMATION,
+                            confirmation_line(self.snapshots[version].total_cents),
+                            QuoteConfirmed(version),
+                        )
+                    )
+                elif silent:
+                    self._queue.append((SpeechKind.ALL_SET, self._all_set, None))
         self._pump()
         return self._drain()
 
@@ -512,17 +576,6 @@ class CallSession:
         if len(priced) != len(accepted) or not all(item in not_held for item in priced):
             return frozenset()
         return frozenset(item for item in priced if isinstance(item, str))
-
-    def _speak_for_silence(self) -> None:
-        """6.3, "No response is answered with silence": nothing is spoken for
-        the response just applied. In `COLLECTING` the next question or 6.2
-        rule 2 already speaks. After a read-back the caller hears the confirm
-        question, and after a confirmation the all-set line. Neither changes
-        any state."""
-        if self.state is State.READ_BACK:
-            self._queue.append((SpeechKind.CONFIRM_QUESTION, self._lines.confirm_question, None))
-        elif self.state is State.CONFIRMED:
-            self._queue.append((SpeechKind.ALL_SET, self._all_set, None))
 
     def _ask_next_question(self, lines: Sequence[Queued]) -> None:
         """6.3 "The next question": no spoken reply text of the response asks the
@@ -679,6 +732,11 @@ class CallSession:
         return True, Reason.NO_OP
 
     def _confirm(self, version: object) -> tuple[bool, Reason]:
+        # 6.3, "No confirmation": given ahead of any other reason of rule 5.
+        if self._held_at_response or (
+            self.state is State.READ_BACK and not self._asked_at_response
+        ):
+            return False, Reason.ANOTHER_QUESTION
         if self.state is not State.READ_BACK:
             return False, Reason.NOTHING_HEARD
         if type(version) is not int or version != self.state_version:
@@ -697,6 +755,7 @@ class CallSession:
             menu_version=self._menu.menu_version,
         )
         self.state = State.CONFIRMED
+        self.quote_asked = False
         return True, Reason.CONFIRMED
 
     # Internals.
@@ -715,6 +774,7 @@ class CallSession:
         self.state = State.COLLECTING
         self.state_version = None
         self.pending_read_back = None
+        self.quote_asked = False
 
     def _after_speech_event(self, ended: StretchEnded | None) -> list[Effect]:
         if ended is not None:
@@ -724,6 +784,16 @@ class CallSession:
 
     def _stretch_ended(self, ended: StretchEnded) -> None:
         kind, version = self._kinds.pop(ended.stretch_id)
+        if kind is SpeechKind.CONFIRM_QUESTION:
+            # Sent is not heard: only a confirm question played in full puts
+            # the quote's question last. One spoken while it already was
+            # last does not move the point a yes must come after (rule 5).
+            # An interrupted stretch, or one the watchdog closed, is never
+            # reported as played in full.
+            if ended.played_in_full and self.state is State.READ_BACK and not self.quote_asked:
+                self.quote_asked = True
+                self._promotion += 1
+            return
         if kind is not SpeechKind.READ_BACK or self.pending_read_back != version:
             return
         if ended.cause is EndCause.INTERRUPT:
@@ -732,6 +802,7 @@ class CallSession:
             if self.state is State.COLLECTING and version == self._form.version:
                 self.state = State.READ_BACK  # rule 4
                 self.state_version = version
+                self.quote_asked = True
                 self._promotion += 1
                 self._spoke_since_promotion = False
                 self._failed_version, self._failed_count = None, 0
@@ -759,6 +830,7 @@ class CallSession:
         self.state = State.HANDOFF
         self.state_version = None
         self.pending_read_back = None
+        self.quote_asked = False
         self.handoff_reason = reason
         self._queue.clear()
         self._queue.append(closing_line)
@@ -818,6 +890,7 @@ class CallSession:
             and self.pending_read_back is None
             and not self._awaiting_model
             and not self._utterance_open
+            and not self.held
         )
 
     def _add_ons_not_held(self) -> list[Item]:
@@ -833,6 +906,15 @@ class CallSession:
         if self.add_on_offer is AddOnOffer.ASKED:
             self.add_on_offer = AddOnOffer.SETTLED
 
+    def _end_hold(self) -> bool:
+        """The wait for a model result has ended (6.2 rule 2), for a turn
+        whose final prompt arrived after the reply that holds was sent: the
+        caller has answered the model's question. True when a hold ended."""
+        if self.held and self.turn > self._held_since_turn:
+            self.held = False
+            return True
+        return False
+
     def _say(self, kind: SpeechKind, text: str, event: ViewEvent | None = None) -> None:
         # Recorded when sent, not when reported played (6.3). A read-back's
         # version is the one its event records.
@@ -842,6 +924,12 @@ class CallSession:
         if event is None:
             event = FixedLineSpoken(kind.value)
         version = event.version if isinstance(event, QuoteRead) else None
+        if isinstance(event, ModelReply) and event.turn == self._asking_reply_turn:
+            # Every token of the reply is sent here. Its question is now the
+            # last one put to the caller, not the quote's (6.3).
+            self.quote_asked = False
+            self.held = True
+            self._held_since_turn = self.turn
         self.view.append(event)
         self._kinds[stretch_id] = (kind, version)
         self._spoke_since_promotion = True
