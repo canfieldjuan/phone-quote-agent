@@ -486,8 +486,13 @@ class CallSession:
         if plan.vehicle_class != self._form.selection.vehicle_class:
             # Every amount changes with the vehicle class: before any
             # proposal of the response is tested, wherever the change stands.
+            # An add-on price line still waiting to be sent holds the old
+            # class's amounts, so its question goes with the one asked.
             self.priced.clear()
             self.add_on_price_question = ()
+            self._queue = deque(
+                item for item in self._queue if item.kind is not SpeechKind.ADD_ON_PRICE_LINE
+            )
         repriced = False
         for index, proposal in enumerate(proposals):
             # Recorded against the state this proposal is applied to, after the
