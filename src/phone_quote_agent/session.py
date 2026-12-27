@@ -134,7 +134,9 @@ class Queued(NamedTuple):
     marker). `holds`: it is a reply of the model's that asks the caller
     something with nothing left to collect, so sending it starts a hold
     (6.3, "Held"). The mark travels with the reply: one dropped from the
-    queue holds nothing, and each of two that wait holds when it is sent."""
+    queue holds nothing, and each of two that wait holds when it is sent.
+    An add-on price line waits without its text: like the price line and the
+    read-back, it states the quote as it is when sent, not when queued."""
 
     kind: SpeechKind
     text: str
@@ -486,13 +488,10 @@ class CallSession:
         if plan.vehicle_class != self._form.selection.vehicle_class:
             # Every amount changes with the vehicle class: before any
             # proposal of the response is tested, wherever the change stands.
-            # An add-on price line still waiting to be sent holds the old
-            # class's amounts, so its question goes with the one asked.
+            # An add-on price line still waiting is sent with the new class's
+            # amounts (`_pump`), and asks its question again then.
             self.priced.clear()
             self.add_on_price_question = ()
-            self._queue = deque(
-                item for item in self._queue if item.kind is not SpeechKind.ADD_ON_PRICE_LINE
-            )
         repriced = False
         for index, proposal in enumerate(proposals):
             # Recorded against the state this proposal is applied to, after the
@@ -644,9 +643,10 @@ class CallSession:
                     )
                 )
             if line_add_ons:
-                # The last speech of its response. Each amount is the menu's,
-                # for the quote as the response leaves it.
-                self._queue.append(self._add_on_price_line(line_add_ons))
+                # The last speech of its response.
+                self._queue.append(
+                    Queued(SpeechKind.ADD_ON_PRICE_LINE, "", AddOnPriceLineSpoken(line_add_ons))
+                )
             silent = len(self._queue) == queued_before
             if self.state is State.READ_BACK:
                 # 6.3, "The quote is asked about again": the confirm question
@@ -739,6 +739,9 @@ class CallSession:
         return _Plan(vehicle_class, frozenset(held_back), tuple(dict.fromkeys(named)))
 
     def _add_on_price_line(self, add_ons: tuple[str, ...]) -> Queued:
+        """The line as it is sent. Every amount is read from the quote now: a
+        line that waited behind other speech while a later response changed
+        the vehicle class or the package states the changed quote's."""
         selection = self._form.selection
         assert selection.vehicle_class is not None  # asked only of a complete quote
         prices = [
@@ -1040,7 +1043,10 @@ class CallSession:
         if self.state is State.ENDED or self._speech.in_progress:
             return
         if self._queue:
-            self._say(*self._queue.popleft())
+            item = self._queue.popleft()
+            if isinstance(item.event, AddOnPriceLineSpoken):
+                item = self._add_on_price_line(item.event.add_ons)
+            self._say(*item)
         elif self.state is State.HANDOFF:
             if not self._end_sent:
                 self._end_sent = True
