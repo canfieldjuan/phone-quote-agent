@@ -54,7 +54,7 @@ class Rig:
     def __init__(self, menu, timing=None):
         lines = Lines(
             off_menu="I can't quote that.",
-            off_menu_changed="I can't quote that. A person can help.",
+            off_menu_changed="I can't quote that.",
             read_back_failed=TROUBLE,
             cannot_help="Sorry, I cannot help further on this call.",
             no_one_available="No one is available right now.",

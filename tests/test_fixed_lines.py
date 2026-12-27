@@ -31,13 +31,14 @@ def test_each_fixed_line_is_whole_sentences_in_the_traced_form(name):
 
 
 def test_each_line_says_what_the_contract_requires():
-    # 6.4, first form: cannot quote it, the quote is unchanged, a person can help.
+    # 6.4, first form: cannot quote it, and the quote is unchanged. Since part
+    # B of revision 32 neither form says a person can help (item 31 (h)).
     assert "can't give a price" in FIXED_LINES.off_menu
     assert "quote hasn't changed" in FIXED_LINES.off_menu
-    assert "person can help" in FIXED_LINES.off_menu
+    assert "person" not in FIXED_LINES.off_menu
     # 6.4, second form: the same, and nothing on whether the quote changed.
     assert "can't give a price" in FIXED_LINES.off_menu_changed
-    assert "person can help" in FIXED_LINES.off_menu_changed
+    assert "person" not in FIXED_LINES.off_menu_changed
     assert "chang" not in FIXED_LINES.off_menu_changed
     assert "quote" not in FIXED_LINES.off_menu_changed
     # 6.2a, 6.6, the trouble line: the line is having trouble; call again.
@@ -68,9 +69,8 @@ def test_the_neutral_line_repeats_nothing_a_model_might_have_said():
 
 
 # Item 31 (f): every line the call session can speak that is not built from a
-# price, the all-set line included. The off-menu lines still name a person
-# until part B of revision 32 changes them with the model run.
-PART_B = {"off_menu", "off_menu_changed"}
+# price, the all-set line included. Since part B of revision 32 the off-menu
+# lines name no person either (item 31 (h)): no fixed line holds the word.
 SPOKEN = {**LINES, "all_set": all_set_line("Curbside Shine Mobile Detailing")}
 
 
@@ -82,7 +82,7 @@ def test_no_line_offers_a_person_a_transfer_or_a_callback(name):
     assert "dollar" not in line and "cent" not in line.split()
     for word in ("transfer", "connect", "call you back", "callback"):
         assert word not in line, (name, word)
-    assert ("person" in line) == (name in PART_B), name
+    assert "person" not in line, name
 
 
 def test_the_closing_lines_and_the_answer_promise_nothing():

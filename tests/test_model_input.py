@@ -159,18 +159,47 @@ def test_the_system_prompt_names_the_business_and_says_whose_phone(menu):
         assert sentence in prompt, sentence
 
 
-def test_the_system_prompt_says_the_add_on_question_is_asked_for_the_model(menu):
-    # 6.3, "The next question": asked for the model, once; the model does not
-    # ask about add-ons, and asks nothing in the reply the question follows.
+def test_the_system_prompt_says_the_price_and_the_extras_are_said_for_the_model(menu):
+    # 6.3, "The system prompt" (revision 33): the price is said for the model
+    # and then the extras are offered for it; it offers none itself; an add-on
+    # is added only after its price is heard. The sentences revision 33
+    # removes are gone.
     prompt = " ".join(system_prompt(menu_view(menu)).split())
     for sentence in (
-        "When the quote first has a vehicle class and a package, the add-on question is "
-        "asked for you, once, right after your reply: it names the add-ons the quote does "
-        "not hold and asks whether they want any.",
-        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
-        "would hear two questions at once.",
+        "When the quote first has a vehicle class and a package, its price is said for "
+        "you, and then the extras that go with that package are offered for you.",
+        "Do not offer an add-on yourself.",
+        "Record an add-on they choose with add_add_on; what follows is said for you.",
+        "An add-on is added only after they have heard its price: when a tool result says "
+        "they were told its price first and nothing was added, wait for their answer, and "
+        "call add_add_on again if they say yes.",
+        "Call confirm for nothing else: never for a yes to a question about an add-on, or "
+        "to a question of your own.",
     ):
         assert sentence in prompt, sentence
+    for removed in (
+        "the add-on question is asked for you",
+        "ask them nothing in that reply",
+        "two questions at once",
+        "No problem, no add-ons then.",
+        "a short acknowledgment that asks nothing",
+        "call say_price for each add-on.",
+        "the read-back is said for you on its own",
+    ):
+        assert removed not in prompt, removed
+
+
+def test_the_system_prompt_says_no_person_can_be_reached(menu):
+    # 6.6, part B of revision 32 (item 31 (h)): no person can be reached, the
+    # model offers none, and a caller who asks is told no one is available.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    assert (
+        "No person can be reached on this call: never offer one, a transfer or a call "
+        "back. If they ask for a person, call request_handoff with caller_asked, and they "
+        "are told that no one is available. If you cannot make progress with them, call "
+        "request_handoff with cannot_understand."
+    ) in prompt
+    assert "Hand the call" not in prompt and "person can help" not in prompt
 
 
 def test_the_system_prompt_holds_the_rules_on_tool_calls_and_replies(menu):
@@ -181,11 +210,7 @@ def test_the_system_prompt_holds_the_rules_on_tool_calls_and_replies(menu):
     for sentence in (
         "Call a tool only for what they have just asked for: never set again a part the "
         "quote already holds as they want it, and never add an add-on they did not ask for.",
-        "Do not ask about add-ons yourself, and ask them nothing in that reply, or they "
-        "would hear two questions at once.",
-        "When they answer the add-on question, choosing add-ons or none, reply with a "
-        'short acknowledgment that asks nothing, such as "No problem, no add-ons then.", '
-        "because the read-back is said for you right after it.",
+        "Do not offer an add-on yourself.",
         "Never tell them what will be said for you next, such as that the quote is "
         "complete or that you will read the quote back.",
         "When the quote has no vehicle class yet and your reply asks them something, ask "
@@ -207,7 +232,9 @@ def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
         "Never say that you cannot give a price, do not know one, or have to look one up or "
         'check it: write no reply beside say_price, or only a short lead-in such as "Sure."',
         "When they ask the prices of several items, call say_price for each of them.",
-        "When they ask about the add-ons in general, call say_price for each add-on.",
+        "When they ask to hear about the extras that were just offered, call say_price "
+        "for each add-on that offer named, which its note lists, and for no other.",
+        "Prices and the read-back are said for you when they are due.",
         "When you cannot tell which item they mean, ask.",
         # Unchanged, beside it (I1, I9).
         "Never state, estimate, agree with, deny or repeat a price or an amount of money, "
@@ -802,20 +829,15 @@ def test_outcomes_render_in_proposal_order_whatever_their_order_in_the_view(menu
 
 # --- 6.4, revision 27: the two forms of the off-menu line (evidence 25 (a)) ----------
 
-# Hand-copied: the first form and its note are the ones before revision 27.
-FIRST_FORM = (
-    "I can't give a price for that here, and your current quote hasn't changed. "
-    "A person can help with that if you'd like."
-)
+# Hand-copied. Since part B of revision 32 neither form, and neither note,
+# says that a person can help (6.4, 6.6, item 31 (h)).
+FIRST_FORM = "I can't give a price for that here, and your current quote hasn't changed."
 FIRST_NOTE = (
-    "(You told them you cannot give a price for that here, that their current "
-    "quote has not changed, and that a person can help if they want.)"
+    "(You told them you cannot give a price for that here, and that their current "
+    "quote has not changed.)"
 )
-SECOND_FORM = "I can't give a price for that here. A person can help with that if you'd like."
-SECOND_NOTE = (
-    "(You told them you cannot give a price for that here, and that a person can help "
-    "if they want.)"
-)
+SECOND_FORM = "I can't give a price for that here."
+SECOND_NOTE = "(You told them you cannot give a price for that here.)"
 PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
 
 
@@ -843,11 +865,14 @@ def _off_menu(call, proposals):
     return spoken, [t for t in texts if t in (FIRST_NOTE, SECOND_NOTE)]
 
 
-def test_the_two_forms_are_worded_apart_and_the_first_is_unchanged():
+def test_the_two_forms_are_worded_apart_and_neither_names_a_person():
     assert FIXED_LINES.off_menu == FIRST_FORM
     assert FIXED_LINES.off_menu_changed == SECOND_FORM
     assert f"({FIXED_LINE_NOTES['off_menu']})" == FIRST_NOTE
     assert f"({FIXED_LINE_NOTES['off_menu_changed']})" == SECOND_NOTE
+    for text in (FIRST_FORM, FIRST_NOTE, SECOND_FORM, SECOND_NOTE):
+        assert "person" not in text
+    assert FIRST_FORM != SECOND_FORM and FIRST_NOTE != SECOND_NOTE
 
 
 def test_a_decline_alone_speaks_the_first_form(call):

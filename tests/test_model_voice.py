@@ -94,10 +94,7 @@ def test_the_system_prompt_says_the_model_is_the_voice_the_caller_hears(view):
     assert (
         "call say_price, and the price is said for you, in your voice, right after your reply."
     ) in flat
-    assert (
-        "When the quote is complete and they have answered the add-on question, "
-        "the read-back is said for you on its own."
-    ) in flat
+    assert "Prices and the read-back are said for you when they are due." in flat
     assert "Lines in parentheses are notes about what you said to them" in flat
 
 
@@ -124,6 +121,27 @@ def test_no_note_tool_or_system_prompt_names_the_agent(view):
         assert "the agent" not in text.lower(), text
 
 
+def test_no_text_the_model_reads_offers_a_person(view):
+    """6.6, part B of revision 32 (item 31 (h)): the notes, the tool
+    descriptions and the system prompt say what 6.6 says. No person can be
+    reached, the model offers none, and nothing says the call is handed to
+    one."""
+    tools = {t["name"]: t["description"] for t in tool_definitions(view)}
+    assert tools["request_handoff"] == (
+        "No person can be reached on this call, and you offer none. caller_asked: they "
+        "asked for a person; they are told that no one is available and that you can "
+        "still help with their quote. cannot_understand: you cannot make progress with "
+        "them; they are asked to call again."
+    )
+    assert tools["decline_off_menu"] == (
+        "They asked for something the menu does not cover. They are told it cannot be quoted here."
+    )
+    texts = [*rendered_texts(view), system_prompt(view), *tools.values()]
+    for text in texts:
+        for offer in ("person can help", "hand the call", "to a person", "connect you"):
+            assert offer not in text.lower(), (offer, text)
+
+
 # The fixed-line notes word for word, with the sample menu's name. Only some of
 # them appear in a recorded request, so the replay cannot see a change to the
 # others: a pronoun turned from "you" to "it" would put the speaker back outside
@@ -136,13 +154,10 @@ FIXED_LINE_NOTE_TEXT = {
     ),
     "one_moment": "No usable reply from you arrived, so you asked them to wait a moment.",
     "off_menu": (
-        "You told them you cannot give a price for that here, that their current "
-        "quote has not changed, and that a person can help if they want."
+        "You told them you cannot give a price for that here, and that their current "
+        "quote has not changed."
     ),
-    "off_menu_changed": (
-        "You told them you cannot give a price for that here, and that a person can help "
-        "if they want."
-    ),
+    "off_menu_changed": "You told them you cannot give a price for that here.",
     "ask_vehicle": (
         "You asked them what kind of vehicle they have, because no vehicle class is set yet."
     ),

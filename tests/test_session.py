@@ -38,7 +38,7 @@ from phone_quote_agent.spoken_lines import read_back_text
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
 OPENING = opening_line(load_menu(MENU_PATH).business_name)
-OFF_MENU = "I can't quote that. Your quote is unchanged. A person can help if you like."
+OFF_MENU = "I can't quote that. Your quote is unchanged.."
 FAILED = "This line is having trouble. Please call again."
 CANNOT_HELP = "Sorry, I cannot help further on this call."
 NO_ONE = "No one is available right now."
@@ -55,7 +55,7 @@ class Call:
     def __init__(self, menu):
         lines = Lines(
             off_menu=OFF_MENU,
-            off_menu_changed="I can't quote that. A person can help if you like.",
+            off_menu_changed="I can't quote that..",
             read_back_failed=FAILED,
             cannot_help=CANNOT_HELP,
             no_one_available=NO_ONE,
