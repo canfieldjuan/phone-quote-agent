@@ -39,6 +39,11 @@ def said_or_shown(call, text):
     )
 
 
+def hear(call, text):
+    """The text reported played; returns the speech sent because of it."""
+    return [e for e in call.hear(text) if isinstance(e, Say)]
+
+
 def held_in(state):
     """A call in which the model's own question was the last thing heard."""
     call = Call()
@@ -241,6 +246,110 @@ def test_with_no_hold_a_second_yes_after_a_confirmation_is_rejected_as_before():
     version = call.confirmed()
     assert kinds(call.turn([Confirm(version)])) == [K.ALL_SET]
     assert call.results(1) == [(False, Reason.NOTHING_HEARD)]
+
+
+# --- more than one reply waiting ----------------------------------------------------------
+
+ASKS_AGAIN = "It also adds a coat of wax. Do you want it?"
+
+
+def _two_questions_waiting(state):
+    """Two replies that ask, both waiting behind a price answer that is
+    still playing. The first is then sent."""
+    call = Call()
+    version = call.read_back(None) if state is State.READ_BACK else call.confirmed()
+    call.ask("How much is the clay bar?")
+    [price] = call.answer([SayPrice("clay_wax")])
+    call.ask("What does it do?")
+    assert call.answer([], ASKS) == []
+    call.ask("And the wax?")
+    assert call.answer([], ASKS_AGAIN) == []
+    assert not call.session.held
+    [first] = hear(call, price.text)
+    assert (first.kind, first.text) == (K.MODEL_REPLY, ASKS)
+    return call, version
+
+
+@pytest.mark.parametrize("state", [State.READ_BACK, State.CONFIRMED], ids=lambda s: s.value)
+@pytest.mark.parametrize("interrupts", [True, False], ids=["interrupt", "no-interrupt"])
+def test_each_of_two_waiting_replies_that_ask_holds_when_it_is_sent(state, interrupts):
+    call, version = _two_questions_waiting(state)
+    # The first holds, though a later reply that asks was queued after it.
+    assert call.session.held
+    assert not call.session.quote_asked
+    snapshots = dict(call.session.snapshots)
+    if interrupts:
+        call._take(call.session.on_interrupt())
+    call.ask("Yes.")
+    says = call.answer([Confirm(version)], ADDED)
+    assert call.results(1) == [(False, Reason.ANOTHER_QUESTION)]
+    assert not said_or_shown(call, ADDED)
+    assert call.session.state is state
+    assert call.session.snapshots == snapshots
+    if state is State.READ_BACK and interrupts:
+        # The interrupt dropped the second reply: the quote's question is next.
+        assert heard(says) == [CONFIRM_QUESTION]
+    if state is State.READ_BACK and not interrupts:
+        # The second reply still waits: no confirm question on top of it.
+        assert says == []
+        [second] = hear(call, ASKS)
+        assert (second.kind, second.text) == (K.MODEL_REPLY, ASKS_AGAIN)
+        assert call.session.held
+        call.hear(ASKS_AGAIN)
+        assert K.CONFIRM_QUESTION not in kinds(call.sent)
+        # Their yes to the second is a yes to another question too.
+        assert heard(call.turn([Confirm(version)], ADDED)) == [CONFIRM_QUESTION]
+        assert call.results(1) == [(False, Reason.ANOTHER_QUESTION)]
+        assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
+
+
+def test_a_reply_that_asks_dropped_from_the_queue_holds_nothing():
+    call = Call()
+    version = call.read_back()
+    call.ask("How much is pet hair?")
+    call.answer([SayPrice("pet_hair")])
+    call.ask("What is it?")
+    assert call.answer([], ASKS) == []
+    call._take(call.session.on_interrupt())  # the price answer and the reply are dropped
+    assert not call.session.held
+    assert call.session.quote_asked
+    call._take(call.session.on_prompt("Yes, that's right.", last=True))
+    assert kinds(call.answer([Confirm(version)])) == [K.CONFIRMATION]
+
+
+@pytest.mark.parametrize("reply", [None, EXPLAINS], ids=["silent", "reply"])
+@pytest.mark.parametrize("applied", ["after", "before"])
+def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(reply, applied):
+    """A result for a turn that began before the model's question was sent
+    is not the answer to it: the hold stands, and 6.3 speaks the confirm
+    question only with `held` false."""
+    call = Call()
+    version = call.read_back()
+    call.ask("How much is pet hair?")
+    [price] = call.answer([SayPrice("pet_hair")])
+    call.ask("What is it?")
+    assert call.answer([], ASKS) == []
+    call.ask("Hmm.")  # begun before the model's question is sent
+    if applied == "before":
+        # The question still waits in the queue.
+        assert call.answer([], reply) == []
+        [question] = hear(call, price.text)
+    else:
+        [question] = hear(call, price.text)
+        assert call.session.held
+        assert call.answer([], reply) == []
+    assert (question.kind, question.text) == (K.MODEL_REPLY, ASKS)
+    after_question = hear(call, ASKS)
+    if reply is None:
+        assert after_question == []
+    else:
+        assert heard(after_question) == [(K.MODEL_REPLY, reply)]
+        assert hear(call, reply) == []
+    assert call.session.held
+    assert K.CONFIRM_QUESTION not in kinds(call.sent)
+    # The answer to the model's question ends the hold as before.
+    assert heard(call.turn([Confirm(version)], ADDED)) == [CONFIRM_QUESTION]
+    assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
 
 
 # --- which question was last ------------------------------------------------------------
