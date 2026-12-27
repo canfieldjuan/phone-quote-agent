@@ -69,8 +69,8 @@ person.
   (6.3, 6.4).
 - This revision is built in two parts (section 12 item 31). Part A
   changes no recorded request and needs no model run: the confirmation
-  line, the answer to a caller who asks for a person, the closing lines,
-  and the transfer dropped. Part B changes requests: the off-menu lines
+  line, the confirm question, the all-set line, the answer to a caller
+  who asks for a person, the closing lines, and the transfer dropped. Part B changes requests: the off-menu lines
   and their notes, the system prompt and the tool description. It is
   built with the next model run, the one planned for the revisions that
   follow, on the operator's go.
@@ -1355,7 +1355,7 @@ Would you like to change anything, or are you all set?"
   event of its own, which carries the version and no text and no amount.
   The system prompt and the tools do not change. No recorded situation
   holds an accepted confirmation in its history, so no recorded request
-  holds the new event (section 12 item 31 (f)).
+  holds the new event (section 12 item 31 (g)).
 
 **No response is answered with silence** (revision 32). The test call's
 silence was one case of a wider gap: a response that speaks nothing, in
@@ -1497,13 +1497,19 @@ any other sentence, so the rest of the evidence is a recorded run, read reply
 by reply (section 12 item 21). Every request changes, and the model run is
 made again whole.
 
-**A response that leaves nothing to speak.** A response can still leave
-nothing to send: no reply text spoken, no line from its proposals, no next
-question and no read-back due. Examples are a reply that is only a note, or
-only rejected proposals, in `READ_BACK`. There is then no speech end to
-measure silence from. So when no agent speech is in progress and no caller
-utterance is open, the first silence interval of section 7 runs from the
-moment the response is applied.
+**A response that leaves nothing to speak.** Until revision 32 a response
+could leave nothing to send: no reply text spoken, no line from its
+proposals, no next question and no read-back due. The examples were a
+reply that is only a note, or only rejected proposals, in `READ_BACK`.
+With no speech end to measure silence from, the first silence interval of
+section 7 ran from the moment the response was applied. Revision 32
+retires this: by the rule above no response is answered with silence, so
+a response applied outside `HANDOFF` always causes speech, and the
+`READ_BACK` examples now hear the confirm question. Every first silence
+interval runs from a speech end (6.2a). The one wait with no line of its
+own is a read-back or add-on question that 6.2 rule 2 holds back while a
+caller utterance is open; that utterance's own timer bounds it (6.2 rule
+2), as before.
 
 **Notes.** The model's input shows what was said to the caller as notes in
 parentheses. The model adapter renders them from the markers above. A model
@@ -1903,7 +1909,7 @@ text of this system offers or promises one: no fixed line, no template,
 no note in the model's input, no sentence of the system prompt, no tool
 description, and no reply text of the model, which the system prompt
 tells to offer none. The reason is the operator's direction of
-2026-12-26. Five texts break the rule until part B, below, is built, and
+2026-12-26. Six texts break the rule until part B, below, is built, and
 they are the only exceptions: the two forms of the off-menu line, the
 two notes of those forms, the system prompt's sentence about
 `request_handoff`, and that tool's description. With them, the model's
@@ -2050,7 +2056,7 @@ Curbside Shine Mobile Detailing. We're closed right now, …".
 | Model confirms a stale or never-heard version | Rejected (6.2 rule 5) |
 | Model returns no usable output, errors, refuses, or exceeds the reply deadline | Each of these is a failure of one model request. A turn gets two requests at most: attempt 1 and one retry, attempt 2. Attempt 1 goes to the primary model and attempt 2 to the fallback model (D1, section 13), so one model being unavailable or slow does not fail the turn by itself. When attempt 1 fails, the caller hears a fixed "one moment" line once and attempt 2 is sent with the same caller text. When attempt 2 fails, the caller hears the trouble line and the call ends with reason `agent_unavailable` (6.6); it is passed to no one. A request fails once: whichever of its failure report and its reply deadline comes first is the failure, and the other is discarded (8). Failures are counted for one turn only; a new turn starts again at attempt 1. The reply deadline is 4 seconds from the moment the request is sent, and is configuration with no default in code. The caller hears nothing while a request is out, so this is the longest silence before "one moment": long enough for a model reply with proposals in ordinary conditions, short enough that a caller does not take the line for dead, and two of them plus the line stay near the 10-second silence interval before the hand-off |
 | Caller interrupts the agent | Current speech stops; any in-flight model request for the older turn is abandoned and its result is discarded (8). The caller's words from the abandoned turn stay in the model view, so a change they asked for is proposed again on the next turn |
-| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer. A caller utterance that never gets a final `prompt` is closed by the first interval, measured from its last activity, and the call goes on from there (6.2 rule 2). A model response that leaves nothing to speak starts the first interval when it is applied, if no agent speech is in progress and no caller utterance is open (6.3) |
+| Caller is silent after the agent has finished speaking (6.2a) | Three intervals of 10 seconds, each measured from the end of the agent speech before it. No caller activity for 10 seconds after a speech end: a re-prompt is spoken; in `READ_BACK` it asks the confirmation question again. No activity for 10 seconds after that re-prompt's own speech end: a second re-prompt. No activity for 10 seconds after the second re-prompt's speech end: a goodbye line and the call ends. All three intervals are configuration. Any caller activity (8) cancels the pending timer. A caller utterance that never gets a final `prompt` is closed by the first interval, measured from its last activity, and the call goes on from there (6.2 rule 2). Until revision 32 a model response that left nothing to speak started the first interval when it was applied. Since revision 32 no response leaves nothing to speak (6.3), so the first interval always runs from a speech end |
 | A read-back is not played in full, with no interrupt, twice in a row for one version (6.2a) | The trouble line, then the call ends with reason `read_back_failed` (6.6). It is passed to no one |
 | Connection closes or caller hangs up before a send was decided | No SMS. Call state is discarded |
 | Connection closes after a send was decided (6.5 trigger) | That send still completes once |
@@ -2336,7 +2342,8 @@ The contract is met when all of the following exist and pass.
    class set, the template is spoken and the view gets `price_spoken`; with
    none set, the fixed line that asks for the vehicle is spoken and no amount
    is; for an id that is not a package or an add-on, the proposal is rejected
-   and nothing is spoken; in `READ_BACK` and in `CONFIRMED` the state, the
+   and nothing is spoken for it (since revision 32 the call session then
+   speaks what the no-silence rule of 6.3 gives for the state); in `READ_BACK` and in `CONFIRMED` the state, the
    version and the snapshot are unchanged. (e) A reply with two money-shaped
    sentences and one plain sentence speaks the plain sentence and the neutral
    line once; the held-back text is in neither the speech sent nor the view;
@@ -2391,7 +2398,9 @@ The contract is met when all of the following exist and pass.
    speaks its spoken reply text if it has any, then, for a price answer, the
    price answer, and then the package question unless that reply text asks
    the caller something. In `READ_BACK`, a response with no reply text and no
-   line from its proposals speaks nothing.
+   line from its proposals spoke nothing until revision 32. Since revision
+   32 it speaks the confirm question (6.3; item 31 (d2)), and the test of
+   the old sentence is replaced by that item's.
    (l) The current quote. Take a scripted call in which the caller changes the
    vehicle class after a read-back. Its view holds one current-quote event
    just before each caller speech event, equal to the quote form's selection
@@ -2413,10 +2422,11 @@ The contract is met when all of the following exist and pass.
    read-back followed by silence produces no re-prompt before the read-back's
    speech end plus the first interval; each of the three silence intervals is
    measured from the speech end of the agent speech before it; a model
-   response applied in `READ_BACK` with nothing to speak, while no agent
-   speech is in progress and no utterance is open, gives the first re-prompt
-   one interval after it was applied, both for a reply that is only a note
-   and for one with only rejected proposals; a
+   response applied in `READ_BACK` with no reply text spoken and no line
+   from its proposals, both for a reply that is only a note and for one
+   with only rejected proposals, speaks the confirm question at once
+   (revision 32, 6.3), and the first re-prompt comes one interval after
+   that question's speech end, not after the response was applied; a
    `clientSpeaking` `on` and `off` with no `prompt` does not cancel a silence
    timer; a speech watchdog for a stretch that has already ended is
    discarded; the call cap ends a call in which the caller was active just
@@ -3740,7 +3750,9 @@ The contract is met when all of the following exist and pass.
 
 31. **What is heard at the end of a quote, and no person** (6.3, 6.4,
     6.6, revision 32). Clauses (a) to (g) are part A, which changes no
-    recorded request. Clause (h) is part B, built with the next model
+    recorded request: the confirmation line, the confirm question, the
+    all-set line, the answer to a caller who asks for a person, the
+    closing lines, and the transfer dropped. Clause (h) is part B, built with the next model
     run.
 
     (a) The confirmation line. A call session is driven to `READ_BACK(v)`
