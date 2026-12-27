@@ -49,7 +49,8 @@ person.
   through `amount_words`. The reply text of that one response is not
   spoken; later replies are (6.3, the confirmation line). A caller who
   then says "yes" again, with nothing else to hear, hears that they are
-  all set and is thanked for calling (6.3, the all-set line).
+  all set and is thanked for calling. One rule now covers every state:
+  no response is answered with silence (6.3).
 - The live transfer is dropped, not postponed. No number is dialed, no
   owner number is configured, and no line the agent speaks offers or
   promises a person (6.6, D4).
@@ -1356,29 +1357,48 @@ Would you like to change anything, or are you all set?"
   holds an accepted confirmation in its history, so no recorded request
   holds the new event (section 12 item 31 (f)).
 
-**The all-set line** (revision 32). The confirmation line asks "or are you
-all set?", and the natural answer is "yes". The system prompt tells the
-model to call `confirm` on a yes, that second `confirm` is rejected,
-because the state is no longer `READ_BACK` (6.2 rule 5), and a response
-that holds it and no reply text would leave the caller in silence again.
+**No response is answered with silence** (revision 32). The test call's
+silence was one case of a wider gap: a response that speaks nothing, in
+a state where the call session had no line of its own. This is the one
+rule for it. When a response has been applied, the call is not in
+`HANDOFF`, and nothing is spoken for the response (no reply text that is
+spoken after notes and the backstop, no fixed line, no price answer and
+no confirmation line), the call session speaks, by the state the
+response leaves:
 
-So when a response is applied in `CONFIRMED(v)`, it is not the
-confirming response, the state is still `CONFIRMED(v)` once the whole
-response is applied, and nothing is spoken for it (no reply text that is
-spoken after notes and the backstop, no fixed line and no price answer),
-the call session speaks the all-set line: it says the caller is all set
-and thanks them for calling the business by its name. It holds no
-amount, offers nothing and changes no state. The call does not end; the
-caller hangs up, or speaks again and is answered.
+| State after the response | What the call session speaks |
+|---|---|
+| `COLLECTING`, quote incomplete | The next question, below. It also follows spoken reply text that asks nothing, as before |
+| `COLLECTING`, quote complete | What 6.2 rule 2 makes due: the add-on question or the read-back. While `add_on_offer` is `asked`, every model result but a price-only answer settles it, so the read-back follows |
+| `READ_BACK(v)` | The confirm question: a fixed line that asks whether the quote they heard is right. It holds no amount and names nothing |
+| `CONFIRMED(v)` | The all-set line: it says the caller is all set and thanks them for calling the business by its name. It holds no amount and offers nothing |
 
-- It is not the confirmation line: it states no total and asks nothing.
-- It is spoken for each response that meets the condition. A response
-  with spoken reply text, a price answer or a fixed line of its own does
-  not get it.
-- The model's input gets a note of it in the model's voice, and the
-  model view records it by its kind, as it does the other fixed lines.
-  No recorded situation holds an accepted confirmation in its history,
-  so no recorded request holds it.
+The first two rows are rules this contract already had. The last two
+are new.
+
+- **The confirm question.** The read-back ends by asking whether it
+  sounds right. A caller who answers with something the model takes no
+  action on, or whose "yes" is rejected because they began before the
+  read-back's speech end (6.2 rule 5), would hear nothing. They hear the
+  question again, without the quote. It changes no state: the state
+  stays `READ_BACK(v)`, and a later eligible "yes" confirms `v` as it
+  would have.
+- **The all-set line.** The confirmation line asks "or are you all
+  set?", and the natural answer is "yes". The system prompt tells the
+  model to call `confirm` on a yes, and that second `confirm` is
+  rejected, because the state is no longer `READ_BACK` (6.2 rule 5). The
+  caller hears the all-set line. It is not the confirmation line: it
+  states no total and asks nothing. The call does not end; the caller
+  hangs up, or speaks again and is answered.
+- Each of the two is spoken for every response that meets the
+  condition. A response with spoken reply text, a price answer or a fixed
+  line of its own, the no-one-available line included (6.6), gets
+  neither.
+- The model's input gets a note of each in the model's voice, and the
+  model view records each by its kind, as it does the other fixed lines.
+  No recorded situation holds a response that meets the condition in
+  `READ_BACK` or `CONFIRMED` in its history, so no recorded request
+  holds either (section 12 item 31 (g)).
 
 **The next question.** The model's reply is normally where the next question
 to the caller is, and a response can leave it out. In the first recorded
@@ -1899,8 +1919,10 @@ speaks the no-one-available line: it says that no one is available right
 now because the business is closed, and that the agent can still help
 with the quote. It holds no amount and promises nothing.
 
-- No state changes: not the quote, not `READ_BACK` or `CONFIRMED`, not
-  `add_on_offer`. The call goes on. Before revision 32 this request ended
+- The request changes no state: not the quote, and not `READ_BACK` or
+  `CONFIRMED`. At the add-on question the response settles
+  `add_on_offer` as any model result but a price-only answer does (6.2
+  rule 2), so the read-back follows the line. The call goes on. Before revision 32 this request ended
   the call so that a dial could follow. Nothing is dialed, so nothing
   needs the call to end, and ending it took the quote from a caller who
   could still have had it.
@@ -1908,9 +1930,11 @@ with the quote. It holds no amount and promises nothing.
   The response's other proposals are applied and spoken as for any
   response.
 - The line is spoken once for a response and again for each later
-  response that asks. In `COLLECTING` with the quote incomplete, the next
-  question follows it (6.3), so the caller hears what the agent needs
-  next.
+  response that asks. In `COLLECTING` what is due follows it: the next
+  question while the quote is incomplete (6.3), the read-back at the
+  add-on question (6.2 rule 2). In `READ_BACK` and `CONFIRMED` the line
+  is all that is heard, and the caller can still answer the read-back or
+  change the quote.
 - The outcome returned to the model says the caller was told no one is
   available and the call goes on. The model's input gets a note of the
   line in the model's voice. No recorded situation holds an accepted
@@ -3366,6 +3390,10 @@ The contract is met when all of the following exist and pass.
     - after the first read-back, a change of package: its read-back alone;
     - with no vehicle class, `set_vehicle_class` and an accepted
       `request_handoff`: what 6.6 says is spoken, and no acknowledgement.
+      Since revision 32 this holds for `cannot_understand`, which ends
+      the call. With `caller_asked` the state is not `HANDOFF`, so the
+      acknowledgement is spoken, then the no-one-available line, then
+      the package question (item 31 (e)).
     One mutation per clause makes a named case fail: speaking the reply
     text after a change that leaves the quote incomplete; screening that
     reply text, which speaks the neutral line in the money-shaped case;
@@ -3743,21 +3771,37 @@ The contract is met when all of the following exist and pass.
     a second time with the second snapshot's total, and the first
     snapshot is unchanged. The line interrupted, or reported as not
     played in full, leaves the state `CONFIRMED(v)` and is not sent
-    again. The all-set line: after a confirmation, a response with a
+    again.
+    (d2) No silence. The all-set line: after a confirmation, a response with a
     second `confirm(v)` and no reply text has its `confirm` rejected and
     speaks the all-set line, with the business name and no amount; so
     does a response with no proposal and no reply text. A response in
     `CONFIRMED(v)` with spoken reply text, with a price answer, or with
     `request_handoff(caller_asked)` speaks no all-set line, and neither
     does the confirming response or a response in `COLLECTING` or
-    `READ_BACK`. The state and the snapshot are unchanged by it.
+    `READ_BACK`. The state and the snapshot are unchanged by it. The
+    confirm question: in `READ_BACK(v)`, a response with no proposal and
+    no reply text speaks the confirm question, and so does a response
+    whose only proposal is a `confirm(v)` rejected because the caller
+    began early; a "yes" that is then eligible confirms `v` and speaks
+    the confirmation line. A response in `READ_BACK(v)` with spoken
+    reply text speaks no confirm question. The table of 6.3 is walked:
+    for each of nothing selected, a vehicle class only, the add-on
+    question asked, `READ_BACK` and `CONFIRMED`, and each of a reply
+    alone, nothing at all, a `confirm`, `request_handoff(caller_asked)`
+    and a lone `decline_off_menu`, at least one line is sent to be
+    spoken.
     (e) A caller who asks for a person. In each of `COLLECTING` with
     nothing selected, `COLLECTING` with a vehicle class set, `READ_BACK`
     and `CONFIRMED`, a response with `request_handoff(caller_asked)`
     speaks the no-one-available line, sends no `end` message, and leaves
     the state, the quote form, `pending_read_back` and `add_on_offer` as
     they were. Reply text beside it is not spoken. With the quote
-    incomplete the next question follows the line. The call then takes a
+    incomplete the next question follows the line. At the add-on
+    question the offer is settled and the read-back follows the line.
+    With no vehicle class, `set_vehicle_class` and
+    `request_handoff(caller_asked)` speak the acknowledgement of the
+    change, the line and the package question, in that order. The call then takes a
     change and reaches a read-back and a confirmation as a call with no
     such request does. A second request speaks the line again.
     (f) The closing lines. For each of `cannot_understand`,
@@ -3785,7 +3829,9 @@ The contract is met when all of the following exist and pass.
     change cancelled the confirmation; not spoken for the second
     confirmation; sent again after an interrupt; spoken before a price
     answer of its response; the all-set line never spoken; spoken beside
-    spoken reply text; spoken outside `CONFIRMED`; `caller_asked` ending
+    spoken reply text; spoken outside `CONFIRMED`; the confirm question
+    never spoken; spoken beside spoken reply text; `caller_asked` at the
+    add-on question leaving the offer `asked`; `caller_asked` ending
     the call; `caller_asked` changing the state; `caller_asked` speaking
     its reply text; a closing reason with no closing line; the `end`
     message sent before the closing line's speech end; the two closing
