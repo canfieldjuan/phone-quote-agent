@@ -25,6 +25,7 @@ from phone_quote_agent.session import (
     DeclineOffMenu,
     EndCall,
     PriceLine,
+    RemoveAddOn,
     RequestHandoff,
     RequestModel,
     Say,
@@ -107,6 +108,9 @@ class Call:
         """The test call's quote, read back in full: an SUV exterior detail
         with clay bar and wax."""
         self.at_add_on_question()
+        if add_on:
+            # 6.3: its price is told first, and their yes adds it.
+            assert kinds(self.turn([AddAddOn(add_on)])) == [K.ADD_ON_PRICE_LINE]
         self.turn([AddAddOn(add_on)] if add_on else [])
         assert self.session.state is State.READ_BACK
         return self.session.version
@@ -162,8 +166,8 @@ def test_the_amount_is_read_from_the_snapshot_and_not_the_quote_form():
     call.ask()
     original = call.session._confirm
 
-    def confirm_then_reprice(v):
-        result = original(v)
+    def confirm_then_reprice(v, plan):
+        result = original(v, plan)
         snapshot = call.session.snapshots[version]
         call.session.snapshots[version] = type(snapshot)(
             snapshot.call_sid,
@@ -183,11 +187,12 @@ def test_the_amount_is_read_from_the_snapshot_and_not_the_quote_form():
 def test_a_price_answer_of_the_same_response_comes_first_and_the_line_last():
     call = Call()
     version = call.read_back()
-    says = call.turn([Confirm(version), SayPrice("pet_hair")])
+    # A plain price answer: the package's, or an add-on's the quote holds.
+    says = call.turn([Confirm(version), SayPrice("exterior")])
     assert kinds(says) == [K.PRICE, K.CONFIRMATION]
     says = Call()
     version = says.read_back()
-    assert kinds(says.turn([SayPrice("pet_hair"), Confirm(version)])) == [K.PRICE, K.CONFIRMATION]
+    assert kinds(says.turn([SayPrice("clay_wax"), Confirm(version)])) == [K.PRICE, K.CONFIRMATION]
 
 
 # --- (b) its reply text ---------------------------------------------------------------
@@ -226,7 +231,7 @@ def test_a_rejected_confirm_speaks_no_confirmation_line():
     early = Call()
     early.at_add_on_question()
     early.ask()
-    [read] = early.answer([AddAddOn("clay_wax")])
+    [read] = early.answer([])
     early.session.on_client_speaking_on()  # begins while the read-back plays
     early.hear(read.text)
     early._take(early.session.on_prompt("Yes.", last=True))
@@ -239,7 +244,7 @@ def test_a_rejected_confirm_speaks_no_confirmation_line():
 def test_a_change_after_the_confirm_cancels_it_and_speaks_no_line():
     call = Call()
     version = call.read_back()
-    says = call.turn([Confirm(version), AddAddOn("pet_hair")])
+    says = call.turn([Confirm(version), RemoveAddOn("clay_wax")])
     assert K.CONFIRMATION not in kinds(says)
     assert kinds(says) == [K.READ_BACK]
     assert call.session.state is State.READ_BACK
@@ -273,6 +278,8 @@ def test_a_second_confirmation_speaks_the_line_with_the_second_total():
     call = Call()
     first = call.confirmed()
     first_snapshot = call.session.snapshots[first]
+    assert kinds(call.turn([AddAddOn("pet_hair")])) == [K.ADD_ON_PRICE_LINE]
+    assert call.session.state is State.CONFIRMED  # the confirmed quote stands
     assert kinds(call.turn([AddAddOn("pet_hair")])) == [K.READ_BACK]
     second = call.session.version
     [line] = call.turn([Confirm(second)])
@@ -351,7 +358,7 @@ def test_the_confirm_question_is_not_spoken_beside_other_speech_or_elsewhere():
     call.read_back()
     for proposals, reply in (
         ([], "It includes a hand wax."),
-        ([SayPrice("pet_hair")], None),
+        ([SayPrice("exterior")], None),
         ([RequestHandoff("caller_asked")], None),
         ([DeclineOffMenu()], None),
     ):

@@ -158,7 +158,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 11
+    assert len(event_types) == 12
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -204,10 +204,12 @@ def test_a_proposal_reason_is_a_closed_type_not_free_text():
 
 def test_every_reason_of_a_full_call_is_a_reason_member_not_a_plain_string(call):
     _full_call(call)
-    call.turn("Add clay bar.", [AddAddOn("clay_wax"), AddAddOn("clay_wax"), AddAddOn("boat")])
+    # Held back until its price is heard, then added (6.3).
+    for said in ("Add clay bar.", "Yes, add it."):
+        call.turn(said, [AddAddOn("clay_wax"), AddAddOn("clay_wax"), AddAddOn("boat")])
     outcomes = [e for e in call.session.view if isinstance(e, ProposalOutcome)]
     results = [e for e in call.effects if isinstance(e, ProposalResult)]
-    assert len(outcomes) == len(results) == 10
+    assert len(outcomes) == len(results) == 13
     assert [e.reason for e in outcomes] == [e.reason for e in results]
     for event in (*outcomes, *results):
         assert type(event.reason) is Reason, event
@@ -219,6 +221,7 @@ def test_every_reason_of_a_full_call_is_a_reason_member_not_a_plain_string(call)
         Reason.OFF_MENU_LINE,
         Reason.ASKED_FOR_VEHICLE,
         Reason.PRICE_ANSWER,
+        Reason.PRICE_TOLD_FIRST,
     }
 
 
@@ -436,14 +439,20 @@ def test_set_vehicle_class_then_say_price_in_one_response(call, menu):
     assert PriceSpoken("pet_hair", "truck") in call.session.view
 
 
-def test_say_price_before_the_vehicle_in_one_response_asks_for_it(call):
-    says = call.turn("Pet hair on a truck?", [SayPrice("pet_hair"), SetVehicleClass("truck")])
-    # The vehicle is set by the end of the response, so the next question is the package.
+@pytest.mark.parametrize("vehicle_first", [True, False], ids=["vehicle-first", "price-first"])
+def test_say_price_beside_the_vehicle_in_one_response_is_priced_for_that_vehicle(
+    call, vehicle_first
+):
+    """6.3, "Two proposals in one response": a price answer is built with the
+    vehicle class the response leaves, wherever its `say_price` stands."""
+    proposals = [SayPrice("pet_hair"), SetVehicleClass("truck")]
+    says = call.turn("Pet hair on a truck?", proposals[::-1] if vehicle_first else proposals)
     assert _kinds(says) == [
         SpeechKind.CHANGE_ACKNOWLEDGED,
-        SpeechKind.ASK_VEHICLE,
+        SpeechKind.PRICE,
         SpeechKind.ASK_PACKAGE,
     ]
+    assert says[1].text == "Pet hair removal for your pickup truck is forty dollars."
 
 
 def test_say_price_with_no_vehicle_asks_for_it_and_speaks_no_amount(call):
@@ -487,7 +496,7 @@ def _to_read_back_state(call):
 
 def test_say_price_in_read_back_changes_nothing(call):
     version = _to_read_back_state(call)
-    says = call.turn("What would pet hair add?", [SayPrice("pet_hair")])
+    says = call.turn("What would just the exterior be?", [SayPrice("exterior")])
     assert _kinds(says) == [SpeechKind.PRICE]
     assert call.session.state is State.READ_BACK
     assert call.session.state_version == version == call.session.version
@@ -509,12 +518,17 @@ def test_a_price_answer_is_not_a_read_back(call):
     )
 
 
-def test_say_price_in_confirmed_changes_nothing(call):
+@pytest.mark.parametrize(
+    ("item", "kind"),
+    [("exterior", SpeechKind.PRICE), ("odor_treatment", SpeechKind.ADD_ON_PRICE_LINE)],
+)
+def test_say_price_in_confirmed_changes_nothing(call, item, kind):
+    """The add-on price line leaves `CONFIRMED` as it is too (6.3)."""
     version = _to_read_back_state(call)
     call.turn("Yes.", [Confirm(version)])
     snapshot = call.session.snapshots[version]
-    says = call.turn("What is odor treatment?", [SayPrice("odor_treatment")])
-    assert _kinds(says) == [SpeechKind.PRICE]
+    says = call.turn("What is that?", [SayPrice(item)])
+    assert _kinds(says) == [kind]
     assert call.session.state is State.CONFIRMED
     assert call.session.version == version
     assert call.session.snapshots == {version: snapshot}
@@ -1419,8 +1433,8 @@ def test_a_price_answer_beside_a_change_is_spoken_before_the_read_back(call):
     _read_back_with_three_add_ons(call)
     reply = "Sure, I've taken that off."
     says = call.turn(
-        "Drop the pet hair. What's the clay bar?",
-        [RemoveAddOn("pet_hair"), SayPrice("clay_wax")],
+        "Drop the pet hair. What was it again?",
+        [RemoveAddOn("pet_hair"), SayPrice("pet_hair")],
         reply,
     )
     assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.READ_BACK]
@@ -1440,8 +1454,12 @@ def test_a_decline_beside_a_change_is_spoken_before_the_read_back(call):
 def test_an_add_on_added_in_answer_to_the_question_speaks_only_the_read_back(call):
     _to_the_add_on_question(call)
     reply = "Sure, I've added pet hair removal."
-    _only_the_read_back(call, call.turn("Pet hair.", [AddAddOn("pet_hair")], reply), reply)
+    # 6.3: they hear its price first, and the reply that says it was added is dropped.
+    says = call.turn("Pet hair.", [AddAddOn("pet_hair")], reply)
+    assert _kinds(says) == [SpeechKind.ADD_ON_PRICE_LINE]
+    assert reply not in _texts_heard_and_viewed(call)
     assert call.session.add_on_offer is AddOnOffer.SETTLED
+    _only_the_read_back(call, call.turn("Yes.", [AddAddOn("pet_hair")], reply), reply)
 
 
 @pytest.mark.parametrize(
@@ -1694,20 +1712,38 @@ def test_once_the_offer_is_asked_a_change_gets_the_read_back_not_the_price_line(
 
 
 def test_an_add_on_asked_for_at_the_price_line_is_not_followed_by_the_add_on_question(call):
-    """6.2 rule 2: with the selection complete before the response, an
-    accepted add settles the offer too. The read-back still lets them change."""
+    """6.2 rule 2: with the selection complete before the response, an add,
+    held back or accepted, settles the offer too. The read-back still lets
+    them change."""
     _to_the_price_line(call)
     says = call.turn("Add the clay bar.", [AddAddOn("clay_wax")])
-    assert _kinds(says) == [SpeechKind.READ_BACK]
+    assert _kinds(says) == [SpeechKind.ADD_ON_PRICE_LINE]
     assert call.session.add_on_offer is AddOnOffer.SETTLED
+    assert _kinds(call.turn("Yes.", [AddAddOn("clay_wax")])) == [SpeechKind.READ_BACK]
     assert [s for s in call.sent if s.kind is SpeechKind.ASK_ADD_ONS] == []
 
 
-def test_the_add_on_follow_up_comes_with_no_price_line(call):
+def test_an_add_that_is_not_in_the_menu_at_the_price_line_settles_no_offer(call):
+    """6.2 rule 2 names an add that is held back or accepted. One that is
+    rejected shows no add-on they want, so the add-on question follows."""
+    _to_the_price_line(call)
+    says = call.turn("Add the ceramic coating.", [AddAddOn("ceramic")])
+    outcomes = [e for e in call.session.view if isinstance(e, ProposalOutcome)]
+    assert (outcomes[-1].accepted, outcomes[-1].reason) == (False, Reason.NOT_IN_MENU)
+    assert _kinds(says) == [SpeechKind.ASK_ADD_ONS]
+    assert call.session.add_on_offer is AddOnOffer.ASKED
+
+
+def test_a_price_question_at_the_add_on_question_gets_the_add_on_price_line(call):
     _to_the_add_on_question(call)
     says = call.turn("How much is pet hair?", [SayPrice("pet_hair")])
-    assert _kinds(says) == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
-    assert says[-1].text == "Would you like to add that?"
+    assert [(s.kind, s.text) for s in says] == [
+        (
+            SpeechKind.ADD_ON_PRICE_LINE,
+            "Pet hair removal is an additional forty dollars, which would bring your total "
+            "to two hundred ten dollars. Would you like me to include that?",
+        )
+    ]
     assert len(_price_lines(call)) == 1
 
 

@@ -167,7 +167,7 @@ def test_an_interrupt_that_abandons_the_answers_request_ends_the_hold():
         ([], EXPLAINS, [K.MODEL_REPLY]),
         ([RequestHandoff("caller_asked")], None, [K.NO_ONE_AVAILABLE]),
         ([DeclineOffMenu()], None, [K.OFF_MENU]),
-        ([SayPrice("clay_wax")], None, [K.PRICE]),
+        ([SayPrice("full")], None, [K.PRICE]),
         ([], None, []),
     ],
     ids=["reply-that-explains", "caller-asked", "off-menu", "price-answer", "nothing"],
@@ -270,7 +270,7 @@ def _two_questions_waiting(state):
     call = Call()
     version = call.read_back(None) if state is State.READ_BACK else call.confirmed()
     call.ask("How much is the clay bar?")
-    [price] = call.answer([SayPrice("clay_wax")])
+    [price] = call.answer([SayPrice("full")])
     call.ask("What does it do?")
     assert call.answer([], ASKS) == []
     call.ask("And the wax?")
@@ -318,7 +318,7 @@ def test_a_reply_that_asks_dropped_from_the_queue_holds_nothing():
     call = Call()
     version = call.read_back()
     call.ask("How much is pet hair?")
-    call.answer([SayPrice("pet_hair")])
+    call.answer([SayPrice("full")])
     call.ask("What is it?")
     assert call.answer([], ASKS) == []
     call._take(call.session.on_interrupt())  # the price answer and the reply are dropped
@@ -337,7 +337,7 @@ def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(r
     call = Call()
     version = call.read_back()
     call.ask("How much is pet hair?")
-    [price] = call.answer([SayPrice("pet_hair")])
+    [price] = call.answer([SayPrice("full")])
     call.ask("What is it?")
     assert call.answer([], ASKS) == []
     call.ask("Hmm.")  # begun before the model's question is sent
