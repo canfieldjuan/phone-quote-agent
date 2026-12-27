@@ -5,7 +5,7 @@ and two proposals in one response read the same in either order. The real call
 session with the production fixed lines and menu, driven message by message."""
 
 import pytest
-from test_another_question import ADDED, heard, said_or_shown
+from test_another_question import ADDED, hear, heard, said_or_shown
 from test_end_of_quote import MENU, Call, K, kinds
 
 from phone_quote_agent.model_view import Reason
@@ -17,6 +17,7 @@ from phone_quote_agent.session import (
     Confirm,
     PriceLine,
     RemoveAddOn,
+    RequestHandoff,
     SayPrice,
     SetPackage,
     SetVehicleClass,
@@ -603,3 +604,53 @@ def test_a_priced_add_at_the_price_line_is_applied_and_settles_the_offer():
     assert kinds(says) == [K.READ_BACK]
     assert call.session.add_on_offer is AddOnOffer.SETTLED
     assert K.ASK_ADD_ONS not in kinds(call.sent)
+
+
+# --- a line that waits while the quote changes ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "amounts"),
+    [
+        (
+            SetVehicleClass("van"),
+            "an additional ninety dollars, which would bring your total to "
+            "one hundred eighty dollars",
+        ),
+        (
+            SetPackage("full"),
+            "an additional seventy five dollars, which would bring your total to "
+            "two hundred forty five dollars",
+        ),
+    ],
+    ids=["class", "package"],
+)
+def test_a_waiting_line_states_the_quote_as_it_is_when_sent(change, amounts):
+    """The line is built in the step that sends it. A response that changes
+    the vehicle class or the package while it waits behind other speech
+    changes its amounts and its total, and it is still spoken: the caller
+    asked, and the model was told they heard the price."""
+    call, _, price = _line_waiting_behind_a_price_answer()
+    assert call.answer([change]) == []
+    [sent] = hear(call, price.text)
+    assert sent.kind is K.ADD_ON_PRICE_LINE
+    assert sent.text == f"Clay bar and wax is {amounts}. Would you like me to include that?"
+    assert (sent.kind, sent.text) == line(call.session.selection, "clay_wax")
+    assert call.session.priced >= {"clay_wax"}
+    assert call.session.add_on_price_question == ("clay_wax",)
+    # The read-back of the changed quote waits for their answer.
+    assert hear(call, sent.text) == []
+    [read] = call.turn([AddAddOn("clay_wax")])
+    assert read.kind is K.READ_BACK
+    assert call.session.selection.add_ons == frozenset({"clay_wax"})
+
+
+def test_nothing_after_a_hand_off_keeps_a_confirm_from_confirming():
+    """The response is read only as far as it is applied: a `say_price` of an
+    add-on after a hand-off asks nothing, so the `confirm` before it is the
+    yes to the read-back and takes its snapshot."""
+    call, version = read_back()
+    call.turn([Confirm(version), RequestHandoff("cannot_understand"), SayPrice("clay_wax")])
+    assert version in call.session.snapshots
+    assert K.ADD_ON_PRICE_LINE not in kinds(call.sent)
+    assert call.session.add_on_price_question == ()
