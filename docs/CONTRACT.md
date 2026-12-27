@@ -33,6 +33,8 @@ Revision 31 was accepted by the operator at `92a40f7` on 2026-12-23: "I
 accept".
 Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
 I accept".
+Revision 32 was accepted by the operator at `c4654f2` on 2026-12-26: "I
+accept".
 Revision 33 puts the price in front of each choice the caller makes. On
 the test call of 2026-12-26 the agent offered five add-ons before it had
 said any price, two of them for the inside of the car on an exterior
