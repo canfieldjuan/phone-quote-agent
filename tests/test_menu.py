@@ -259,7 +259,8 @@ def test_text_must_not_start_or_end_with_a_space(raw_menu, group, field, bad):
 @pytest.mark.parametrize("field", ["label", "description"])
 @pytest.mark.parametrize("good", ["Pet hair", "a b", "Pet  hair removal", "x"])
 def test_text_with_inner_spaces_passes(raw_menu, field, good):
-    raw_menu["add_ons"][0][field] = good
+    # An add-on's description also ends with a full stop (revision 34).
+    raw_menu["add_ons"][0][field] = good + "." if field == "description" else good
     assert parse(raw_menu)
 
 
@@ -317,7 +318,8 @@ def test_text_must_not_state_money(raw_menu, field, bad):
 
 @pytest.mark.parametrize("field", ["label", "description"])
 def test_text_with_plain_numbers_and_lookalikes_passes(raw_menu, field):
-    raw_menu["add_ons"][0][field] = "2 coats, 100 percent hand done"
+    text = "2 coats, 100 percent hand done"
+    raw_menu["add_ons"][0][field] = text + "." if field == "description" else text
     assert parse(raw_menu)
 
 

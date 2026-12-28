@@ -51,9 +51,12 @@ def price_text(item_label: str, vehicle_label: str, cents: int) -> str:
     return f"{_sentence_start(item_label)} for your {vehicle_label} is {amount_words(cents)}."
 
 
-def package_question(package_labels: Sequence[str]) -> str:
-    """The next question when a vehicle class is set and no package (6.3): it
-    names every package by its menu label, in menu order."""
+def package_question(menu_words: str | None, package_labels: Sequence[str]) -> str:
+    """The next question when a vehicle class is set and no package (6.3): the
+    menu's own words when it holds any (revision 34), and otherwise every
+    package by its menu label, in menu order."""
+    if menu_words is not None:
+        return menu_words
     return f"Which package would you like: {_one_of(package_labels, 'or')}?"
 
 
@@ -119,18 +122,27 @@ def change_acknowledgement(
     return f"Got it, {main}, with {held}." if held else f"Got it, {main}."
 
 
-def add_on_price_line(add_ons: Sequence[tuple[str, int]], total_cents: int | None) -> str:
+def add_on_price_line(
+    add_ons: Sequence[tuple[str, int]], total_cents: int | None, description: str | None = None
+) -> str:
     """The add-on price line (6.3, revision 33): what each add-on the caller
     asked about would add, by menu label, before anything is added. For one,
     the total the quote would come to with it, and whether to include it.
     For several no total is said: the caller has not said which they want,
-    and the read-back states the total of what they pick."""
+    and the read-back states the total of what they pick.
+
+    `description` (revision 34): the menu's description of the one add-on,
+    which opens its line. None when the line is said again after a yes sent
+    as `confirm`: they have just heard it. Several add-ons take none."""
     if total_cents is not None:
         [(label, cents)] = add_ons
+        opening = f"{_sentence_start(label)} is" if description is None else f"{description} That's"
         return (
-            f"{_sentence_start(label)} is an additional {amount_words(cents)}, which would "
+            f"{opening} an additional {amount_words(cents)}, which would "
             f"bring your total to {amount_words(total_cents)}. Would you like me to include that?"
         )
+    if description is not None:
+        raise ValueError("the line for several add-ons holds no description")
     each = [
         f"{_sentence_start(label)} is an additional {amount_words(cents)}."
         for label, cents in add_ons

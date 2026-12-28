@@ -383,7 +383,9 @@ def test_a_waiting_add_on_price_line_states_the_vehicle_it_is_sent_for():
     [line] = hear(call, price.text)
     assert (line.kind, line.text) == (
         K.ADD_ON_PRICE_LINE,
-        "Clay bar and wax is an additional ninety dollars, which would bring your total to "
+        "Our clay bar treatment comes with a hand wax. It lifts embedded grit out of "
+        "the paint and leaves it smooth and protected. "
+        "That's an additional ninety dollars, which would bring your total to "
         "one hundred eighty dollars. Would you like me to include that?",
     )
     assert call.session.priced == {"clay_wax"}

@@ -155,6 +155,9 @@ class Queued(NamedTuple):
     text: str
     event: ViewEvent | None
     holds: bool = False
+    # An add-on price line said again after a yes sent as `confirm`: it is
+    # spoken without the add-on's description, which they have just heard.
+    again: bool = False
 
 
 # What the model can propose (6.4). `set_sms_consent` arrives with the slice
@@ -329,7 +332,9 @@ class CallSession:
         self._menu = menu
         self._menu_ids = menu.vehicle_class_ids() | menu.package_ids() | menu.add_on_ids()
         self._lines = lines
-        self._package_question = package_question([item.label for item in menu.packages])
+        self._package_question = package_question(
+            menu.package_question, [item.label for item in menu.packages]
+        )
         self._all_set = all_set_line(menu.business_name)
         self._timing = timing
         self._form = QuoteForm(menu)
@@ -708,7 +713,12 @@ class CallSession:
             if line_add_ons:
                 # The last speech of its response.
                 self._queue.append(
-                    Queued(SpeechKind.ADD_ON_PRICE_LINE, "", AddOnPriceLineSpoken(line_add_ons))
+                    Queued(
+                        SpeechKind.ADD_ON_PRICE_LINE,
+                        "",
+                        AddOnPriceLineSpoken(line_add_ons),
+                        again=plan.repeats,
+                    )
                 )
             if meant is not None:
                 # After every other line of its response. It is a question
@@ -918,23 +928,26 @@ class CallSession:
                 self._name_used = admitted is not None
         return self._changed(outcome)
 
-    def _add_on_price_line(self, add_ons: tuple[str, ...]) -> Queued:
+    def _add_on_price_line(self, add_ons: tuple[str, ...], *, again: bool) -> Queued:
         """The line as it is sent. Every amount is read from the quote now: a
         line that waited behind other speech while a later response changed
-        the vehicle class or the package states the changed quote's."""
+        the vehicle class or the package states the changed quote's. For one
+        add-on its description opens the line, unless it is said `again`."""
         selection = self._form.selection
         assert selection.vehicle_class is not None  # asked only of a complete quote
         prices = [
             (self._menu.label(item_id), item_price(item_id, selection.vehicle_class, self._menu))
             for item_id in add_ons
         ]
-        total = None
+        total = description = None
         if len(add_ons) == 1:
             with_it = replace(selection, add_ons=selection.add_ons | set(add_ons))
             total = quote(with_it, self._menu).total_cents
+            if not again:
+                description = self._menu.description(add_ons[0])
         return Queued(
             SpeechKind.ADD_ON_PRICE_LINE,
-            add_on_price_line(prices, total),
+            add_on_price_line(prices, total, description),
             AddOnPriceLineSpoken(add_ons),
         )
 
@@ -1242,8 +1255,8 @@ class CallSession:
         if self._queue:
             item = self._queue.popleft()
             if isinstance(item.event, AddOnPriceLineSpoken):
-                item = self._add_on_price_line(item.event.add_ons)
-            self._say(*item)
+                item = self._add_on_price_line(item.event.add_ons, again=item.again)
+            self._say(item.kind, item.text, item.event, item.holds)
         elif self.state is State.HANDOFF:
             if not self._end_sent:
                 self._end_sent = True

@@ -1009,7 +1009,10 @@ def test_a_decline_beside_a_change_speaks_the_acknowledgement_and_no_reply(call,
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
         (SpeechKind.OFF_MENU_CHANGED, OFF_MENU_CHANGED),
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(menu.package_question, [item.label for item in menu.packages]),
+        ),
     ]
     assert not any(isinstance(e, ModelReply) for e in call.session.view)
     assert FixedLineSpoken("neutral") not in call.session.view
@@ -1019,7 +1022,8 @@ def test_a_decline_beside_a_change_speaks_the_acknowledgement_and_no_reply(call,
 
 
 def test_the_package_question_names_each_package_in_menu_order(menu):
-    text = package_question([item.label for item in menu.packages])
+    # With no words of the menu's own (revision 34 added those).
+    text = package_question(None, [item.label for item in menu.packages])
     assert text == (
         "Which package would you like: exterior detail, interior detail, or full detail?"
     )
@@ -1035,7 +1039,7 @@ def test_the_package_question_names_each_package_in_menu_order(menu):
     ],
 )
 def test_the_package_question_joins_any_number_of_labels(labels, text):
-    assert package_question(labels) == text
+    assert package_question(None, labels) == text
 
 
 def test_no_vehicle_and_no_reply_asks_for_the_vehicle(call):
@@ -1053,7 +1057,10 @@ def test_a_vehicle_and_no_package_asks_the_package_question(call, menu):
     says = call.turn("An SUV.", [SetVehicleClass("suv")])
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(menu.package_question, [item.label for item in menu.packages]),
+        ),
     ]
     assert call.session.view[-1] == FixedLineSpoken("ask_package")
 
@@ -1129,7 +1136,10 @@ def test_spoken_reply_text_that_asks_nothing_gets_the_next_question(call, menu, 
     says = call.turn("Hm.", [], reply)
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.MODEL_REPLY, reply),
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(menu.package_question, [item.label for item in menu.packages]),
+        ),
     ]
     assert call.session.view[-2:] == [ModelReply(2, reply), FixedLineSpoken("ask_package")]
 
@@ -1157,7 +1167,10 @@ def test_a_note_is_removed_before_the_question_mark_is_read(call, menu, reply, s
     says = call.turn("Hm.", [], reply)
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.MODEL_REPLY, spoken),
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(menu.package_question, [item.label for item in menu.packages]),
+        ),
     ]
 
 
@@ -1333,7 +1346,10 @@ def test_a_removed_question_does_not_count_as_asking(call, menu):
     _with_an_suv(call)
     says = call.turn("Hm.", [], "Does the caller want wax?")
     assert [(s.kind, s.text) for s in says] == [
-        (SpeechKind.ASK_PACKAGE, package_question([item.label for item in menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(menu.package_question, [item.label for item in menu.packages]),
+        ),
     ]
 
 
@@ -1539,7 +1555,10 @@ def test_a_reply_beside_a_change_to_an_incomplete_quote_is_not_spoken(call):
     says = call.turn("An SUV.", [SetVehicleClass("suv")], reply)
     assert [(s.kind, s.text) for s in says] == [
         (SpeechKind.CHANGE_ACKNOWLEDGED, GOT_SUV),
-        (SpeechKind.ASK_PACKAGE, package_question([i.label for i in call.menu.packages])),
+        (
+            SpeechKind.ASK_PACKAGE,
+            package_question(call.menu.package_question, [i.label for i in call.menu.packages]),
+        ),
     ]
     assert _replies_viewed(call) == []
     assert not any(reply in text for text in _texts_heard_and_viewed(call))
@@ -1748,7 +1767,8 @@ def test_a_price_question_at_the_add_on_question_gets_the_add_on_price_line(call
     assert [(s.kind, s.text) for s in says] == [
         (
             SpeechKind.ADD_ON_PRICE_LINE,
-            "Pet hair removal is an additional forty dollars, which would bring your total "
+            "Pet hair removal is extra time spent lifting dog or cat hair out of the seats "
+            "and carpet. That's an additional forty dollars, which would bring your total "
             "to two hundred ten dollars. Would you like me to include that?",
         )
     ]
@@ -1809,7 +1829,10 @@ def _heard(says):
 
 
 def _package_question(call):
-    return (SpeechKind.ASK_PACKAGE, package_question([i.label for i in call.menu.packages]))
+    return (
+        SpeechKind.ASK_PACKAGE,
+        package_question(call.menu.package_question, [i.label for i in call.menu.packages]),
+    )
 
 
 ASKS_FOR_THE_VEHICLE = (SpeechKind.ASK_VEHICLE, ASK_VEHICLE)

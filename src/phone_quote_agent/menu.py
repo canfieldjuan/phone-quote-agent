@@ -22,6 +22,7 @@ LABEL_MAX = 40
 DESCRIPTION_MAX = 200
 PRICE_MIN_CENTS = 1
 PRICE_MAX_CENTS = 10_000_000
+PACKAGE_QUESTION_MAX = 160
 
 _TOP_LEVEL_KEYS = frozenset(
     {
@@ -34,6 +35,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "add_on_offers",
     }
 )
+_OPTIONAL_KEYS = frozenset({"package_question"})
 _ITEM_KEYS = frozenset({"id", "label", "description"})
 
 
@@ -64,6 +66,9 @@ class Menu:
     # offered and nothing else.
     add_on_offers: Mapping[str, tuple[str, ...]]
     menu_version: str
+    # The business's words for the package question, or None: the question
+    # then names each package by its label (section 3, revision 34).
+    package_question: str | None = None
 
     def vehicle_class_ids(self) -> frozenset[str]:
         return frozenset(i.id for i in self.vehicle_classes)
@@ -80,6 +85,13 @@ class Menu:
                 return item.label
         raise KeyError(item_id)
 
+    def description(self, add_on_id: str) -> str:
+        """An add-on's description, which opens its price line (6.3)."""
+        for item in self.add_ons:
+            if item.id == add_on_id:
+                return item.description
+        raise KeyError(add_on_id)
+
 
 def load_menu(path: Path) -> Menu:
     try:
@@ -93,7 +105,7 @@ def parse_menu(text: str) -> Menu:
     data = _parse_strict_json(text)
     if type(data) is not dict:
         raise MenuError("menu must be a JSON object")
-    _require_exact_keys(data, _TOP_LEVEL_KEYS, "menu")
+    _require_exact_keys(data, _TOP_LEVEL_KEYS | (_OPTIONAL_KEYS & frozenset(data)), "menu")
 
     business_name = data["business_name"]
     _check_line(business_name, BUSINESS_NAME_MAX, "business_name")
@@ -104,6 +116,17 @@ def parse_menu(text: str) -> Menu:
     for where, items in (("vehicle_classes", vehicle_classes), ("packages", packages)):
         if not items:
             raise MenuError(f"{where} must hold at least one item")
+    # An add-on's description is spoken in front of another sentence (6.3).
+    for index, item in enumerate(add_ons):
+        if not item.description.endswith("."):
+            raise MenuError(f"add_ons[{index}].description must end with a full stop")
+    package_question: str | None = None
+    if "package_question" in data:
+        package_question = data["package_question"]
+        _check_line(package_question, PACKAGE_QUESTION_MAX, "package_question")
+        assert package_question is not None
+        if not package_question.endswith("?"):
+            raise MenuError("package_question must end with a question mark")
 
     seen: set[str] = set()
     for item in (*vehicle_classes, *packages, *add_ons):
@@ -133,6 +156,7 @@ def parse_menu(text: str) -> Menu:
         add_on_price_cents=MappingProxyType(add_on),
         add_on_offers=MappingProxyType(offers),
         menu_version=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        package_question=package_question,
     )
 
 
