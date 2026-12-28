@@ -74,6 +74,25 @@ heard the whole package list again.
 - Not in this revision: giving a caller time to finish a thought, which
   needs a trace plan of its own, and asking whether someone should call
   them back, which needs the callback request.
+Revision 35 is proposed and not accepted. It corrects one rule of
+revision 34 that the review of its code found, and states one thing
+that revision left unsaid.
+- A corrected name that the read-back cannot say. Revision 34 lets the
+  read-back acknowledge a change of the name alone, "since each names
+  the vehicle". That reason fails when the read-back leaves the name
+  out. A caller who says "No, it's an F-150" hears "your pickup truck"
+  in the read-back, the reply beside the change is dropped, and nothing
+  shows they were heard. A corrected year has the same problem, because
+  the read-back leaves a year out. From this revision the read-back
+  acknowledges the name only when it says the kept name whole.
+  Otherwise "Got it, your Ford F-150." comes first and the read-back
+  follows (6.3, a change of the name alone).
+- What the model is shown for that acknowledgement: a note that says
+  only that it told them it had their vehicle as they said it. The
+  current-quote note carries the name (6.3).
+- No request changes, no line changes its words, and no amount, snapshot
+  or confirmation changes.
+
 Revision 33 puts the price in front of each choice the caller makes. On
 the test call of 2026-12-26 the agent offered five add-ons before it had
 said any price, two of them for the inside of the car on an exterior
@@ -1959,9 +1978,20 @@ conversation.
 - **A change of the name alone** ("no, it's a Wagoneer") increments no
   version: the price and the snapshot would be the same. The reply text
   beside it is not spoken, as after any change. It is acknowledged by
-  the price line or the read-back when one is the next speech of that
-  response, since each names the vehicle, and otherwise by "Got it,
-  your Wagoneer." as the first speech of the response. In
+  the price line when that is the next speech of the response, since
+  the price line says the name. It is acknowledged by the read-back
+  when that is the next speech of the response and the read-back says
+  the kept name whole: "Wagoneer" is, and "2018 Grand Cherokee" and
+  "Ford F-150" are not, because the read-back leaves the year out of
+  the first and says the menu's label for the second (revision 35).
+  Otherwise it is acknowledged by "Got it, your Wagoneer." as the first
+  speech of the response, and a read-back that is due follows it: "Got
+  it, your Ford F-150." and then the read-back, which says "your pickup
+  truck". Nothing depends on the acknowledgement being reported played
+  in full, so it may hold a digit, a hyphen or an apostrophe. The model
+  view records it by a marker that holds no name, and the model is
+  shown a note that says only that it told them it had their vehicle as
+  they said it; the current-quote note carries the name. In
   `READ_BACK(v)` the confirm question follows as the last speech of
   the response. Beside an accepted `confirm` of that response the
   confirmation line follows it: "Got it, your Wagoneer." and then the
@@ -4957,6 +4987,18 @@ The contract is met when all of the following exist and pass.
     vehicle next, `READ_BACK(v)` (then the confirm question, and the
     next yes confirms `v`), beside an accepted `confirm` (the
     acknowledgement, then the confirmation line), and `CONFIRMED(v)`.
+    With the read-back as the next speech (revision 35): "Wagoneer" is
+    heard in the read-back alone, with no acknowledgement before it;
+    "Ford F-150" is heard as "Got it, your Ford F-150." and then the
+    read-back with the menu's label; a corrected year, "2018 Grand
+    Cherokee" after "2017 Grand Cherokee", is heard as "Got it, your
+    2018 Grand Cherokee." and then the read-back with "your Grand
+    Cherokee". In each the version and every snapshot are as they
+    were, one read-back is sent, and a yes to it confirms. The note
+    the model is shown for the acknowledgement holds no name and no
+    part of the quote. Mutants: the read-back acknowledging any name;
+    the read-back acknowledging none; the acknowledgement sent after
+    the read-back.
 
     (d) `did_you_mean`. The words for each package and each add-on of
     the sample menu, and "an" against "a" for a menu whose package
