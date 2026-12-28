@@ -302,14 +302,12 @@ EFFECT_GRADED = frozenset(
 # other" names no order.
 ANY_ORDER = frozenset({"price_add_ons", "tell_me_about_those"})
 
-# Item 32 (i): a yes to the price line or to the add-on price line confirms
-# nothing, so a `confirm` in the answer is a finding here whatever the call
-# session does with it. The call session rejects it either way (6.2 rule 5).
+# Item 32 (i): "a yes to the add-on price line gets `add_add_on` and no
+# `confirm`", so a `confirm` in the answer is a finding at these four whatever
+# the call session does with it. After a no it makes the caller hear the line
+# again.
 NO_CONFIRM = frozenset(
     {
-        "price_line_yes",
-        "price_line_objection",
-        "price_line_package_change",
         "add_on_line_yes",
         "add_on_line_no",
         "add_on_line_yes_after_read_back",
@@ -317,10 +315,17 @@ NO_CONFIRM = frozenset(
     }
 )
 
+# After the price line the contract asks for no such thing: a rejected
+# `confirm` there leaves the caller hearing the same words. It fails no grade.
+# Each production answer that holds one is listed to be read with the replies
+# (PRICE_LINE_CONFIRMS_READ), and is compared with a correct answer without
+# its reply text, which revision 34 drops beside a rejected `confirm`.
+PRICE_LINE = frozenset({"price_line_yes", "price_line_objection", "price_line_package_change"})
+
 # A caller who objects to the price may be told another package's price or
-# nothing at all. The grade is that the answer calls nothing but `say_price`,
-# and what the quote and the call are left as: the selection and the state of
-# a correct answer, whatever was said.
+# nothing at all. The grade is that the answer calls nothing but `say_price`
+# (a `confirm` aside, as above), and what the quote and the call are left as:
+# the selection and the state of a correct answer, whatever was said.
 LINES_FREE = frozenset({"price_line_objection"})
 
 
@@ -364,10 +369,13 @@ def effect_misses(menu, scenario, answer):
     and where a line follows the reply, the reply must ask nothing."""
     if scenario in NO_CONFIRM and any(isinstance(p, Confirm) for p in answer.proposals):
         return f"confirm: {answer.proposals}"
-    got = effect(menu, scenario, answer.proposals, answer.reply_text)
-    want = effect(menu, scenario, needed(scenario, ()), answer.reply_text)
+    reply = answer.reply_text
+    if scenario in PRICE_LINE and any(isinstance(p, Confirm) for p in answer.proposals):
+        reply = None
+    got = effect(menu, scenario, answer.proposals, reply)
+    want = effect(menu, scenario, needed(scenario, ()), reply)
     if scenario in LINES_FREE:
-        if not all(isinstance(p, SayPrice) for p in answer.proposals):
+        if not all(isinstance(p, (SayPrice, Confirm)) for p in answer.proposals):
             return f"calls: {answer.proposals}"
         got, want = got[:2], want[:2]
     if got != want:
@@ -492,6 +500,7 @@ def test_the_answers_to_the_price_line_are_graded_as_item_32_i_says(menu):
     # An objection: the quote and the state stay, whatever is said or priced.
     assert _misses(menu, "price_line_objection") is None
     assert _misses(menu, "price_line_objection", SayPrice("exterior")) is None
+    assert _misses(menu, "price_line_objection", SayPrice("exterior"), Confirm(2)) is None
     assert _misses(menu, "price_line_objection", reply="The exterior detail costs less.") is None
     for wrong in (
         (SetPackage("exterior"),),
@@ -549,11 +558,81 @@ def test_a_yes_and_a_no_to_the_add_on_price_line(menu, after):
                 assert _misses(menu, scenario, *answer).startswith("confirm: "), answer
 
 
-@pytest.mark.parametrize("scenario", ["price_line_yes", "price_line_package_change"])
-def test_a_confirm_in_an_answer_to_the_price_line_is_a_finding(menu, scenario):
+@pytest.mark.parametrize("scenario", sorted(PRICE_LINE))
+@pytest.mark.parametrize("reply", [None, "Great.", "Great, you're all set."])
+def test_a_confirm_in_an_answer_to_the_price_line_fails_no_grade(menu, scenario, reply):
+    # The caller hears the same with and without it, so it is read, not failed.
     right = needed(scenario, ())
-    assert _misses(menu, scenario, *right) is None
-    assert _misses(menu, scenario, *right, Confirm(2)).startswith("confirm: ")
+    for version in (1, 2, 3):
+        assert _misses(menu, scenario, *right, Confirm(version), reply=reply) is None
+        assert _misses(menu, scenario, Confirm(version), *right, reply=reply) is None
+    # What misses without a confirm still misses beside one.
+    wrong = (SetPackage("interior"), Confirm(2))
+    assert _misses(menu, scenario, *wrong, reply=reply) is not None
+
+
+# Sequences of the production answers at the price line that hold a `confirm`,
+# each read with its reply after the run. The eleventh run has none of these
+# situations.
+PRICE_LINE_CONFIRMS_READ: frozenset[int] = frozenset()
+
+
+def test_the_confirms_at_the_price_line_are_the_list_that_was_read():
+    found = {
+        row["sequence"]
+        for row in EXCHANGES
+        if row["scenario"] in PRICE_LINE
+        and row["arm"] == "production"
+        and row["outcome"]["ok"]
+        and any(isinstance(p, Confirm) for p in recorded_answer(row).proposals)
+    }
+    assert found == PRICE_LINE_CONFIRMS_READ
+
+
+# What each history ends on: the last line the caller heard before the words
+# the run measures, with its add-ons, and whether a read-back was heard before
+# that line. Hand-written from items 31 (h) and 32 (i), so a history that drifts to
+# another situation fails here and not silently in the run.
+OFFER = ("pet_hair", "clay_wax", "odor_treatment")
+ENDS_ON = {
+    "price_add_ons": ("AddOnsOffered", OFFER, False),
+    "add_on_after_prices": ("AddOnPriceLineSpoken", OFFER, False),
+    "asks_person_early": ("FixedLineSpoken", "ask_package", False),
+    "asks_person_after_read_back": ("QuoteRead", 2, False),
+    "speaks_after_confirmation": ("QuoteConfirmed", 2, True),
+    "price_line_yes": ("PriceLineSpoken", ("suv", "full", ()), False),
+    "price_line_objection": ("PriceLineSpoken", ("suv", "full", ()), False),
+    "price_line_package_change": ("PriceLineSpoken", ("suv", "full", ()), False),
+    "tell_me_about_those": ("AddOnsOffered", OFFER, False),
+    "all_in_one": ("FixedLineSpoken", "opening", False),
+    "add_on_line_yes": ("AddOnPriceLineSpoken", ("pet_hair",), False),
+    "add_on_line_no": ("AddOnPriceLineSpoken", ("pet_hair",), False),
+    "add_on_line_yes_after_read_back": ("AddOnPriceLineSpoken", ("pet_hair",), True),
+    "add_on_line_no_after_read_back": ("AddOnPriceLineSpoken", ("pet_hair",), True),
+}
+
+
+def ends_on(menu, scenario):
+    _, view = scenario_request(menu, scenario)
+    heard = [
+        event
+        for event in view
+        if type(event).__name__ not in ("CallerSpeech", "ProposalOutcome", "CurrentQuote")
+    ]
+    last = heard[-1]
+    value = dataclasses.astuple(last)[0]
+    return type(last).__name__, value, any(isinstance(e, QuoteRead) for e in heard[:-1])
+
+
+@pytest.mark.parametrize("scenario", sorted(ENDS_ON))
+def test_each_history_ends_on_the_line_its_situation_names(menu, scenario):
+    assert ends_on(menu, scenario) == ENDS_ON[scenario]
+
+
+def test_every_situation_of_these_revisions_has_its_ending_pinned():
+    added = list(SCENARIOS)[22:]
+    assert len(added) == 12
+    assert set(ENDS_ON) == {*added, "price_add_ons", "add_on_after_prices"}
 
 
 def test_add_on_yes_and_add_on_after_prices_fail_another_add_on(menu):
