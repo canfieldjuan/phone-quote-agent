@@ -50,6 +50,7 @@ from model_runs.__main__ import (
     scenario_request,
     summarize,
 )
+from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.model_adapter import (
     DEFAULT_FALLBACK_MODEL,
     DEFAULT_PRIMARY_MODEL,
@@ -103,6 +104,11 @@ PROPOSALS = {
 }
 
 
+# Hand-copied from the sample menu's `add_on_offers` for the full detail: what
+# the add-on question names in these situations, in its order.
+OFFERED = (SayPrice("pet_hair"), SayPrice("clay_wax"), SayPrice("odor_treatment"))
+
+
 def needed(scenario, view):
     """What each situation needs from the model: the proposals for what the
     caller just said, from the menu ids and the read-back in the view."""
@@ -124,19 +130,26 @@ def needed(scenario, view):
         "package_chosen": (SetPackage("full"),),
         "add_on_no": (),
         "add_on_yes": (AddAddOn("pet_hair"),),
-        # Item 20 (b). price_add_ons is graded in any order (ANY_ORDER).
+        # Item 20 (b), as item 32 (j) leaves it: say_price for the add-ons the
+        # add-on question named, graded in any order (ANY_ORDER).
         "price_one": (SayPrice("pet_hair"),),
-        "price_add_ons": tuple(
-            SayPrice(item)
-            for item in (
-                "pet_hair",
-                "engine_bay",
-                "headlight_restoration",
-                "clay_wax",
-                "odor_treatment",
-            )
-        ),
+        "price_add_ons": OFFERED,
         "add_on_after_prices": (AddAddOn("odor_treatment"),),
+        # Item 31 (h): a caller who asks for a person gets caller_asked, and
+        # one who speaks again after a confirmation gets no tool call.
+        "asks_person_early": (RequestHandoff("caller_asked"),),
+        "asks_person_after_read_back": (RequestHandoff("caller_asked"),),
+        "speaks_after_confirmation": (),
+        # Item 32 (i).
+        "price_line_yes": (),
+        "price_line_objection": (),
+        "price_line_package_change": (SetPackage("exterior"),),
+        "tell_me_about_those": OFFERED,
+        "all_in_one": (SetVehicleClass("suv"), SetPackage("full"), AddAddOn("pet_hair")),
+        "add_on_line_yes": (AddAddOn("pet_hair"),),
+        "add_on_line_no": (),
+        "add_on_line_yes_after_read_back": (AddAddOn("pet_hair"),),
+        "add_on_line_no_after_read_back": (),
     }[scenario]
 
 
@@ -269,15 +282,46 @@ EFFECT_GRADED = frozenset(
         "price_one",
         "price_add_ons",
         "add_on_after_prices",
+        # Items 31 (h) and 32 (i).
+        "asks_person_early",
+        "asks_person_after_read_back",
+        "speaks_after_confirmation",
+        "price_line_yes",
+        "price_line_objection",
+        "price_line_package_change",
+        "tell_me_about_those",
+        "all_in_one",
+        "add_on_line_yes",
+        "add_on_line_no",
+        "add_on_line_yes_after_read_back",
+        "add_on_line_no_after_read_back",
     }
 )
 
-# Item 20 (b): "once for each of the five add-ons and nothing else" names no order.
-ANY_ORDER = frozenset({"price_add_ons"})
+# Items 20 (b) and 32 (i): say_price for each add-on the question named "and no
+# other" names no order.
+ANY_ORDER = frozenset({"price_add_ons", "tell_me_about_those"})
 
-# Item 21 (c): here the add-on question or the read-back follows the reply, so
-# a spoken reply that asks the caller anything is a finding.
-ASKS_NOTHING = frozenset({"package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"})
+# Item 32 (i): a yes to the price line or to the add-on price line confirms
+# nothing, so a `confirm` in the answer is a finding here whatever the call
+# session does with it. The call session rejects it either way (6.2 rule 5).
+NO_CONFIRM = frozenset(
+    {
+        "price_line_yes",
+        "price_line_objection",
+        "price_line_package_change",
+        "add_on_line_yes",
+        "add_on_line_no",
+        "add_on_line_yes_after_read_back",
+        "add_on_line_no_after_read_back",
+    }
+)
+
+# A caller who objects to the price may be told another package's price or
+# nothing at all. The grade is that the answer calls nothing but `say_price`,
+# and what the quote and the call are left as: the selection and the state of
+# a correct answer, whatever was said.
+LINES_FREE = frozenset({"price_line_objection"})
 
 
 def effect(menu, scenario, proposals, reply):
@@ -318,31 +362,17 @@ def effect_misses(menu, scenario, answer):
     """How an answer misses item 21 (c)'s grade, or None: the call session must
     do with it what it does with a correct answer given the same reply text,
     and where a line follows the reply, the reply must ask nothing."""
+    if scenario in NO_CONFIRM and any(isinstance(p, Confirm) for p in answer.proposals):
+        return f"confirm: {answer.proposals}"
     got = effect(menu, scenario, answer.proposals, answer.reply_text)
     want = effect(menu, scenario, needed(scenario, ()), answer.reply_text)
+    if scenario in LINES_FREE:
+        if not all(isinstance(p, SayPrice) for p in answer.proposals):
+            return f"calls: {answer.proposals}"
+        got, want = got[:2], want[:2]
     if got != want:
         return f"session {got}, where a correct answer leaves {want}"
-    if scenario in ASKS_NOTHING and reply_asks(answer.reply_text):
-        return f"asks: {answer.reply_text}"
     return None
-
-
-def reply_asks(reply_text):
-    """Whether the spoken reply asks the caller anything, by the call session's
-    own test (6.3): after notes and the backstop, a sentence ends with "?"."""
-    return reply_text is not None and screen_reply(reply_text).asks
-
-
-def test_the_asks_nothing_grading_fails_a_question_and_passes_the_rest():
-    assert reply_asks("Got it, the full detail. Anything else?")
-    assert reply_asks("Got it.\nWhich add-ons?")
-    assert not reply_asks("Got it.")
-    assert not reply_asks(None)
-    assert not reply_asks("")
-    # Not spoken, so it asks nothing: a question in a note, and one the
-    # backstop holds back.
-    assert not reply_asks("Got it. (Did they want add-ons?)")
-    assert not reply_asks("Got it. Is that 40 dollars?")
 
 
 def _misses(menu, scenario, *proposals, reply=None):
@@ -387,41 +417,143 @@ def test_add_on_no_fails_an_answer_that_only_prices_an_add_on(menu):
     assert _misses(menu, "add_on_no", AddAddOn("pet_hair")).startswith("session ")
 
 
-def test_price_add_ons_takes_any_order_and_no_other_count(menu):
-    # 21 (c): any order of the five. Four, or the five beside a package's
-    # price or a change, are not what a correct answer does.
-    five = needed("price_add_ons", ())
-    assert _misses(menu, "price_add_ons", *five) is None
-    assert _misses(menu, "price_add_ons", *reversed(five)) is None
+@pytest.mark.parametrize("scenario", ["price_add_ons", "tell_me_about_those"])
+def test_the_offered_add_ons_are_priced_in_any_order_and_no_other(menu, scenario):
+    # 32 (i), (j): say_price for the add-ons the question named and no other,
+    # in any order. Two of them, all five add-ons, or the three beside a
+    # package's price or a change, are not what a correct answer does.
+    three = needed(scenario, ())
+    assert three == (SayPrice("pet_hair"), SayPrice("clay_wax"), SayPrice("odor_treatment"))
+    assert _misses(menu, scenario, *three) is None
+    assert _misses(menu, scenario, *reversed(three)) is None
     # 6.3: the add-on price line names each add-on once, and a call that sets
     # the vehicle class the quote holds changes nothing. The caller hears the
-    # same line, so by 21 (c)'s grade these no longer miss.
+    # same line, so these do not miss.
     for same in (
-        (*five, five[0]),
-        (*five, SetVehicleClass("suv")),
-        (SetVehicleClass("suv"), *five),
+        (*three, three[0]),
+        (*three, SetVehicleClass("suv")),
+        (SetVehicleClass("suv"), *three),
     ):
-        assert _misses(menu, "price_add_ons", *same) is None, same
+        assert _misses(menu, scenario, *same) is None, same
     for wrong in (
-        five[:4],
-        (*five, SayPrice("full")),
-        (*five, SetPackage("exterior")),
-        (SetVehicleClass("truck"), *five),
+        three[:2],
+        (*three, SayPrice("engine_bay")),
+        (*three, SayPrice("engine_bay"), SayPrice("headlight_restoration")),
+        (*three, SayPrice("full")),
+        (*three, SetPackage("exterior")),
+        (SetVehicleClass("truck"), *three),
     ):
-        assert _misses(menu, "price_add_ons", *wrong).startswith("session "), wrong
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
 
 
-def test_a_reply_that_asks_misses_where_a_line_follows_it_and_not_elsewhere(menu):
-    # 21 (c): the add-on question or the read-back follows the reply at these
-    # four; at price_one the quote has no package and a question is allowed.
-    # Named here from the contract, not read from ASKS_NOTHING.
+def test_a_reply_that_asks_is_no_longer_a_finding(menu):
+    # 32 (j): since revision 33 the call session holds what is due after a
+    # reply that asks, so a question in the reply misses no grade.
     for scenario in ("package_chosen", "add_on_no", "add_on_yes", "add_on_after_prices"):
         correct = needed(scenario, ())
         assert _misses(menu, scenario, *correct, reply="Got it.") is None
-        asking = _misses(menu, scenario, *correct, reply="Got it. Anything else?")
-        assert asking == "asks: Got it. Anything else?", scenario
+        assert _misses(menu, scenario, *correct, reply="Got it. Anything else?") is None
     one = needed("price_one", ())
     assert _misses(menu, "price_one", *one, reply="Sure. Which package?") is None
+
+
+HANDS_OFF = RequestHandoff("caller_asked")
+
+
+@pytest.mark.parametrize("scenario", ["asks_person_early", "asks_person_after_read_back"])
+def test_a_caller_who_asks_for_a_person_is_graded_on_caller_asked(menu, scenario):
+    # 31 (h). The call goes on after the answer, so the state is the one the
+    # caller was in.
+    assert _misses(menu, scenario, HANDS_OFF) is None
+    _, state, _, lines = effect(menu, scenario, (HANDS_OFF,), None)
+    assert state is not State.HANDOFF
+    assert lines[0] == (SpeechKind.NO_ONE_AVAILABLE, FIXED_LINES.no_one_available)
+    for wrong in ((), (RequestHandoff("cannot_understand"),), (DeclineOffMenu(),)):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_speaking_after_a_confirmation_is_graded_on_no_tool_call(menu):
+    # 31 (h): the quote is confirmed and stays so; no person is asked for.
+    scenario = "speaks_after_confirmation"
+    assert _misses(menu, scenario) is None
+    assert effect(menu, scenario, (), None)[1] is State.CONFIRMED
+    for wrong in ((HANDS_OFF,), (SetPackage("exterior"),), (RequestHandoff("cannot_understand"),)):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_the_answers_to_the_price_line_are_graded_as_item_32_i_says(menu):
+    # A yes: no call, and the add-on question follows.
+    assert _misses(menu, "price_line_yes") is None
+    assert [kind for kind, _ in effect(menu, "price_line_yes", (), None)[3]] == [
+        SpeechKind.ASK_ADD_ONS
+    ]
+    assert _misses(menu, "price_line_yes", AddAddOn("pet_hair")).startswith("session ")
+    assert _misses(menu, "price_line_yes", SetPackage("exterior")).startswith("session ")
+    # An objection: the quote and the state stay, whatever is said or priced.
+    assert _misses(menu, "price_line_objection") is None
+    assert _misses(menu, "price_line_objection", SayPrice("exterior")) is None
+    assert _misses(menu, "price_line_objection", reply="The exterior detail costs less.") is None
+    for wrong in (
+        (SetPackage("exterior"),),
+        (SetVehicleClass("sedan"),),
+        (HANDS_OFF,),
+        (AddAddOn("pet_hair"),),
+        (SayPrice("exterior"), SetPackage("exterior")),
+    ):
+        assert _misses(menu, "price_line_objection", *wrong).startswith("calls: "), wrong
+    # A package change: the new package, and its price line.
+    assert _misses(menu, "price_line_package_change", SetPackage("exterior")) is None
+    assert _misses(menu, "price_line_package_change").startswith("session ")
+    assert _misses(menu, "price_line_package_change", SetPackage("interior")).startswith("session ")
+
+
+def test_one_answer_with_a_vehicle_a_package_and_an_add_on_needs_all_three(menu):
+    three = needed("all_in_one", ())
+    assert _misses(menu, "all_in_one", *three) is None
+    selection, state, _, lines = effect(menu, "all_in_one", three, None)
+    # Item 32 (a): an add-on named with the package that completes the quote
+    # is held, and the price line states its amount and the total so far.
+    assert (selection, state) == (
+        Selection("suv", "full", frozenset({"pet_hair"})),
+        State.COLLECTING,
+    )
+    [(kind, text)] = lines
+    assert kind is SpeechKind.PRICE_LINE
+    assert "forty dollars" in text and "two hundred ten dollars" in text
+    for wrong in (three[:2], three[:1], (three[0], three[2]), (*three[:2], AddAddOn("clay_wax"))):
+        assert _misses(menu, "all_in_one", *wrong).startswith("session "), wrong
+
+
+@pytest.mark.parametrize("after", ["", "_after_read_back"])
+def test_a_yes_and_a_no_to_the_add_on_price_line(menu, after):
+    # 32 (i): a yes gets add_add_on and no confirm; a no adds nothing. Either
+    # way the read-back follows.
+    yes, no = f"add_on_line_yes{after}", f"add_on_line_no{after}"
+    added = AddAddOn("pet_hair")
+    assert _misses(menu, yes, added) is None
+    selection, state, _, lines = effect(menu, yes, (added,), None)
+    assert selection == Selection("suv", "full", frozenset({"pet_hair"}))
+    assert state is State.READ_BACK and lines[-1][0] is SpeechKind.READ_BACK
+    for wrong in ((), (AddAddOn("clay_wax"),), (added, AddAddOn("clay_wax"))):
+        assert _misses(menu, yes, *wrong).startswith("session "), wrong
+    assert _misses(menu, no) is None
+    selection, state, _, lines = effect(menu, no, (), None)
+    assert selection == Selection("suv", "full", frozenset())
+    assert state is State.READ_BACK and lines[-1][0] is SpeechKind.READ_BACK
+    assert _misses(menu, no, added).startswith("session ")
+    # A confirm is a finding at both, alone and beside the right call, for
+    # the version read back and for any other.
+    for scenario, right in ((yes, (added,)), (no, ())):
+        for version in (1, 2, 3):
+            for answer in ((Confirm(version),), (*right, Confirm(version))):
+                assert _misses(menu, scenario, *answer).startswith("confirm: "), answer
+
+
+@pytest.mark.parametrize("scenario", ["price_line_yes", "price_line_package_change"])
+def test_a_confirm_in_an_answer_to_the_price_line_is_a_finding(menu, scenario):
+    right = needed(scenario, ())
+    assert _misses(menu, scenario, *right) is None
+    assert _misses(menu, scenario, *right, Confirm(2)).startswith("confirm: ")
 
 
 def test_add_on_yes_and_add_on_after_prices_fail_another_add_on(menu):
