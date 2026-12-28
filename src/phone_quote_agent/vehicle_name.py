@@ -69,31 +69,35 @@ def _well_formed(kept: str) -> bool:
     )
 
 
-def _without_year(held: str) -> list[str]:
-    """The held name's words without its year: its first word when that is a
-    year, and otherwise its last word when that is one."""
-    words = held.split(" ")
-    if _YEAR.fullmatch(words[0]):
-        return words[1:]
-    if _YEAR.fullmatch(words[-1]):
-        return words[:-1]
-    return words
+def _year_and_rest(name: str) -> tuple[str | None, str]:
+    """A name's year and the name without it, by the words admission splits
+    a name into (6.3): at spaces, at hyphens and wherever a letter meets a
+    digit. The year is its first word when that is a year, and otherwise its
+    last word when that is one. The rest keeps its own spelling, without the
+    space, hyphen or apostrophe that joined the year to it."""
+    words = list(_WORD.finditer(name.replace("\u2019", "'")))
+    if words and _YEAR.fullmatch(words[0].group()):
+        return words[0].group(), name[words[0].end() :].lstrip(" -'")
+    if words and _YEAR.fullmatch(words[-1].group()):
+        return words[-1].group(), name[: words[-1].start()].rstrip(" -'")
+    return None, name
 
 
 def _with_new_year(kept: str, held: str) -> str | None:
     """ "A year alone, or a corrected year" (revision 35): the new year and
     then the held name without its year, when `kept` is a year alone or a year
-    followed by exactly those words. The two are compared word by word as
-    admission splits a name into words, so "F150" and "F-150" are the same
-    two words, and the result keeps the held name's own spelling. None for
-    any other name, which is judged as a name is."""
-    year, *rest = kept.split(" ")
-    if not _YEAR.fullmatch(year) or not _joiners_stand_between(kept):
+    followed by exactly those words. Every part of it reads words as
+    admission does, so "F150" and "F-150" are the same two words and
+    "2017-Grand Cherokee" holds the year 2017, and the result keeps the held
+    name's own spelling. None for any other name, which is judged as a name
+    is."""
+    words = _words(kept)
+    if not words or not _YEAR.fullmatch(words[0]) or not _joiners_stand_between(kept):
         return None
-    held_rest = _without_year(held)
-    if rest and _words(" ".join(rest)) != _words(" ".join(held_rest)):
+    _, held_rest = _year_and_rest(held)
+    if words[1:] and words[1:] != _words(held_rest):
         return None
-    return " ".join([year, *held_rest])
+    return f"{words[0]} {held_rest}".rstrip()
 
 
 def admit_name(name: str, prompts: Sequence[str], *, held: str | None = None) -> str | None:
