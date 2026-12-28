@@ -164,7 +164,7 @@ def test_the_name_is_spoken_in_the_four_lines(name, in_read_back):
     # The read-back.
     [read_back] = call.turn([])
     assert read_back.kind is K.READ_BACK
-    assert f"Exterior detail for your {in_read_back}, seventy five dollars." in read_back.text
+    assert f"You have an exterior detail for your {in_read_back}. " in read_back.text
     assert "SUV" not in read_back.text
     assert ("2017" in read_back.text) is False
     assert call.session.state is State.READ_BACK
@@ -193,7 +193,7 @@ def read_back_of(name, prompt):
 )
 def test_the_read_back_says_the_menus_label_for_a_name_it_cannot_say(name, prompt):
     call, text = read_back_of(name, prompt)
-    assert "Exterior detail for your SUV, seventy five dollars." in text
+    assert "You have an exterior detail for your SUV. " in text
     assert name not in text
     # The name is still held, and still spoken where nothing depends on it.
     assert call.session.vehicle_name == name
@@ -202,7 +202,7 @@ def test_the_read_back_says_the_menus_label_for_a_name_it_cannot_say(name, promp
 @pytest.mark.parametrize("year", ["1900", "2099"])
 def test_the_read_back_leaves_out_a_year_in_front(year):
     _, text = read_back_of(f"{year} Cherokee", f"A {year} Cherokee.")
-    assert "Exterior detail for your Cherokee, seventy five dollars." in text
+    assert "You have an exterior detail for your Cherokee. " in text
     assert year not in text
 
 

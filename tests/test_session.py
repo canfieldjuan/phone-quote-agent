@@ -44,7 +44,7 @@ CANNOT_HELP = "Sorry, I cannot help further on this call."
 NO_ONE = "No one is available right now."
 CONFIRM_QUESTION = "Is that quote right?"
 ONE_MOMENT = "One moment."
-ASK_VEHICLE = "What kind of vehicle do you have?"
+ASK_VEHICLE = "What kind of vehicle are we working with?"
 NEUTRAL = "I can't speak to that here."
 DEADLINE = 8.0
 
@@ -257,7 +257,7 @@ def test_read_back_names_the_vehicle_by_its_label_not_its_id(call):
     call.say("No, that's all.")
     call.model([])
     assert call.last_say().kind is SpeechKind.READ_BACK
-    assert "Full detail for your SUV, " in call.last_say().text
+    assert "You have a full detail for your SUV. " in call.last_say().text
 
 
 def test_change_after_read_back_needs_a_new_read_back(call):
@@ -268,7 +268,7 @@ def test_change_after_read_back_needs_a_new_read_back(call):
     assert call.session.state is State.COLLECTING
     assert call.session.pending_read_back == 3
     new = call.last_say()
-    assert new in out and new.kind is SpeechKind.READ_BACK and "Interior" in new.text
+    assert new in out and new.kind is SpeechKind.READ_BACK and "an interior detail" in new.text
 
 
 def test_confirm_in_the_same_response_as_a_change_is_rejected(call):
@@ -548,7 +548,7 @@ def test_a_read_back_overtaken_by_a_change_does_not_promote(call):
     out = call.hear(say.text)  # the old read-back ends, played in full
     assert call.session.state is State.COLLECTING
     new = [e for e in out if isinstance(e, Say)]
-    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "Interior" in new[0].text
+    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "an interior detail" in new[0].text
     assert call.session.pending_read_back == 3
 
 
@@ -720,7 +720,7 @@ def test_read_back_waits_for_the_model_result_of_a_prompt_heard_during_speech(ca
     assert call.hear("Inside and out.") == []  # a model result is due: nothing is sent yet
     out = call.model([SetPackage("interior")])
     new = [e for e in out if isinstance(e, Say)]
-    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "Interior" in new[0].text
+    assert [e.kind for e in new] == [SpeechKind.READ_BACK] and "an interior detail" in new[0].text
 
 
 def test_hand_off_drops_speech_still_waiting_to_be_sent(call):

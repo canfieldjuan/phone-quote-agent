@@ -48,7 +48,7 @@ PONDERED = "THINK-MARK-1 they want the hours."
 NOTED = "THINK-MARK-2 answer briefly."
 SPOKEN_REPLY = "Happy to help REPLY-MARK-1."
 UNSPOKEN_REPLY = "REPLY-MARK-2 I have set that."
-ASK_VEHICLE = "What kind of vehicle do you have?"
+ASK_VEHICLE = "What kind of vehicle are we working with?"
 PRICE_LINE = (
     "Got it. The full detail for your SUV is one hundred seventy dollars. How does that sound?"
 )

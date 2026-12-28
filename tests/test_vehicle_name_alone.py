@@ -94,7 +94,7 @@ def test_with_the_read_back_next_the_read_back_acknowledges_it():
     version, snapshots = frozen(call)
     says = call.turn([RENAME], REPLY, caller_text="No thanks. It's a Wagoneer, by the way.")
     assert kinds(says) == [K.READ_BACK]
-    assert "Exterior detail for your Wagoneer, seventy five dollars." in says[0].text
+    assert "You have an exterior detail for your Wagoneer. " in says[0].text
     assert unchanged(call, version, snapshots)
     assert not said_or_shown(call, REPLY)
 
