@@ -735,6 +735,11 @@ class CallSession:
                         SpeechKind.ADD_ON_PRICE_LINE,
                         "",
                         AddOnPriceLineSpoken(line_add_ons),
+                        # A repeat that takes in a waiting line's add-ons
+                        # keeps its mark. With any add-on beyond the
+                        # unanswered question it names several and describes
+                        # none; with one, that one is the question's own,
+                        # whose description they heard.
                         again=plan.repeats,
                     )
                 )
@@ -835,8 +840,11 @@ class CallSession:
                 if not kept or plan.asked or plan.repeats:
                     del self._queue[at]
                     carried = kept
-                else:
-                    self._queue[at] = item._replace(event=AddOnPriceLineSpoken(kept))
+                elif kept != item.event.add_ons:
+                    # A repeat that loses an add-on is no longer the line
+                    # they heard. Left with one add-on, it describes it:
+                    # a line for several described none.
+                    self._queue[at] = item._replace(event=AddOnPriceLineSpoken(kept), again=False)
                 break
         self._waits_at_response = self._question_waits()
         return carried

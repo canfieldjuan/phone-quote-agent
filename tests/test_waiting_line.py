@@ -206,6 +206,35 @@ def test_a_line_for_two_add_ons_with_one_settled_names_the_other_alone(settle):
     assert call.session.priced == {left}
 
 
+def test_a_repeat_left_with_one_add_on_not_yet_described_describes_it():
+    """The line for two add-ons described neither, and so did its repeat.
+    When the repeat waits and one of the two is settled, the line that is
+    left is the first the caller hears for the other alone."""
+    call, version = begin(State.READ_BACK)
+    two = line(call.session.selection, "clay_wax", "engine_bay")
+    assert heard(call.turn([SayPrice("clay_wax"), SayPrice("engine_bay")])) == [two]
+    call.ask("Yes. And how much is the full detail?")
+    [price] = call.answer([Confirm(version), SayPrice("full")])
+    assert price.kind is K.PRICE
+    call.ask("Never mind the clay bar.")
+    assert call.answer([RemoveAddOn("clay_wax")]) == []
+    sent = play_out(call, len(call.sent) - 1)[1:]
+    described = line(call.session.selection, "engine_bay")
+    assert heard(sent) == [described]
+    assert described != line(call.session.selection, "engine_bay", again=True)
+
+
+def test_a_repeat_that_loses_nothing_keeps_its_mark():
+    call, version = begin(State.READ_BACK)
+    assert heard(call.turn([SayPrice("clay_wax")])) == [CLAY_LINE]
+    call.ask("Yes. And how much is the full detail?")
+    [price] = call.answer([Confirm(version), SayPrice("full")])
+    call.ask("And nothing with the engine bay.")
+    assert call.answer([RemoveAddOn("engine_bay")]) == []
+    sent = play_out(call, len(call.sent) - 1)[1:]
+    assert heard(sent) == [line(call.session.selection, "clay_wax", again=True)]
+
+
 def test_a_settled_add_on_is_left_out_of_the_one_line_too():
     call, _, price = waiting(State.READ_BACK, [SayPrice("clay_wax"), SayPrice("engine_bay")])
     assert call.answer([RemoveAddOn("clay_wax"), SayPrice("pet_hair")]) == []
