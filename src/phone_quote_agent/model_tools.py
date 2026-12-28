@@ -25,6 +25,7 @@ from phone_quote_agent.session import (
     AddAddOn,
     Confirm,
     DeclineOffMenu,
+    DidYouMean,
     RemoveAddOn,
     RequestHandoff,
     SayPrice,
@@ -129,6 +130,14 @@ TOOLS: tuple[Tool, ...] = (
         "They asked what a package or an add-on costs. The price is told to "
         "them for you. Never state, estimate or repeat a price yourself.",
         SayPrice,
+        "item",
+        lambda view: _ids(view.packages + view.add_ons),
+    ),
+    Tool(
+        ProposalName.DID_YOU_MEAN,
+        "You are not sure which package or add-on they named. They are asked, "
+        "for you, whether they meant this one. It changes nothing in their quote.",
+        DidYouMean,
         "item",
         lambda view: _ids(view.packages + view.add_ons),
     ),

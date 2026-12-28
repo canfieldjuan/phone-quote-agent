@@ -50,6 +50,7 @@ from phone_quote_agent.session import (
     CallSession,
     Confirm,
     DeclineOffMenu,
+    DidYouMean,
     Lines,
     PriceLine,
     ProposalResult,
@@ -158,7 +159,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 13
+    assert len(event_types) == 14
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -754,6 +755,7 @@ def test_each_proposal_is_recorded_with_its_name_and_argument(call):
     )
     call.turn("Do you do boats?", [DeclineOffMenu()])
     call.turn("Get me a person.", [RequestHandoff("caller_asked")])
+    call.turn("4 detail.", [DidYouMean("full")])
     assert _recorded(call) == [
         RecordedProposal(N.SET_VEHICLE_CLASS, "suv"),
         RecordedProposal(N.SET_PACKAGE, "full"),
@@ -763,6 +765,7 @@ def test_each_proposal_is_recorded_with_its_name_and_argument(call):
         RecordedProposal(N.CONFIRM, version),
         RecordedProposal(N.DECLINE_OFF_MENU, None),
         RecordedProposal(N.REQUEST_HANDOFF, "caller_asked"),
+        RecordedProposal(N.DID_YOU_MEAN, "full"),
     ]
     # Every name the session handles was recorded once here.
     assert {r.name for r in _recorded(call)} == set(N)

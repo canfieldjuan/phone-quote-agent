@@ -173,8 +173,8 @@ def test_the_system_prompt_says_the_price_and_the_extras_are_said_for_the_model(
         "An add-on is added only after they have heard its price: when a tool result says "
         "they were told its price first and nothing was added, wait for their answer, and "
         "call add_add_on again if they say yes.",
-        "Call confirm for nothing else: never for a yes to a question about an add-on, or "
-        "to a question of your own.",
+        "Call confirm for nothing else: never for a yes to a question about an add-on, to "
+        "did_you_mean, or to a question of your own.",
     ):
         assert sentence in prompt, sentence
     for removed in (

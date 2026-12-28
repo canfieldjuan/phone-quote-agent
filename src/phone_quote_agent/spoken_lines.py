@@ -94,19 +94,26 @@ def add_on_question(package_label: str, add_on_labels: Sequence[str], total_cent
 
 
 def change_acknowledgement(
-    vehicle_label: str | None, package_label: str | None, held_labels: Sequence[str]
+    vehicle_label: str | None,
+    package_label: str | None,
+    held_labels: Sequence[str],
+    *,
+    beside_did_you_mean: bool = False,
 ) -> str:
-    """The acknowledgement of a change that leaves the quote incomplete (6.3,
-    revision 29): what the selection holds, by menu label, and no amount. An
-    incomplete selection holds a vehicle class or a package, never both, and
-    can hold add-ons alone or nothing. Built from the quote alone, so no word
-    of it is the model's."""
-    if vehicle_label is not None and package_label is not None:
+    """The acknowledgement of a change (6.3, revision 29): what the selection
+    holds, by menu label, and no amount. An incomplete selection holds a
+    vehicle class or a package, never both, and can hold add-ons alone or
+    nothing. A complete one is acknowledged here in one case only, beside a
+    `did_you_mean` line, which holds the price line and the read-back that
+    would have acknowledged it (revision 34). Built from the quote alone, so
+    no word of it is the model's."""
+    complete = vehicle_label is not None and package_label is not None
+    if complete and not beside_did_you_mean:
         raise ValueError("a complete selection is acknowledged by the price line or the read-back")
     held = _one_of(held_labels, "and") if held_labels else None
     main = f"your {vehicle_label}" if vehicle_label is not None else None
     if package_label is not None:
-        main = f"the {package_label}"
+        main = f"the {package_label} for {main}" if complete else f"the {package_label}"
     if main is None:
         return f"Got it, {held}." if held else "Got it."
     return f"Got it, {main}, with {held}." if held else f"Got it, {main}."
@@ -129,6 +136,19 @@ def add_on_price_line(add_ons: Sequence[tuple[str, int]], total_cents: int | Non
         for label, cents in add_ons
     ]
     return " ".join([*each, "Would you like to add any of those?"])
+
+
+def did_you_mean_line(label: str, *, package: bool) -> str:
+    """6.3, "Did you mean a full detail?" (revision 34): whether the caller
+    meant one item of the menu, by its label, and nothing else. A package
+    takes an article and an add-on takes none."""
+    return f"Did you mean {article(label)} {label}?" if package else f"Did you mean {label}?"
+
+
+def article(label: str) -> str:
+    """ "an" before a label whose first letter is a, e, i, o or u, and "a"
+    before any other (6.3, revision 34)."""
+    return "an" if label[:1].lower() in ("a", "e", "i", "o", "u") else "a"
 
 
 def _one_of(labels: Sequence[str], conjunction: str) -> str:

@@ -51,6 +51,7 @@ def test_the_tools_are_the_proposals_of_6_4(menu):
         "add_add_on",
         "remove_add_on",
         "say_price",
+        "did_you_mean",
         "confirm",
         "decline_off_menu",
         "request_handoff",
