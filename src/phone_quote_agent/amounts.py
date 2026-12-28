@@ -35,6 +35,13 @@ _SCALES = ("", "thousand", "million", "billion")
 
 MAX_SPOKEN_CENTS = 1000 ** len(_SCALES) * 100 - 1
 
+# Every word `amount_words` can write, units and the joining "and" included.
+# A text that must hold no number from outside the quote is checked against it
+# (6.3, the caller's name for the vehicle).
+AMOUNT_WORDS = frozenset(
+    {*_ONES, *_TENS[2:], "hundred", *_SCALES[1:], "dollar", "dollars", "cent", "cents", "and"}
+)
+
 
 def amount_words(cents: int) -> str:
     """The words for a positive whole number of cents.
