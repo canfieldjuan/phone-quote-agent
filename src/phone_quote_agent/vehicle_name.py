@@ -69,35 +69,43 @@ def _well_formed(kept: str) -> bool:
     )
 
 
+# A year that stands by itself (6.3 finds one "as in the read-back", which
+# reads whole spoken words). In front, a space, a hyphen or the end follows
+# it. Behind, a space stands before it: after a hyphen or a letter it cannot
+# be told from a model, as in "Mazda B-2000" and "Honda S2000".
+_YEAR_IN_FRONT = re.compile(rf"({_YEAR.pattern})(?:[ -]+|$)")
+_YEAR_BEHIND = re.compile(rf" ({_YEAR.pattern})$")
+
+
 def _year_and_rest(name: str) -> tuple[str | None, str]:
-    """A name's year and the name without it, by the words admission splits
-    a name into (6.3): at spaces, at hyphens and wherever a letter meets a
-    digit. The year is its first word when that is a year, and otherwise its
-    last word when that is one. The rest keeps its own spelling, without the
-    space, hyphen or apostrophe that joined the year to it."""
-    words = list(_WORD.finditer(name.replace("\u2019", "'")))
-    if words and _YEAR.fullmatch(words[0].group()):
-        return words[0].group(), name[words[0].end() :].lstrip(" -'")
-    if words and _YEAR.fullmatch(words[-1].group()):
-        return words[-1].group(), name[: words[-1].start()].rstrip(" -'")
+    """A name's year and the name without it. The year is the one in front
+    when there is one, and otherwise the one behind. The rest keeps its own
+    spelling, without the space or hyphen that joined the year to it."""
+    front = _YEAR_IN_FRONT.match(name)
+    if front is not None:
+        return front.group(1), name[front.end() :]
+    behind = _YEAR_BEHIND.search(name)
+    if behind is not None:
+        return behind.group(1), name[: behind.start()]
     return None, name
 
 
 def _with_new_year(kept: str, held: str) -> str | None:
     """ "A year alone, or a corrected year" (revision 35): the new year and
     then the held name without its year, when `kept` is a year alone or a year
-    followed by exactly those words. Every part of it reads words as
-    admission does, so "F150" and "F-150" are the same two words and
-    "2017-Grand Cherokee" holds the year 2017, and the result keeps the held
-    name's own spelling. None for any other name, which is judged as a name
-    is."""
-    words = _words(kept)
-    if not words or not _YEAR.fullmatch(words[0]) or not _joiners_stand_between(kept):
+    followed by exactly those words. The year in `kept` and the one in the
+    held name are found by the one test above. The words after it are
+    compared as admission splits them, so "F150" and "F-150" are the same two
+    words, and the result keeps the held name's own spelling. None for any
+    other name, which is judged as a name is."""
+    front = _YEAR_IN_FRONT.match(kept)
+    if front is None or not _joiners_stand_between(kept):
         return None
     _, held_rest = _year_and_rest(held)
-    if words[1:] and words[1:] != _words(held_rest):
+    said_rest = _words(kept[front.end() :])
+    if said_rest and said_rest != _words(held_rest):
         return None
-    return f"{words[0]} {held_rest}".rstrip()
+    return f"{front.group(1)} {held_rest}".rstrip()
 
 
 def admit_name(name: str, prompts: Sequence[str], *, held: str | None = None) -> str | None:

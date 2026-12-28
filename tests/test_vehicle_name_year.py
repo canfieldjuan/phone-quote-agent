@@ -71,8 +71,8 @@ REPLY = "Sure, I've updated that for you!"
             ["A 2017 Mercedes-Benz.", A_2018],
             "2018 Mercedes-Benz",
         ),
-        # The held name's year is found by the same words: joined to the
-        # name by a hyphen, first or last, it is still its year.
+        # A year in front is the held name's year when a hyphen joins it
+        # to the name too.
         ("2017-Grand Cherokee", "2018", ["A 2017-Grand Cherokee.", A_2018], "2018 Grand Cherokee"),
         (
             "2017-Grand Cherokee",
@@ -80,8 +80,27 @@ REPLY = "Sure, I've updated that for you!"
             ["A 2017-Grand Cherokee.", A_2018],
             "2018 Grand Cherokee",
         ),
-        ("Grand Cherokee-2017", "2018", ["A Grand Cherokee-2017.", A_2018], "2018 Grand Cherokee"),
         ("F-150 2017", "2018", ["An F-150 2017.", A_2018], "2018 F-150"),
+        # A year is a word that stands by itself. A model that ends in such
+        # digits is no year, said as one word or with a hyphen, so the model
+        # is kept whole (found in review: "your 2018 Honda S").
+        ("Honda S2000", "2018", ["It's a Honda S2000.", A_2018], "2018 Honda S2000"),
+        ("Honda S2000", "2018 Honda S2000", ["It's a Honda S2000.", A_2018], "2018 Honda S2000"),
+        ("Mazda B2000", "2018", ["A Mazda B2000.", A_2018], "2018 Mazda B2000"),
+        ("Mazda B-2000", "2018", ["A Mazda B-2000.", A_2018], "2018 Mazda B-2000"),
+        ("2004 Honda S2000", "2018", ["A 2004 Honda S2000.", A_2018], "2018 Honda S2000"),
+        ("2004-Honda S2000", "2018", ["A 2004-Honda S2000.", A_2018], "2018 Honda S2000"),
+        ("Ford F2017", "2018", ["A Ford F2017.", A_2018], "2018 Ford F2017"),
+        # The cost of that: behind a hyphen the held name's year is not seen
+        # as one, and it stays.
+        (
+            "Grand Cherokee-2017",
+            "2018",
+            ["A Grand Cherokee-2017.", A_2018],
+            "2018 Grand Cherokee-2017",
+        ),
+        # Behind a space it is the year, also after a model with a hyphen.
+        ("Mazda B-2000 1985", "1986", ["A Mazda B-2000 1985.", "An 1986."], "1986 Mazda B-2000"),
         # So is the new one.
         ("2017 Grand Cherokee", "2018-Grand Cherokee", [JEEP, A_2018], "2018 Grand Cherokee"),
         # A model number that is not a year is no year: nothing is taken out.
@@ -270,6 +289,34 @@ def test_a_held_year_joined_by_a_hyphen_is_replaced_not_doubled():
     says = call.turn([SetVehicleClass("suv", "2018")], caller_text=A_2018)
     assert call.session.vehicle_name == "2018 Grand Cherokee"
     assert not any("2017" in text for _, text in heard(says))
+
+
+@pytest.mark.parametrize(
+    ("vehicle_class", "held", "prompt"),
+    [
+        ("sedan", "Honda S2000", "It's a Honda S2000."),
+        ("truck", "Mazda B2000", "It's a Mazda B2000."),
+        ("truck", "Mazda B-2000", "It's a Mazda B-2000."),
+    ],
+)
+def test_a_model_that_ends_like_a_year_is_heard_whole_beside_a_new_year(
+    vehicle_class, held, prompt
+):
+    """Driven in review: "It's a Honda S2000." and then "It's a 2018." was
+    heard as "your 2018 Honda S"."""
+    call = Call()
+    call.turn([SetVehicleClass(vehicle_class, held)], caller_text=prompt)
+    assert call.session.vehicle_name == held
+    says = call.turn([SetVehicleClass(vehicle_class, "2018")], caller_text=A_2018)
+    assert call.session.vehicle_name == f"2018 {held}"
+    assert heard(says)[0] == (K.CHANGE_ACKNOWLEDGED, f"Got it, your 2018 {held}.")
+
+
+def test_a_new_year_is_a_year_only_when_it_stands_by_itself():
+    # "2018s" and "2018Grand" are no year in front of the held name, so each
+    # is judged as a name is: its words were not said together.
+    for sent in ("2018s", "2018Grand Cherokee"):
+        assert admit_name(sent, [JEEP, A_2018], held="2017 Grand Cherokee") is None, sent
 
 
 def test_the_other_spelling_of_the_held_name_still_corrects_the_year():
