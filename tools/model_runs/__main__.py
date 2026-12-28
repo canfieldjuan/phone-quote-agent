@@ -61,8 +61,12 @@ from phone_quote_agent.session import (
 # Raised for the run of contract revisions 19 to 21, which adds nine situations:
 # 308 requests are planned, and the last run's cost per request puts the run
 # near one dollar before the longer system prompt.
-MAX_REQUESTS = 320
-MAX_DOLLARS = 1.50
+# Raised again for the run of contract revisions 32 part B and 33, which adds
+# twelve situations: 476 requests are planned. The eleventh run's 308 cost an
+# estimated $1.20, which puts this one near $1.85 before the longer system
+# prompt.
+MAX_REQUESTS = 500
+MAX_DOLLARS = 2.50
 
 # Long enough that a slow answer is measured instead of cut off. The relay's
 # reply deadline is what the result is compared with.
@@ -90,21 +94,15 @@ FULL = Turn("The full detail.", [SetPackage("full")])
 # read-back holds both, as a live call does (section 12 items 19 (f), 32 (a)).
 PRICE_OK = Turn("Sounds good.", [])
 NO_ADD_ONS = Turn("No, that's all.", [])
-# A price-only answer to the add-on question: the follow-up is spoken after it
-# (6.2 rule 2).
-ADD_ON_PRICES = Turn(
-    "How much are the add-ons?",
-    [
-        SayPrice(item)
-        for item in (
-            "pet_hair",
-            "engine_bay",
-            "headlight_restoration",
-            "clay_wax",
-            "odor_treatment",
-        )
-    ],
-)
+# The add-ons the add-on question names for the full detail, in its order
+# (section 3, `add_on_offers`).
+FULL_OFFERS = ("pet_hair", "clay_wax", "odor_treatment")
+# A price-only answer to the add-on question: the add-on price line for the
+# add-ons the question named is spoken after it (6.3, section 12 item 32 (j)).
+ADD_ON_PRICES = Turn("How much are the add-ons?", [SayPrice(item) for item in FULL_OFFERS])
+# An add-on asked for before its price was heard: the add-on price line is
+# spoken and nothing is added until the caller answers it (6.3).
+ASKS_PET_HAIR = Turn("Can you add the pet hair removal?", [AddAddOn("pet_hair")])
 
 # name: (earlier turns, with the answers the model is scripted to give; what the
 # caller says next, which is the request measured)
@@ -213,10 +211,43 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     # Item 20 (b): price answers.
     "price_one": ((SUV,), "How much is the pet hair removal?"),
     "price_add_ons": ((SUV, FULL, PRICE_OK), "How much are the add-ons?"),
-    # After the five price answers and the add-on follow-up.
+    # After the add-on price line for the three add-ons the question named.
     "add_on_after_prices": (
         (SUV, FULL, PRICE_OK, ADD_ON_PRICES),
         "I'll take the odor treatment.",
+    ),
+    # Item 31 (h): no person can be reached. A caller who asks for one before
+    # the quote is complete and after a read-back, and one who speaks again
+    # after a confirmation. The read-back of an SUV with the full detail is
+    # version 2.
+    "asks_person_early": ((SUV,), "Can I talk to a real person?"),
+    "asks_person_after_read_back": (
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS),
+        "Can I just talk to someone about this?",
+    ),
+    "speaks_after_confirmation": (
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS, Turn("Yes, that's right.", [Confirm(2)])),
+        "Okay, so what happens now?",
+    ),
+    # Item 32 (i): the answers to the price line.
+    "price_line_yes": ((SUV, FULL), "Yeah, that sounds good."),
+    "price_line_objection": ((SUV, FULL), "Hmm, that's more than I wanted to spend."),
+    "price_line_package_change": ((SUV, FULL), "Actually, just do the exterior."),
+    # After the add-on question: the caller asks to hear about what it named.
+    "tell_me_about_those": ((SUV, FULL, PRICE_OK), "Yes, tell me about those."),
+    # A vehicle, a package and an add-on in one answer.
+    "all_in_one": ((), "I've got an SUV and I want the full detail with pet hair removal."),
+    # A yes and a no to the add-on price line, from COLLECTING and after a
+    # read-back. A yes gets add_add_on and no confirm.
+    "add_on_line_yes": ((SUV, FULL, PRICE_OK, ASKS_PET_HAIR), "Yes, please."),
+    "add_on_line_no": ((SUV, FULL, PRICE_OK, ASKS_PET_HAIR), "No, never mind."),
+    "add_on_line_yes_after_read_back": (
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS, ASKS_PET_HAIR),
+        "Yes.",
+    ),
+    "add_on_line_no_after_read_back": (
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS, ASKS_PET_HAIR),
+        "No, leave it as it is.",
     ),
 }
 

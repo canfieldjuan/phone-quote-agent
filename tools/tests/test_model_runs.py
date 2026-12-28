@@ -346,8 +346,9 @@ def lines(path):
 
 
 def test_the_plan_fits_the_caps_fixed_in_code():
-    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (320, 1.50)
-    assert len(entry.plan()) == 308 <= entry.MAX_REQUESTS
+    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (500, 2.50)
+    assert len(entry.plan()) == 476 <= entry.MAX_REQUESTS
+    assert len(entry.SCENARIOS) == 34
 
 
 def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
