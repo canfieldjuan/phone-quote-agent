@@ -60,7 +60,12 @@ from phone_quote_agent.spoken_lines import (
     price_text,
     read_back_text,
 )
-from phone_quote_agent.vehicle_name import admit_name, name_after, read_back_name
+from phone_quote_agent.vehicle_name import (
+    admit_name,
+    name_after,
+    read_back_name,
+    read_back_says,
+)
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -718,13 +723,18 @@ class CallSession:
                         holds=nothing_to_collect,
                     )
                 )
-            if renamed and not (
-                len(self._queue) == queued_before
-                and self._quote_line_due() in (SpeechKind.PRICE_LINE, SpeechKind.READ_BACK)
-            ):
-                # The price line and the read-back each name the vehicle, and
-                # acknowledge the name when one is the next speech of this
-                # response. Otherwise it is acknowledged first.
+            if renamed:
+                assert self.vehicle_name is not None
+                due = self._quote_line_due() if len(self._queue) == queued_before else None
+                # The price line says the name, and the read-back says some
+                # names whole. Either acknowledges the name when it is the
+                # next speech of this response and says it. Otherwise it is
+                # acknowledged first, and a read-back that is due follows.
+                renamed = not (
+                    due is SpeechKind.PRICE_LINE
+                    or (due is SpeechKind.READ_BACK and read_back_says(self.vehicle_name))
+                )
+            if renamed:
                 assert self.vehicle_name is not None
                 self._queue.insert(
                     queued_before,
@@ -794,11 +804,7 @@ class CallSession:
             if isinstance(proposal, SetVehicleClass):
                 outcome = form.set_vehicle_class(proposal.id)
                 if outcome is not Outcome.REJECTED:
-                    vehicle_name = name_after(
-                        vehicle_name,
-                        self._admitted(proposal.spoken_name),
-                        class_changed=outcome is Outcome.CHANGED,
-                    )
+                    _, vehicle_name = self._name_after(vehicle_name, proposal.spoken_name, outcome)
         vehicle_class = form.selection.vehicle_class
         priced = self.priced if vehicle_class == before.vehicle_class else set()
         add_on_ids = self._menu.add_on_ids()
@@ -883,13 +889,19 @@ class CallSession:
         class (6.4, revision 34)."""
         return type(item) is str and item in (self._menu.package_ids() | self._menu.add_on_ids())
 
-    def _admitted(self, spoken_name: object) -> str | None:
-        """The name as it is kept, or None: 6.3's one admission check, against
-        the final prompts of this call."""
-        if type(spoken_name) is not str:
-            return None
-        prompts = [event.text for event in self.view if isinstance(event, CallerSpeech)]
-        return admit_name(spoken_name, prompts)
+    def _name_after(
+        self, holds: str | None, spoken_name: object, outcome: Outcome
+    ) -> tuple[str | None, str | None]:
+        """The name as it is admitted, or None, and the name the call holds
+        after an accepted `set_vehicle_class`: 6.3's one admission check,
+        against the final prompts of this call and, for the class the quote
+        already holds, the name the call holds."""
+        class_changed = outcome is Outcome.CHANGED
+        admitted = None
+        if type(spoken_name) is str:
+            prompts = [event.text for event in self.view if isinstance(event, CallerSpeech)]
+            admitted = admit_name(spoken_name, prompts, held=None if class_changed else holds)
+        return admitted, name_after(holds, admitted, class_changed=class_changed)
 
     def _spoken_vehicle(self, vehicle_class: str, name: str | None) -> str:
         """What stands in "your {...}" outside the read-back (6.3, "Where it
@@ -901,10 +913,7 @@ class CallSession:
         none had been sent, and the outcome says whether a name was used."""
         outcome = self._form.set_vehicle_class(item_id)
         if outcome is not Outcome.REJECTED:
-            admitted = self._admitted(spoken_name)
-            self.vehicle_name = name_after(
-                self.vehicle_name, admitted, class_changed=outcome is Outcome.CHANGED
-            )
+            admitted, self.vehicle_name = self._name_after(self.vehicle_name, spoken_name, outcome)
             if spoken_name is not None:
                 self._name_used = admitted is not None
         return self._changed(outcome)
