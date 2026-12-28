@@ -75,7 +75,8 @@ heard the whole package list again.
   needs a trace plan of its own, and asking whether someone should call
   them back, which needs the callback request.
 
-Revision 35 is proposed and not accepted. It corrects two rules of
+Revision 35 was accepted by the operator at `8f32e11` on 2026-12-27:
+"Yes, I accept revision 35". It corrects two rules of
 revision 34 that the review of its code found, and states one thing
 that revision left unsaid.
 - A corrected name that the read-back cannot say. Revision 34 lets the
