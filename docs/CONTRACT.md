@@ -35,7 +35,8 @@ Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
 I accept".
 Revision 32 was accepted by the operator at `c4654f2` on 2026-12-26: "I
 accept".
-Revision 34 is proposed and is not accepted. It makes the agent sound
+Revision 34 was accepted by the operator at `5356c45` on 2026-12-27:
+"Yes, I accept". It makes the agent sound
 less like a form, and corrects four rules of revision 33 that the review
 of its code found. The operator's feedback on the test call of
 2026-12-26 names the larger problem: the agent understands the
@@ -5123,5 +5124,6 @@ The contract is met when all of the following exist and pass.
   operator's: the vehicle question, the price line after a change of
   package, the read-back, "Did you mean ...?", the sample
   `package_question`, and the five sample add-on descriptions. The pull
-  request lists every one in one place. **Open** until he accepts this
-  revision or changes a line.
+  request lists every one in one place. **Decided 2026-12-27:** the
+  operator saw every line and what differs from his own wording, asked
+  for no change, and accepted them with this revision.
