@@ -12,6 +12,7 @@ from test_end_of_quote import Call, K, kinds
 from phone_quote_agent.model_view import (
     ChangeAcknowledged,
     ModelReply,
+    NameAcknowledged,
     Reason,
     SelectionView,
 )
@@ -51,9 +52,10 @@ def test_with_nothing_naming_the_vehicle_next_it_is_acknowledged_first():
     # The reply text beside it is not spoken and not recorded.
     assert not said_or_shown(call, REPLY)
     assert not any(isinstance(e, ModelReply) for e in call.session.view)
-    # The view records what the sentence said the quote holds: the vehicle.
-    acknowledged = [e for e in call.session.view if isinstance(e, ChangeAcknowledged)]
-    assert acknowledged[-1] == ChangeAcknowledged(SelectionView("suv", None, ()))
+    # The view records it by a marker of its own, which holds no name. The
+    # acknowledgement of the vehicle class, a turn earlier, is the only other.
+    marks = [e for e in call.session.view if isinstance(e, ChangeAcknowledged | NameAcknowledged)]
+    assert marks == [ChangeAcknowledged(SelectionView("suv", None, ())), NameAcknowledged()]
 
 
 def test_with_the_add_on_question_next_it_is_acknowledged_first():
@@ -118,6 +120,31 @@ def test_a_price_answer_before_the_read_back_leaves_the_acknowledgement_first():
     )
     assert kinds(says) == [K.CHANGE_ACKNOWLEDGED, K.PRICE, K.READ_BACK]
     assert heard(says)[0] == GOT_IT
+
+
+def test_it_does_not_jump_ahead_of_speech_still_waiting_from_an_earlier_response():
+    call = Call().vehicle_only()
+    first = len(call.sent)
+    call.ask("How much are the full and the interior?")
+    call.answer([SayPrice("full"), SayPrice("interior")])
+    # The first answer is being said; the second and the package question
+    # wait behind it.
+    assert kinds(call.sent[first:]) == [K.PRICE]
+    call.ask(WAGONEER)
+    call.answer([RENAME], REPLY)
+    at = first
+    while at < len(call.sent):
+        call.hear(call.sent[at].text)
+        at += 1
+    # The earlier response's lines are all said first, in their order.
+    assert kinds(call.sent[first:]) == [
+        K.PRICE,
+        K.PRICE,
+        K.ASK_PACKAGE,
+        K.CHANGE_ACKNOWLEDGED,
+        K.ASK_PACKAGE,
+    ]
+    assert call.sent[first + 3].text == "Got it, your Wagoneer."
 
 
 # --- READ_BACK(v), CONFIRMED(v) ---------------------------------------------------------

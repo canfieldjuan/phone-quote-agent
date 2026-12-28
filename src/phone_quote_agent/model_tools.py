@@ -47,10 +47,13 @@ class UnknownTool:
 class Tool:
     """One proposal of 6.4 as a tool.
 
-    `argument` is both the tool's one input property and the proposal's field
-    name; `schema` builds that property's schema from the menu view. A tool
-    with no argument takes no input. `offered` says whether the menu gives the
-    tool anything to name.
+    `argument` is both the tool's one required input property and the
+    proposal's field name; `schema` builds that property's schema from the menu
+    view. A tool with no argument takes no input. `offered` says whether the
+    menu gives the tool anything to name. `optional` holds input properties
+    the model may leave out, each also a field of the proposal. They are
+    listed after the required one: a model on the strict decoder writes
+    properties in schema order and cannot go back to one it skipped.
     """
 
     name: ProposalName
@@ -59,6 +62,7 @@ class Tool:
     argument: str | None = None
     schema: Callable[[MenuView], Schema] | None = None
     offered: Callable[[MenuView], bool] = lambda view: True
+    optional: tuple[tuple[str, Schema], ...] = ()
 
 
 def _ids(items: tuple[ItemView, ...]) -> Schema:
@@ -81,6 +85,21 @@ TOOLS: tuple[Tool, ...] = (
         SetVehicleClass,
         "id",
         lambda view: _ids(view.vehicle_classes),
+        # 6.3, the caller's name for the vehicle. The schema says only that it
+        # is text: whether it is words they said is the call session's test.
+        optional=(
+            (
+                "spoken_name",
+                {
+                    "type": "string",
+                    "description": (
+                        "The year, make and model of their vehicle, in the words "
+                        "they used and no other word. Leave it out when they "
+                        "named none."
+                    ),
+                },
+            ),
+        ),
     ),
     Tool(
         ProposalName.SET_PACKAGE,
@@ -151,6 +170,8 @@ def tool_definitions(view: MenuView) -> list[Schema]:
         properties: Schema = {}
         if tool.argument is not None and tool.schema is not None:
             properties[tool.argument] = tool.schema(view)
+        required = list(properties)
+        properties.update(tool.optional)
         definitions.append(
             {
                 "name": tool.name,
@@ -159,7 +180,7 @@ def tool_definitions(view: MenuView) -> list[Schema]:
                 "input_schema": {
                     "type": "object",
                     "properties": properties,
-                    "required": list(properties),
+                    "required": required,
                     "additionalProperties": False,
                 },
             }
@@ -170,14 +191,17 @@ def tool_definitions(view: MenuView) -> list[Schema]:
 def decode(name: str, tool_input: object) -> object:
     """The call session's proposal for one tool call.
 
-    The argument goes through as the model sent it. A missing argument, or an
-    input that is not an object, becomes `None`, which the call session
-    rejects for that proposal. An unknown name becomes `UnknownTool`.
+    Each argument goes through as the model sent it. A missing required
+    argument, or an input that is not an object, becomes `None`, which the
+    call session rejects for that proposal. An optional one that is missing is
+    left out. An unknown name becomes `UnknownTool`.
     """
     tool = _BY_NAME.get(name)
     if tool is None:
         return UnknownTool(name)
     if tool.argument is None:
         return tool.proposal()
-    value = tool_input.get(tool.argument) if isinstance(tool_input, Mapping) else None
-    return tool.proposal(**{tool.argument: value})
+    sent = tool_input if isinstance(tool_input, Mapping) else {}
+    arguments = {tool.argument: sent.get(tool.argument)}
+    arguments.update({name: sent[name] for name, _ in tool.optional if name in sent})
+    return tool.proposal(**arguments)

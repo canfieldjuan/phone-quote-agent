@@ -158,7 +158,7 @@ AMOUNT_NAMES = ("cent", "price", "amount", "total", "cost", "dollar", "money")
 
 def test_no_event_type_has_a_field_for_an_amount():
     event_types = typing.get_args(model_view.ViewEvent)
-    assert len(event_types) == 12
+    assert len(event_types) == 13
     # Every int field is one of these counters; none of them is money.
     allowed_ints = {"turn", "index", "version"}
     for event_type in event_types:
@@ -167,6 +167,9 @@ def test_no_event_type_has_a_field_for_an_amount():
             assert field.type in (
                 "int",
                 "str",
+                # The caller's name for the vehicle: their own words, admitted
+                # by a check that refuses money words and number words.
+                "str | None",
                 "bool",
                 # Whether a name was used, or none was sent: no amount.
                 "bool | None",
