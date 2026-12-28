@@ -74,7 +74,8 @@ heard the whole package list again.
 - Not in this revision: giving a caller time to finish a thought, which
   needs a trace plan of its own, and asking whether someone should call
   them back, which needs the callback request.
-Revision 35 is proposed and not accepted. It corrects one rule of
+
+Revision 35 is proposed and not accepted. It corrects two rules of
 revision 34 that the review of its code found, and states one thing
 that revision left unsaid.
 - A corrected name that the read-back cannot say. Revision 34 lets the
@@ -87,11 +88,23 @@ that revision left unsaid.
   acknowledges the name only when it says the kept name whole.
   Otherwise "Got it, your Ford F-150." comes first and the read-back
   follows (6.3, a change of the name alone).
-- What the model is shown for that acknowledgement: a note that says
-  only that it told them it had their vehicle as they said it. The
-  current-quote note carries the name (6.3).
-- No request changes, no line changes its words, and no amount, snapshot
-  or confirmation changes.
+- A corrected year. A caller who gave "2017 Grand Cherokee" and then
+  says "Sorry, it's a 2018" has said one new word. Revision 34 refuses
+  "2018 Grand Cherokee", because "Grand Cherokee" was not said beside
+  "2018", and keeps "2018" alone as the whole name, which loses "Grand
+  Cherokee". From this revision a year, alone or in front of the name
+  the call already holds, is kept as that year and the held name: "2018
+  Grand Cherokee" (6.3, a year alone or a corrected year).
+- What the model is shown for the acknowledgement of a name alone: a
+  note that says only that it told them it had their vehicle as they
+  said it. The current-quote note carries the name (6.3).
+- One situation is added to the model run that revisions 32, 33 and 34
+  wait for: the quote holds the vehicle class and the caller says "No,
+  it's a Wagoneer" (section 12 item 33 (j)). No situation of that run
+  gives a name after the class is held, so without it the run would not
+  show whether either model sends one.
+- No tool and no line changes its words, and no amount, snapshot or
+  confirmation changes.
 
 Revision 33 puts the price in front of each choice the caller makes. On
 the test call of 2026-12-26 the agent offered five add-ons before it had
@@ -1944,6 +1957,33 @@ conversation.
   it brings none, or none that is admitted, and replaces it when it
   brings an admitted one. So a repeated call does not lose "Grand
   Cherokee".
+- **A year alone, or a corrected year** (revision 35). A caller who
+  gave "2017 Grand Cherokee" and then says "Sorry, it's a 2018" has
+  said one new word. By the test above "2018 Grand Cherokee" is not
+  used, because "Grand Cherokee" was not said beside or after "2018",
+  and "2018" alone is kept as the whole name, which loses "Grand
+  Cherokee". So one more form is kept, and only in a
+  `set_vehicle_class` for the class the quote already holds, while the
+  call holds a name: a name that is a year alone, or a year followed by
+  exactly the held name without its year, compared word by word without
+  case. It is kept as that year and then the held name without its
+  year: "2018 Grand Cherokee" from either "2018" or "2018 Grand
+  Cherokee".
+  - A year is what the read-back calls one: a first word of four digits
+    that begin with 19 or 20. The held name's year is its first word
+    when that is one.
+  - The year must be a word of a final `prompt` of this call, as for
+    any name. The other words were admitted when they were said. So
+    every word is still the caller's, and the model has written none.
+  - A held name with no year gets one the same way: "It's a 2018" after
+    "Grand Cherokee" is kept as "2018 Grand Cherokee". When the held
+    name is a year alone, the new year takes its place.
+  - When the result would have more than six words, the name is not
+    used and the held name stays.
+  - Nothing else changes. A year followed by other words ("2018
+    Wagoneer") is judged by the test above. So is any name beside
+    another class, and a year when the call holds no name, which is
+    kept as the whole name as before.
 - **Where it is spoken.** In place of the vehicle class's label in
   "your {label}": in the acknowledgement of a change, the price line, a
   price answer and the read-back. The need in the read-back is only
@@ -4960,7 +5000,23 @@ The contract is met when all of the following exist and pass.
     name with a character outside the five kinds; an empty name;
     "Tahoe for sixty"; a name with "dollars" in it. For each case the
     test states the name the call session holds afterwards and that the
-    outcome says whether it was used.
+    outcome says whether it was used. A year alone or a corrected year
+    (revision 35), each with the class the quote holds sent again:
+    after "2017 Grand Cherokee", "2018" and "2018 Grand Cherokee" from
+    "Sorry, it's a 2018." are each kept as "2018 Grand Cherokee", and
+    so is "2018 grand cherokee"; after "Grand Cherokee", "2018" is kept
+    as "2018 Grand Cherokee"; after "2017" alone, "2018" is kept as
+    "2018"; a year that no prompt holds is not used and the held name
+    stays; after a held name of six words with no year, a year is not
+    used and the held name stays; "2018 Wagoneer" is judged as any name
+    is, kept when a prompt holds both words in that order and not used
+    otherwise; "2018" beside another class is kept as "2018"; "2018"
+    when the call holds no name is kept as "2018"; "1899" and "2100"
+    after "Grand Cherokee" are kept as the whole name, since neither is
+    a year. Mutants: the year taken without a prompt that holds it; the
+    form kept beside another class; the form kept with no name held;
+    the held name's own year left in; the six-word limit not applied to
+    the result; a year followed by other words joined to the held name.
 
     (b) Where the name is spoken. With "Grand Cherokee" kept: the
     acknowledgement is "Got it, your Grand Cherokee.", the price line
@@ -4990,10 +5046,9 @@ The contract is met when all of the following exist and pass.
     With the read-back as the next speech (revision 35): "Wagoneer" is
     heard in the read-back alone, with no acknowledgement before it;
     "Ford F-150" is heard as "Got it, your Ford F-150." and then the
-    read-back with the menu's label; a corrected year, "2018 Grand
-    Cherokee" after "2017 Grand Cherokee", is heard as "Got it, your
-    2018 Grand Cherokee." and then the read-back with "your Grand
-    Cherokee". In each the version and every snapshot are as they
+    read-back with the menu's label; a corrected year, "2018" after
+    "2017 Grand Cherokee", is heard as "Got it, your 2018 Grand
+    Cherokee." and then the read-back with "your Grand Cherokee". In each the version and every snapshot are as they
     were, one read-back is sent, and a yes to it confirms. The note
     the model is shown for the acknowledgement holds no name and no
     part of the quote. Mutants: the read-back acknowledging any name;
@@ -5109,6 +5164,15 @@ The contract is met when all of the following exist and pass.
     yes sets the package and confirms nothing. Item 15 (e) is graded as
     revision 33 leaves it: the vehicle class is changed, the add-on is
     not in the quote, and the add-on price line names it.
+    Since revision 35 a seventh situation is added: the quote holds the
+    vehicle class SUV and no name, the package question was the last
+    line, and the caller says "No, it's a Wagoneer." Graded by what the
+    call session does with each production answer: `set_vehicle_class`
+    is called with the class the quote holds and the name kept is
+    "Wagoneer", and no other part of the quote changes. So the run has
+    seven situations of this revision and 98 requests for them, where
+    six made 84: each situation goes to two models, seven requests
+    each, as in the eleventh run (item 29).
 
     (k) Evidence items that quote a line whose words change, and are
     read with the new words: every item that quotes a read-back or the
