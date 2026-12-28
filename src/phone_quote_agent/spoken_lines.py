@@ -19,16 +19,24 @@ from phone_quote_agent.pricing import Quote
 
 
 def read_back_text(priced: Quote, vehicle_label: str) -> str:
-    """The read-back of a whole quote, ending with the confirmation question."""
+    """The read-back of a whole quote, ending with the confirmation question
+    (6.3, revision 34). It says "You have", with no apostrophe: it is the line
+    a mismatch can fail."""
     base, *add_ons = priced.lines
-    sentences = [
-        "Here is your quote.",
-        f"{_sentence_start(base.label)} for your {vehicle_label}, {amount_words(base.cents)}.",
-        *(f"{_sentence_start(line.label)}, {amount_words(line.cents)}." for line in add_ons),
-        f"Your total is {amount_words(priced.total_cents)}.",
-        "Does that sound right?",
+    package = f"You have {article(base.label)} {base.label} for your {vehicle_label}"
+    total = amount_words(priced.total_cents)
+    if not add_ons:
+        return f"{package}. Your total is {total}. Does everything sound right?"
+    # Each add-on with its amount, a comma after each part and "and" before
+    # the last, however many there are.
+    parts = [
+        f"{package} for {amount_words(base.cents)}",
+        *(f"{line.label} for another {amount_words(line.cents)}" for line in add_ons),
     ]
-    return " ".join(sentences)
+    return (
+        f"{', '.join(parts[:-1])}, and {parts[-1]}. "
+        f"That brings your total to {total}. Does everything sound right?"
+    )
 
 
 def confirmation_line(total_cents: int) -> str:
@@ -60,16 +68,26 @@ def package_question(menu_words: str | None, package_labels: Sequence[str]) -> s
     return f"Which package would you like: {_one_of(package_labels, 'or')}?"
 
 
-def price_line(priced: Quote, vehicle_label: str) -> str:
+def price_line(priced: Quote, vehicle_label: str, *, package_changed: bool = False) -> str:
     """The price line (6.2 rule 2, revision 33): what the quote costs before
     any add-on is offered. The package for the vehicle class with its amount,
     each add-on held with its amount, the total so far when add-ons are held,
     and a question. It names everything the quote holds, so it is also the
     acknowledgement of the response that completed the quote."""
     base, *add_ons = priced.lines
+    if package_changed:
+        # Revision 34: the package is not the one the last price line named.
+        opening = [
+            f"Sure, we can do the {base.label}.",
+            f"For your {vehicle_label}, that's {amount_words(base.cents)}.",
+        ]
+    else:
+        opening = [
+            "Got it.",
+            f"The {base.label} for your {vehicle_label} is {amount_words(base.cents)}.",
+        ]
     sentences = [
-        "Got it.",
-        f"The {base.label} for your {vehicle_label} is {amount_words(base.cents)}.",
+        *opening,
         *(f"{_sentence_start(line.label)} is {amount_words(line.cents)}." for line in add_ons),
     ]
     if add_ons:
@@ -164,11 +182,16 @@ def article(label: str) -> str:
 
 
 def _one_of(labels: Sequence[str], conjunction: str) -> str:
-    """Menu labels as a spoken list: "a", "a or b", "a, b, or c"."""
+    """Menu labels as a spoken list: "a", "a or b", "a, b, or c". Two joined
+    by "and" take a comma when either holds the word "and" itself, or the
+    caller hears three things: "clay bar and wax, and odor treatment"
+    (revision 34)."""
     *first, last = labels
     if not first:
         return last
     if len(first) == 1:
+        if conjunction == "and" and any("and" in label.casefold().split() for label in labels):
+            return f"{first[0]}, and {last}"
         return f"{first[0]} {conjunction} {last}"
     return f"{', '.join(first)}, {conjunction} {last}"
 

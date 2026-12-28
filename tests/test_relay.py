@@ -178,8 +178,8 @@ def test_a_call_runs_from_setup_to_the_read_back(menu, caplog):
         read_back = socket.sent[-1]
         assert len(socket.sent) == 3
         assert read_back["type"] == "text" and read_back["last"] is True
-        assert read_back["token"].startswith("Here is your quote.")
-        assert read_back["token"].endswith("Does that sound right?")
+        assert read_back["token"].startswith("You have ")
+        assert read_back["token"].endswith("Does everything sound right?")
         socket.hang_up()
         await task
         assert not relay.has_call(CALL)

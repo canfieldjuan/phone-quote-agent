@@ -94,7 +94,7 @@ def test_an_add_on_not_priced_is_held_back_and_its_price_told():
     # Their yes: the same proposal is now applied, and the read-back follows.
     says = call.turn([AddAddOn("clay_wax")])
     assert call.results(1) == [(True, Reason.CHANGED)]
-    assert kinds(says) == [K.READ_BACK] and "Clay bar and wax" in says[0].text
+    assert kinds(says) == [K.READ_BACK] and "and clay bar and wax for another" in says[0].text
     assert call.session.version == version + 1
     assert call.session.selection.add_ons == {"clay_wax"}
     assert call.session.add_on_price_question == ()

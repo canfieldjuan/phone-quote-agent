@@ -363,6 +363,9 @@ class CallSession:
         self._held_at_response = False
         self._asked_at_response = False
         self.price_line = PriceLine.OPEN
+        # The package the last price line sent in this call named, or None:
+        # a price line for another package opens "Sure, we can do" (6.3).
+        self._price_line_package: str | None = None
         # 6.3, the add-on price line (revision 33). `priced`: the add-ons
         # whose price, for the vehicle class the quote holds, has been sent.
         # `add_on_price_question`: the add-ons of an add-on price line the
@@ -1270,10 +1273,12 @@ class CallSession:
                 text = price_line(
                     quote(selection, self._menu),
                     self._spoken_vehicle(selection.vehicle_class, self.vehicle_name),
+                    package_changed=self._price_line_package not in (None, selection.package),
                 )
                 held = self._selection_view(selection)
                 self._say(SpeechKind.PRICE_LINE, text, PriceLineSpoken(held))
                 self.price_line = PriceLine.ASKED
+                self._price_line_package = selection.package
                 return
             if due is SpeechKind.ASK_ADD_ONS:
                 offered = self._add_ons_to_offer()

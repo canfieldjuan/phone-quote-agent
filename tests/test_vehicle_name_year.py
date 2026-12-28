@@ -258,7 +258,7 @@ def test_a_name_the_read_back_says_whole_is_heard_in_the_read_back_alone():
         [SetVehicleClass("suv", "Wagoneer")], REPLY, caller_text="No thanks. It's a Wagoneer."
     )
     assert kinds(says) == [K.READ_BACK]
-    assert "for your Wagoneer," in says[0].text
+    assert "for your Wagoneer." in says[0].text
     confirms(call, version, snapshots)
 
 
@@ -272,7 +272,7 @@ def test_a_name_with_a_hyphen_is_acknowledged_and_then_the_read_back_says_the_la
     )
     assert kinds(says) == [K.CHANGE_ACKNOWLEDGED, K.READ_BACK]
     assert says[0].text == "Got it, your Ford F-150."
-    assert "for your pickup truck," in says[1].text and "F-150" not in says[1].text
+    assert "for your pickup truck." in says[1].text and "F-150" not in says[1].text
     confirms(call, version, snapshots)
 
 
@@ -282,7 +282,7 @@ def test_a_corrected_year_is_acknowledged_and_then_the_read_back_leaves_the_year
     says = call.turn([SetVehicleClass("suv", "2018")], REPLY, caller_text="No thanks. " + A_2018)
     assert kinds(says) == [K.CHANGE_ACKNOWLEDGED, K.READ_BACK]
     assert says[0].text == "Got it, your 2018 Grand Cherokee."
-    assert "for your Grand Cherokee," in says[1].text and "2018" not in says[1].text
+    assert "for your Grand Cherokee." in says[1].text and "2018" not in says[1].text
     confirms(call, version, snapshots)
 
 

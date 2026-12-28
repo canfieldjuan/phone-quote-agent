@@ -59,7 +59,7 @@ def test_each_line_says_what_the_contract_requires():
     # Section 7: the "one moment" line.
     assert FIXED_LINES.one_moment.startswith("One moment")
     # 6.4: asks what vehicle the caller has.
-    assert FIXED_LINES.ask_vehicle == "What kind of vehicle do you have?"
+    assert FIXED_LINES.ask_vehicle == "What kind of vehicle are we working with?"
 
 
 def test_the_neutral_line_repeats_nothing_a_model_might_have_said():

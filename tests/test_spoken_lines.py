@@ -22,13 +22,12 @@ def test_read_back_wording(menu):
     priced = quote(FULL_SUV, menu)
     by_id = {line.item_id: amount_words(line.cents) for line in priced.lines}
     assert _read_back(FULL_SUV, menu) == (
-        "Here is your quote. "
-        f"Full detail for your SUV, {by_id['full']}. "
-        f"Pet hair removal, {by_id['pet_hair']}. "
-        f"Clay bar and wax, {by_id['clay_wax']}. "
-        f"Odor treatment, {by_id['odor_treatment']}. "
-        f"Your total is {amount_words(priced.total_cents)}. "
-        "Does that sound right?"
+        f"You have a full detail for your SUV for {by_id['full']}, "
+        f"pet hair removal for another {by_id['pet_hair']}, "
+        f"clay bar and wax for another {by_id['clay_wax']}, "
+        f"and odor treatment for another {by_id['odor_treatment']}. "
+        f"That brings your total to {amount_words(priced.total_cents)}. "
+        "Does everything sound right?"
     )
 
 
@@ -36,8 +35,8 @@ def test_read_back_with_no_add_ons(menu):
     selection = Selection("sedan", "exterior", frozenset())
     cents = item_price("exterior", "sedan", menu)
     assert _read_back(selection, menu) == (
-        f"Here is your quote. Exterior detail for your sedan, {amount_words(cents)}. "
-        f"Your total is {amount_words(cents)}. Does that sound right?"
+        "You have an exterior detail for your sedan. "
+        f"Your total is {amount_words(cents)}. Does everything sound right?"
     )
 
 
@@ -61,14 +60,24 @@ def test_every_read_back_speaks_each_line_and_the_total_and_nothing_in_digits(me
                     seen += 1
                     assert not re.search(r"[0-9$]", text)
                     assert text == " ".join(text.split())
-                    for line in priced.lines:
-                        label = line.label[0].upper() + line.label[1:]
-                        assert f"{label}, {amount_words(line.cents)}." in text or (
-                            f"{label} for your {menu.label(vehicle)}, "
-                            f"{amount_words(line.cents)}." in text
-                        )
-                    assert f"Your total is {amount_words(priced.total_cents)}. " in text
-                    assert text.count(" dollar") == len(priced.lines) + 1
+                    base, *rest = priced.lines
+                    article = "an" if base.label[0] in "aeiou" else "a"
+                    assert text.startswith(
+                        f"You have {article} {base.label} for your {menu.label(vehicle)}"
+                    )
+                    total = amount_words(priced.total_cents)
+                    if not rest:
+                        # One amount: the package's is the total.
+                        assert f". Your total is {total}. " in text
+                        assert text.count(" dollar") == 1
+                    else:
+                        assert f" for {amount_words(base.cents)}, " in text
+                        for line in rest:
+                            assert f"{line.label} for another {amount_words(line.cents)}" in text
+                        assert f". That brings your total to {total}. " in text
+                        assert text.count(" dollar") == len(priced.lines) + 1
+                        assert text.count(", and ") == 1
+                    assert text.endswith(" Does everything sound right?")
     assert seen == len(menu.vehicle_classes) * len(menu.packages) * 2 ** len(add_ons)
 
 

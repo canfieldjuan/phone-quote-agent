@@ -76,7 +76,7 @@ from phone_quote_agent.spoken_lines import (
 MENU_PATH = Path(__file__).resolve().parent.parent / "config" / "menu.json"
 # 6.7: the session's own opening line, for the sample menu's business.
 OPENING = opening_line(load_menu(MENU_PATH).business_name)
-ASK_VEHICLE = "What kind of vehicle do you have?"
+ASK_VEHICLE = "What kind of vehicle are we working with?"
 NEUTRAL = "I can't speak to that here."
 OFF_MENU = "I can't quote that."
 OFF_MENU_CHANGED = "I can't quote that here."
@@ -1601,7 +1601,7 @@ EXTRAS_THREE = (
     "or keep it at one hundred seventy dollars?"
 )
 EXTRAS_TWO = (
-    "We also have a few extras that go with the full detail: clay bar and wax and "
+    "We also have a few extras that go with the full detail: clay bar and wax, and "
     "odor treatment. Would you like to hear about any of those, or keep it at "
     "two hundred ten dollars?"
 )
@@ -1697,7 +1697,12 @@ def test_a_later_change_gets_its_read_back_and_no_second_price_line(call):
 @pytest.mark.parametrize(
     ("change", "line"),
     [
-        (SetPackage("exterior"), PRICE_SUV_EXTERIOR),
+        # The package is not the one the last price line named (revision 34).
+        (
+            SetPackage("exterior"),
+            "Sure, we can do the exterior detail. For your SUV, that's seventy five dollars. "
+            "How does that sound?",
+        ),
         (
             SetVehicleClass("sedan"),
             "Got it. The full detail for your sedan is one hundred forty dollars. "

@@ -34,7 +34,7 @@ FIXED_LINES = Lines(
     # Section 7, model-failure row: the "one moment" line.
     one_moment="One moment, please.",
     # 6.4 say_price with no vehicle class set: asks what vehicle the caller has.
-    ask_vehicle="What kind of vehicle do you have?",
+    ask_vehicle="What kind of vehicle are we working with?",
     # 6.3 backstop: holds no amount and does not repeat what was held back.
     neutral="I can only give prices from the menu.",
 )

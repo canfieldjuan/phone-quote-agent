@@ -280,6 +280,6 @@ def test_a_call_uses_the_menu_loaded_at_startup(tmp_path, monkeypatch, change):
         assert question.startswith("We also have a few extras that go with the full detail: ")
         _answer(socket, question, "No, that's all.")
         read_back = json.loads(socket.recv(timeout=5))["token"]
-    assert read_back.startswith("Here is your quote.")
+    assert read_back.startswith("You have ")
     assert amount_words(14000) in read_back  # the sample price loaded at startup
     assert amount_words(99900) not in read_back
