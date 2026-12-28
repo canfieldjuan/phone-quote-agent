@@ -331,7 +331,7 @@ def test_a_later_setup_and_bad_frames_change_nothing(menu, caplog):
 REPLY_THEN_OFF_MENU = [SetVehicleClass("sedan"), DeclineOffMenu()]
 GOT_SEDAN = "Got it, your sedan."
 # The next question once a vehicle class is set and no package is (contract 6.3).
-PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
+PACKAGE_QUESTION = "Are you looking to have the inside cleaned, the outside, or both?"
 
 
 def test_messages_go_out_in_the_order_produced_while_a_send_is_slow(menu):

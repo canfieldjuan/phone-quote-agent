@@ -258,8 +258,16 @@ def test_a_response_that_repeats_the_add_on_price_line_is_heard_without_it(rever
     version = call.session.version
     proposals = ordered([Confirm(version), DidYouMean("full")], reverse)
     says = call.turn(proposals, caller_text="Yes.")
-    # A yes sent as `confirm`: they hear the line again, and no other question.
-    assert heard(says) == [(K.ADD_ON_PRICE_LINE, line.text)]
+    # A yes sent as `confirm`: they hear the line again, without the
+    # description, and no other question.
+    assert line.text.startswith("Our clay bar treatment comes with a hand wax. ")
+    assert heard(says) == [
+        (
+            K.ADD_ON_PRICE_LINE,
+            "Clay bar and wax is an additional seventy five dollars, which would bring your "
+            "total to one hundred fifty dollars. Would you like me to include that?",
+        )
+    ]
     assert outcomes(call, proposals) == {
         Confirm: (False, Reason.ANOTHER_QUESTION),
         DidYouMean: NOT_ASKED,

@@ -838,7 +838,7 @@ FIRST_NOTE = (
 )
 SECOND_FORM = "I can't give a price for that here."
 SECOND_NOTE = "(You told them you cannot give a price for that here.)"
-PACKAGE_QUESTION = "Which package would you like: exterior detail, interior detail, or full detail?"
+PACKAGE_QUESTION = "Are you looking to have the inside cleaned, the outside, or both?"
 
 
 def _vehicle_only(call):

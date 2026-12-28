@@ -28,14 +28,23 @@ from phone_quote_agent.spoken_lines import add_on_price_line, confirmation_line
 # Item 32 (d), word for word: the SUV exterior detail is seventy five dollars.
 CLAY_LINE = (
     K.ADD_ON_PRICE_LINE,
+    "Our clay bar treatment comes with a hand wax. It lifts embedded grit out of "
+    "the paint and leaves it smooth and protected. "
+    "That's an additional seventy five dollars, which would bring your "
+    "total to one hundred fifty dollars. Would you like me to include that?",
+)
+# The line said again after a yes sent as `confirm`: without the description.
+CLAY_AGAIN = (
+    K.ADD_ON_PRICE_LINE,
     "Clay bar and wax is an additional seventy five dollars, which would bring your "
     "total to one hundred fifty dollars. Would you like me to include that?",
 )
 SUV_EXTERIOR = Selection("suv", "exterior", frozenset())
 
 
-def line(selection, *add_ons):
-    """The add-on price line for a selection, from the menu and nothing else."""
+def line(selection, *add_ons, again=False):
+    """The add-on price line for a selection, from the menu and nothing else.
+    For one add-on its description opens the line, unless it is said again."""
     assert selection.vehicle_class is not None
     prices = [(MENU.label(a), item_price(a, selection.vehicle_class, MENU)) for a in add_ons]
     total = None
@@ -44,7 +53,9 @@ def line(selection, *add_ons):
             selection.vehicle_class, selection.package, selection.add_ons | set(add_ons)
         )
         total = quote(with_it, MENU).total_cents
-    return (K.ADD_ON_PRICE_LINE, add_on_price_line(prices, total))
+    described = len(add_ons) == 1 and not again
+    description = MENU.description(add_ons[0]) if described else None
+    return (K.ADD_ON_PRICE_LINE, add_on_price_line(prices, total, description))
 
 
 def both_orders(*proposals):
@@ -158,10 +169,11 @@ def test_a_yes_to_the_add_on_price_line_confirms_nothing_in_read_back():
     call, version = read_back()
     assert heard(call.turn([SayPrice("clay_wax")])) == [CLAY_LINE]
     assert call.session.state is State.COLLECTING
-    # "Yes", sent as `confirm`: rejected, and the line once more.
+    # "Yes", sent as `confirm`: rejected, and the line once more, without
+    # the description they have just heard.
     says = call.turn([Confirm(version)], ADDED)
     assert call.results(1) == [(False, Reason.ANOTHER_QUESTION)]
-    assert heard(says) == [CLAY_LINE]
+    assert heard(says) == [CLAY_AGAIN]
     assert call.session.snapshots == {} and not said_or_shown(call, ADDED)
     # A second such response empties the question; the quote is read again.
     says = call.turn([Confirm(version)], ADDED)
@@ -184,7 +196,7 @@ def test_a_yes_to_the_add_on_price_line_confirms_nothing_in_confirmed():
     assert call.session.state is State.CONFIRMED
     says = call.turn([Confirm(version)], ADDED)
     assert call.results(1) == [(False, Reason.ANOTHER_QUESTION)]
-    assert heard(says) == [asked]
+    assert heard(says) == [line(call.session.selection, "engine_bay", again=True)]
     assert not said_or_shown(call, ADDED)
     # The second: the confirmation line with the first snapshot's total.
     says = call.turn([Confirm(version)], ADDED)
@@ -557,10 +569,10 @@ def test_a_yes_beside_a_change_does_not_repeat_the_line():
 def test_a_new_add_on_price_line_is_repeated_once_of_its_own():
     call, version = read_back()
     call.turn([SayPrice("clay_wax")])
-    assert heard(call.turn([Confirm(version)])) == [CLAY_LINE]
+    assert heard(call.turn([Confirm(version)])) == [CLAY_AGAIN]
     engine = line(SUV_EXTERIOR, "engine_bay")
     assert heard(call.turn([SayPrice("engine_bay")])) == [engine]
-    assert heard(call.turn([Confirm(version)])) == [engine]
+    assert heard(call.turn([Confirm(version)])) == [line(SUV_EXTERIOR, "engine_bay", again=True)]
     assert kinds(call.turn([Confirm(version)])) == [K.READ_BACK]
 
 
@@ -634,7 +646,11 @@ def test_a_waiting_line_states_the_quote_as_it_is_when_sent(change, amounts):
     assert call.answer([change]) == []
     [sent] = hear(call, price.text)
     assert sent.kind is K.ADD_ON_PRICE_LINE
-    assert sent.text == f"Clay bar and wax is {amounts}. Would you like me to include that?"
+    assert sent.text == (
+        "Our clay bar treatment comes with a hand wax. It lifts embedded grit out of "
+        "the paint and leaves it smooth and protected. "
+        f"That's {amounts}. Would you like me to include that?"
+    )
     assert (sent.kind, sent.text) == line(call.session.selection, "clay_wax")
     assert call.session.priced >= {"clay_wax"}
     assert call.session.add_on_price_question == ("clay_wax",)

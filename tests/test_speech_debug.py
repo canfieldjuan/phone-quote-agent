@@ -53,7 +53,8 @@ PRICE_LINE = (
     "Got it. The full detail for your SUV is one hundred seventy dollars. How does that sound?"
 )
 ADD_ON_PRICE_LINE = (
-    "Pet hair removal is an additional forty dollars, which would bring your total to "
+    "Pet hair removal is extra time spent lifting dog or cat hair out of the seats and carpet. "
+    "That's an additional forty dollars, which would bring your total to "
     "two hundred ten dollars. Would you like me to include that?"
 )
 HEARD = [FIXED_LINES.one_moment, SPOKEN_REPLY, ASK_VEHICLE, PRICE_LINE, ADD_ON_PRICE_LINE]
