@@ -71,6 +71,21 @@ REPLY = "Sure, I've updated that for you!"
             ["A 2017 Mercedes-Benz.", A_2018],
             "2018 Mercedes-Benz",
         ),
+        # The held name's year is found by the same words: joined to the
+        # name by a hyphen, first or last, it is still its year.
+        ("2017-Grand Cherokee", "2018", ["A 2017-Grand Cherokee.", A_2018], "2018 Grand Cherokee"),
+        (
+            "2017-Grand Cherokee",
+            "2018 Grand Cherokee",
+            ["A 2017-Grand Cherokee.", A_2018],
+            "2018 Grand Cherokee",
+        ),
+        ("Grand Cherokee-2017", "2018", ["A Grand Cherokee-2017.", A_2018], "2018 Grand Cherokee"),
+        ("F-150 2017", "2018", ["An F-150 2017.", A_2018], "2018 F-150"),
+        # So is the new one.
+        ("2017 Grand Cherokee", "2018-Grand Cherokee", [JEEP, A_2018], "2018 Grand Cherokee"),
+        # A model number that is not a year is no year: nothing is taken out.
+        ("Ford F-150", "2018 Ford F-150", ["A Ford F-150.", A_2018], "2018 Ford F-150"),
     ],
 )
 def test_a_year_beside_the_held_name_is_kept_as_the_year_and_that_name(held, name, prompts, kept):
@@ -92,6 +107,9 @@ def test_a_year_beside_the_held_name_is_kept_as_the_year_and_that_name(held, nam
         # A hyphen with nothing on one side, beside the year.
         ("2017", "2018 -", ["A 2017.", A_2018]),
         ("2017 Ford F-150", "2018 Ford F-150-", ["A 2017 Ford F-150.", A_2018]),
+        # A name with nothing but a joiner beside the year.
+        ("2017 Grand Cherokee", "2018-", [JEEP, A_2018]),
+        ("2017 Grand Cherokee", "-2018", [JEEP, A_2018]),
         # Other digits are other words.
         ("2017 Ford F-150", "2018 Ford F-15 0", ["A 2017 Ford F-150.", A_2018]),
         ("2017 Ford F-150", "2018 Ford F-1500", ["A 2017 Ford F-150.", A_2018]),
@@ -241,6 +259,17 @@ def test_the_plan_and_the_applied_name_agree_on_a_corrected_year():
         K.PRICE,
         "Full detail for your 2018 Grand Cherokee is one hundred seventy dollars.",
     ) in heard(says)
+
+
+def test_a_held_year_joined_by_a_hyphen_is_replaced_not_doubled():
+    """Found in review: the acknowledgement and the price answers spoke both
+    years."""
+    call = Call()
+    call.turn([SetVehicleClass("suv", "2017-Grand Cherokee")], caller_text="A 2017-Grand Cherokee.")
+    assert call.session.vehicle_name == "2017-Grand Cherokee"
+    says = call.turn([SetVehicleClass("suv", "2018")], caller_text=A_2018)
+    assert call.session.vehicle_name == "2018 Grand Cherokee"
+    assert not any("2017" in text for _, text in heard(says))
 
 
 def test_the_other_spelling_of_the_held_name_still_corrects_the_year():
