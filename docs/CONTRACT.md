@@ -1969,9 +1969,13 @@ conversation.
   case. It is kept as that year and then the held name without its
   year: "2018 Grand Cherokee" from either "2018" or "2018 Grand
   Cherokee".
-  - A year is what the read-back calls one: a first word of four digits
-    that begin with 19 or 20. The held name's year is its first word
-    when that is one.
+  - A year is a word of four digits that begin with 19 or 20, as in
+    the read-back. The held name's year is its first word when that is
+    a year, and otherwise its last word when that is one: a caller who
+    said "It's a Jeep Cherokee, 2017." holds "Jeep Cherokee 2017", and
+    "Sorry, a 2018." is kept as "2018 Jeep Cherokee" from either "2018"
+    or "2018 Jeep Cherokee". The new year goes in front. What the
+    read-back leaves out does not change: a year in front only.
   - The year must be a word of a final `prompt` of this call, as for
     any name. The other words were admitted when they were said. So
     every word is still the caller's, and the model has written none.
@@ -5013,7 +5017,10 @@ The contract is met when all of the following exist and pass.
     otherwise; "2018" beside another class is kept as "2018"; "2018"
     when the call holds no name is kept as "2018"; "1899" and "2100"
     after "Grand Cherokee" are kept as the whole name, since neither is
-    a year. Mutants: the year taken without a prompt that holds it; the
+    a year; after "Jeep Cherokee 2017", "2018" and "2018 Jeep Cherokee"
+    are each kept as "2018 Jeep Cherokee". Mutants: the held name's
+    year looked for in its first word only; the year taken without a
+    prompt that holds it; the
     form kept beside another class; the form kept with no name held;
     the held name's own year left in; the six-word limit not applied to
     the result; a year followed by other words joined to the held name.
