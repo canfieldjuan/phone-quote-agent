@@ -29,11 +29,20 @@ class Reason(StrEnum):
     VERSION_NOT_CURRENT = "that version is not current"
     CALLER_BEGAN_EARLY = "they began speaking before the quote had been heard"
     ANOTHER_QUESTION = "they were answering another question, and the quote was not confirmed"
+    ASKED_ANOTHER_QUESTION = (
+        "the same reply asked them another question, and the quote was not confirmed"
+    )
     PRICE_TOLD_FIRST = "they were told its price first, and nothing was added"
     OFF_MENU_LINE = "off-menu line queued"
     NOT_PRICED_ITEM = "item is not a package or an add-on"
     ASKED_FOR_VEHICLE = "asked for the vehicle"
     PRICE_ANSWER = "price answer queued"
+    MEANT_ASKED = "they were asked whether they meant it"
+    MEANT_NOT_ASKED = (
+        "they were not asked: the rest of the same reply settled it, asked a question "
+        "of its own, or ended the call"
+    )
+    SECOND_DID_YOU_MEAN = "only the first did_you_mean of a reply is asked"
     HANDOFF_STARTED = "hand-off started"
     NO_ONE_AVAILABLE = "they were told no one is available right now, and the call goes on"
     UNKNOWN_HANDOFF_REASON = "unknown hand-off reason"
@@ -67,6 +76,7 @@ class ProposalName(StrEnum):
     ADD_ADD_ON = "add_add_on"
     REMOVE_ADD_ON = "remove_add_on"
     SAY_PRICE = "say_price"
+    DID_YOU_MEAN = "did_you_mean"
     CONFIRM = "confirm"
     DECLINE_OFF_MENU = "decline_off_menu"
     REQUEST_HANDOFF = "request_handoff"
@@ -176,8 +186,9 @@ class PriceLineSpoken:
 @dataclass(frozen=True, slots=True)
 class ChangeAcknowledged:
     """The acknowledgement of a change was sent (6.3, revision 29). `held` is
-    the selection the sentence said the quote holds, which is not complete.
-    The sentence's wording is not here."""
+    the selection the sentence said the quote holds. It is complete only
+    beside a `did_you_mean` line (revision 34). The sentence's wording is not
+    here."""
 
     held: SelectionView
 
@@ -187,6 +198,14 @@ class NameAcknowledged:
     """The acknowledgement of a change of the caller's name for the vehicle
     alone was sent (6.3, revision 34). It holds no name: the current-quote
     note carries the name, and the sentence's wording is not here."""
+
+
+@dataclass(frozen=True, slots=True)
+class MeantAsked:
+    """The `did_you_mean` line was sent (6.3, revision 34). `item` is the
+    menu id of the package or add-on it named. Its wording is not here."""
+
+    item: str
 
 
 ViewEvent = (
@@ -203,6 +222,7 @@ ViewEvent = (
     | AddOnPriceLineSpoken
     | ChangeAcknowledged
     | NameAcknowledged
+    | MeantAsked
 )
 
 

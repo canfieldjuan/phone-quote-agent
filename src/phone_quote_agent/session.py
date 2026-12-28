@@ -22,6 +22,7 @@ from phone_quote_agent.model_view import (
     ChangeAcknowledged,
     CurrentQuote,
     FixedLineSpoken,
+    MeantAsked,
     ModelReply,
     NameAcknowledged,
     PriceLineSpoken,
@@ -53,6 +54,7 @@ from phone_quote_agent.spoken_lines import (
     all_set_line,
     change_acknowledgement,
     confirmation_line,
+    did_you_mean_line,
     package_question,
     price_line,
     price_text,
@@ -101,12 +103,14 @@ class SpeechKind(Enum):
     ALL_SET = "all_set"
     NO_ONE_AVAILABLE = "no_one_available"
     CANNOT_HELP = "cannot_help"
+    DID_YOU_MEAN = "did_you_mean"
 
 
 # Speech the model view records as its own event: the model's reply, a price
 # answer, the read-back, the confirmation line, the price line, the add-on
-# question, the add-on price line and the acknowledgement of a change. Every
-# other kind is a fixed line, recorded by its kind alone and given a note (6.3).
+# question, the add-on price line, the acknowledgement of a change and the
+# `did_you_mean` line. Every other kind is a fixed line, recorded by its kind
+# alone and given a note (6.3).
 OWN_EVENT_KINDS = frozenset(
     {
         SpeechKind.MODEL_REPLY,
@@ -117,6 +121,7 @@ OWN_EVENT_KINDS = frozenset(
         SpeechKind.PRICE_LINE,
         SpeechKind.ADD_ON_PRICE_LINE,
         SpeechKind.CHANGE_ACKNOWLEDGED,
+        SpeechKind.DID_YOU_MEAN,
     }
 )
 
@@ -134,9 +139,10 @@ class Queued(NamedTuple):
     """One piece of speech waiting to be sent: what it is, its text, and the
     model view event recorded when it is sent (None: the fixed line's own
     marker). `holds`: it is a reply of the model's that asks the caller
-    something with nothing left to collect, so sending it starts a hold
-    (6.3, "Held"). The mark travels with the reply: one dropped from the
-    queue holds nothing, and each of two that wait holds when it is sent.
+    something, or a `did_you_mean` line, with nothing left to collect, so
+    sending it starts a hold (6.3, "Held"). The mark travels with the
+    speech: one dropped from the queue holds nothing, and each of two that
+    wait holds when it is sent.
     An add-on price line waits without its text: like the price line and the
     read-back, it states the quote as it is when sent, not when queued."""
 
@@ -162,6 +168,11 @@ class SetPackage:
 
 @dataclass(frozen=True, slots=True)
 class SayPrice:
+    item: object
+
+
+@dataclass(frozen=True, slots=True)
+class DidYouMean:
     item: object
 
 
@@ -282,12 +293,20 @@ class _Plan:
     `vehicle_name` the caller's name for it that it leaves. `held_back`:
     the indexes of its `add_add_on` proposals that are held back. `asked`:
     the add-ons of the add-on price line it causes, each once, in the order
-    of their proposals; empty when it causes none."""
+    of their proposals; empty when it causes none. `repeats`: it says the
+    unanswered add-on price line again, because it is a yes sent as
+    `confirm`. `meant_at`: the index of its `did_you_mean` that stands, the
+    first one that names a package or an add-on. `meant`: the item that one
+    names, when its line is spoken (6.3, "With other proposals of the same
+    response")."""
 
     vehicle_class: str | None
     vehicle_name: str | None
     held_back: frozenset[int]
     asked: tuple[str, ...]
+    repeats: bool
+    meant_at: int | None
+    meant: str | None
 
 
 class PriceLine(Enum):
@@ -598,6 +617,9 @@ class CallSession:
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
+            # 6.3, "Did you mean a full detail?": the item its line names,
+            # when the line is spoken. It is the last speech of the response.
+            meant = plan.meant
             screened = ScreenedReply("", held_back=False, asks=False)
             if not (
                 declined_only
@@ -607,29 +629,40 @@ class CallSession:
                 or confirmed is not None
                 or unconfirmed
                 or plan.asked
+                or meant is not None
             ):
                 screened = screen_reply(reply_text or "")
             # 6.3, "How it is answered". The add-on price line of this
             # response, or the unanswered one again, or none.
             line_add_ons = plan.asked
             question_emptied = False
-            if not line_add_ons and answers_question and self.add_on_price_question:
-                if another_question and not changed and not self._question_repeated:
-                    # A yes sent as `confirm`: they hear the line again,
-                    # once, and the question stays unanswered.
-                    self._question_repeated = True
-                    line_add_ons = self.add_on_price_question
-                elif not screened.asks:
-                    # A reply that asks leaves it: their next yes is still
-                    # an answer about the add-on.
-                    self.add_on_price_question = ()
-                    question_emptied = True
-            # 6.3, "Held": a spoken reply that asks, with nothing left to
-            # collect, holds what 6.2 rule 2 makes due until they answer it.
-            will_hold = screened.asks and (
+            if plan.repeats:
+                # A yes sent as `confirm`: they hear the line again, once,
+                # and the question stays unanswered.
+                self._question_repeated = True
+                line_add_ons = self.add_on_price_question
+            elif (
+                not line_add_ons
+                and answers_question
+                and self.add_on_price_question
+                and not (screened.asks or meant is not None)
+            ):
+                # A reply that asks, or a `did_you_mean` line, leaves it:
+                # their next yes is still an answer about the add-on.
+                self.add_on_price_question = ()
+                question_emptied = True
+            # 6.3, "Held": a spoken reply that asks, or a `did_you_mean`
+            # line, with nothing left to collect, holds what 6.2 rule 2 makes
+            # due until they answer it.
+            nothing_to_collect = (
                 self.state is not State.COLLECTING or self._form.selection.is_complete
             )
-            if changed and not self._form.selection.is_complete:
+            will_hold = screened.asks and nothing_to_collect
+            if changed and (not self._form.selection.is_complete or meant is not None):
+                # Beside a `did_you_mean` line a complete quote is
+                # acknowledged here too: that line holds the price line and
+                # the read-back, so without this the change would not be
+                # heard.
                 held = self._selection_view(self._form.selection)
                 sentence = change_acknowledgement(
                     None
@@ -637,6 +670,7 @@ class CallSession:
                     else self._spoken_vehicle(held.vehicle_class, self.vehicle_name),
                     None if held.package is None else self._menu.label(held.package),
                     [self._menu.label(item_id) for item_id in held.add_ons],
+                    beside_did_you_mean=meant is not None,
                 )
                 self._queue.append(
                     Queued(SpeechKind.CHANGE_ACKNOWLEDGED, sentence, ChangeAcknowledged(held))
@@ -653,7 +687,8 @@ class CallSession:
             if screened.held_back:
                 self._queue.append(Queued(SpeechKind.NEUTRAL, self._lines.neutral, None))
             self._queue.extend(lines)
-            if not screened.asks:
+            if not screened.asks and meant is None:
+                # The `did_you_mean` line takes the next question's place.
                 self._ask_next_question(lines)
             if isinstance(confirmed, int):
                 # Last of its response: it ends with a question, and the caller
@@ -669,6 +704,19 @@ class CallSession:
                 # The last speech of its response.
                 self._queue.append(
                     Queued(SpeechKind.ADD_ON_PRICE_LINE, "", AddOnPriceLineSpoken(line_add_ons))
+                )
+            if meant is not None:
+                # After every other line of its response. It is a question
+                # that is not the quote's.
+                self._queue.append(
+                    Queued(
+                        SpeechKind.DID_YOU_MEAN,
+                        did_you_mean_line(
+                            self._menu.label(meant), package=meant in self._menu.package_ids()
+                        ),
+                        MeantAsked(meant),
+                        holds=nothing_to_collect,
+                    )
                 )
             if renamed and not (
                 len(self._queue) == queued_before
@@ -703,7 +751,12 @@ class CallSession:
                     self._queue.append(
                         Queued(SpeechKind.CONFIRM_QUESTION, self._lines.confirm_question, None)
                     )
-            elif self.state is State.CONFIRMED and confirmed is None and not line_add_ons:
+            elif (
+                self.state is State.CONFIRMED
+                and confirmed is None
+                and not line_add_ons
+                and meant is None
+            ):
                 if another_question or ((hold_ended or question_emptied) and silent):
                     # After a yes to another question "you're all set" would
                     # sound as if it had been added: they hear what is
@@ -752,14 +805,22 @@ class CallSession:
         form = copy.copy(self._form)
         held_back: set[int] = set()
         asked: list[tuple[str, bool]] = []  # the add-on, and whether an add was held back
+        # What an accepted proposal of the response settles: a package was
+        # chosen, or an add-on was added or removed.
+        settled: set[object] = set()
+        package_chosen = False
+        meant_at: tuple[int, str] | None = None
+        handed_off = False
         for index, proposal in applied:
             match proposal:
                 case SetVehicleClass(id=item_id):
                     form.set_vehicle_class(item_id)
                 case SetPackage(id=item_id):
-                    form.set_package(item_id)
+                    if form.set_package(item_id) is not Outcome.REJECTED:
+                        package_chosen = True
                 case RemoveAddOn(id=item_id):
-                    form.remove_add_on(item_id)
+                    if form.remove_add_on(item_id) is not Outcome.REJECTED:
+                        settled.add(item_id)
                 case AddAddOn(id=item_id):
                     if (
                         complete_before
@@ -770,12 +831,18 @@ class CallSession:
                     ):
                         held_back.add(index)
                         asked.append((item_id, True))
-                    else:
-                        form.add_add_on(item_id)
+                    elif form.add_add_on(item_id) is not Outcome.REJECTED:
+                        settled.add(item_id)
                 case SayPrice(item=item) if (
                     complete_before and type(item) is str and item in add_on_ids
                 ):
                     asked.append((item, False))
+                case DidYouMean(item=item) if meant_at is None and self._can_be_meant(item):
+                    assert isinstance(item, str)
+                    meant_at = (index, item)
+                case RequestHandoff(reason=reason) if reason != CALLER_ASKED:
+                    # The last of `applied`: the one that hands the call off.
+                    handed_off = _model_handoff_reason(reason) is not None
         after = form.selection
         # A price question joins the line only for an add-on the quote holds
         # neither before the response nor once its changes are applied.
@@ -784,7 +851,37 @@ class CallSession:
             for item_id, was_held_back in asked
             if was_held_back or (item_id not in before.add_ons and item_id not in after.add_ons)
         ]
-        return _Plan(vehicle_class, vehicle_name, frozenset(held_back), tuple(dict.fromkeys(named)))
+        # 6.3, "A yes to another question": while the add-on price line is
+        # unanswered every `confirm` is a yes to it. The line is said again,
+        # once, when the response changes nothing in the quote.
+        repeats = (
+            not named
+            and self._question_answered()
+            and not self._question_repeated
+            and form.version == self._form.version
+            and any(isinstance(proposal, Confirm) for _, proposal in applied)
+        )
+        meant = None
+        if meant_at is not None and not (handed_off or named or repeats):
+            _, item = meant_at
+            # A response that both acts on the item and asks about it is
+            # heard only acting.
+            if not (package_chosen if item in self._menu.package_ids() else item in settled):
+                meant = item
+        return _Plan(
+            vehicle_class,
+            vehicle_name,
+            frozenset(held_back),
+            tuple(dict.fromkeys(named)),
+            repeats,
+            None if meant_at is None else meant_at[0],
+            meant,
+        )
+
+    def _can_be_meant(self, item: object) -> bool:
+        """`did_you_mean` names a package or an add-on, never a vehicle
+        class (6.4, revision 34)."""
+        return type(item) is str and item in (self._menu.package_ids() | self._menu.add_on_ids())
 
     def _admitted(self, spoken_name: object) -> str | None:
         """The name as it is kept, or None: 6.3's one admission check, against
@@ -920,6 +1017,16 @@ class CallSession:
                 return True, Reason.OFF_MENU_LINE
             case SayPrice(item=item):
                 return self._say_price(item, lines, plan)
+            case DidYouMean(item=item):
+                # The plan decides whether the line is spoken, so that the
+                # order of the response's proposals does not matter.
+                if not self._can_be_meant(item):
+                    return False, Reason.NOT_PRICED_ITEM
+                if index != plan.meant_at:
+                    return False, Reason.SECOND_DID_YOU_MEAN
+                if plan.meant is None:
+                    return False, Reason.MEANT_NOT_ASKED
+                return True, Reason.MEANT_ASKED
             case RequestHandoff(reason=reason):
                 if type(reason) is not str or reason not in MODEL_HANDOFF_REASONS:
                     return False, Reason.UNKNOWN_HANDOFF_REASON
@@ -952,6 +1059,8 @@ class CallSession:
                 return RecordedProposal(ProposalName.REMOVE_ADD_ON, self._menu_id(item_id))
             case SayPrice(item=item):
                 return RecordedProposal(ProposalName.SAY_PRICE, self._menu_id(item))
+            case DidYouMean(item=item):
+                return RecordedProposal(ProposalName.DID_YOU_MEAN, self._menu_id(item))
             case Confirm(version=version):
                 return RecordedProposal(ProposalName.CONFIRM, self._version_number(version))
             case DeclineOffMenu():
@@ -1014,6 +1123,11 @@ class CallSession:
             or (self.state is State.READ_BACK and not self._asked_at_response)
         ):
             return False, Reason.ANOTHER_QUESTION
+        if plan.meant is not None:
+            # 6.2 rule 5 (revision 34): the `did_you_mean` line of this
+            # response asks another question after the yes, wherever the
+            # `confirm` stands in it.
+            return False, Reason.ASKED_ANOTHER_QUESTION
         if self.state is not State.READ_BACK:
             return False, Reason.NOTHING_HEARD
         if type(version) is not int or version != self.state_version:

@@ -41,6 +41,7 @@ from phone_quote_agent.model_view import (
     CurrentQuote,
     FixedLineSpoken,
     ItemView,
+    MeantAsked,
     MenuView,
     ModelReply,
     NameAcknowledged,
@@ -189,9 +190,14 @@ just offered, call say_price for each add-on that offer named, which its note \
 lists, and for no other. When you cannot tell which item they mean, ask. \
 Prices and the read-back are said for you when they are due.
 
+When you are not sure which package or add-on they named, call did_you_mean \
+for the one you think they meant, and write no reply beside it: they are \
+asked whether they meant it, for you. Then act on their answer: if they say \
+yes, call set_package or add_add_on for it.
+
 After a read-back, if they say yes to that quote, call confirm with the \
 version of that read-back. Call confirm for nothing else: never for a yes to a \
-question about an add-on, or to a question of your own.
+question about an add-on, to did_you_mean, or to a question of your own.
 
 If they ask for something the menu does not cover, such as another kind of \
 vehicle or service, or a discount, call decline_off_menu. No person can be \
@@ -219,6 +225,7 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
     labels = {
         item.id: item.label for item in (*menu.vehicle_classes, *menu.packages, *menu.add_ons)
     }
+    packages = {item.id for item in menu.packages}
     replies = {e.turn: e.text for e in events if isinstance(e, ModelReply)}
     outcomes: dict[int, list[ProposalOutcome]] = {}
     for event in events:
@@ -304,6 +311,13 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 add("user", [_text(f"({_change_acknowledged(held, labels)})")])
             case NameAcknowledged():
                 add("user", [_text(f"({NAME_ACKNOWLEDGED_NOTE})")])
+            case MeantAsked(item=item):
+                kind = "package" if item in packages else "add-on"
+                note = (
+                    f"(You asked them whether they meant the {kind} {_named(item, labels)}. "
+                    "Nothing in their quote changed.)"
+                )
+                add("user", [_text(note)])
     if not messages or messages[-1]["role"] != "user":
         # A request is made for a caller turn, recorded before it is sent.
         raise ValueError("the view does not end with input for the model")
