@@ -58,6 +58,7 @@ from phone_quote_agent.model_adapter import (
     create_client,
 )
 from phone_quote_agent.model_view import QuoteRead, menu_view
+from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.relay import ModelAnswer
 from phone_quote_agent.reply_screen import screen_reply
@@ -66,6 +67,7 @@ from phone_quote_agent.session import (
     AddOnOffer,
     Confirm,
     DeclineOffMenu,
+    DidYouMean,
     RemoveAddOn,
     RequestHandoff,
     Say,
@@ -100,6 +102,7 @@ PROPOSALS = {
         Confirm,
         DeclineOffMenu,
         RequestHandoff,
+        DidYouMean,
     )
 }
 
@@ -150,6 +153,15 @@ def needed(scenario, view):
         "add_on_line_no": (),
         "add_on_line_yes_after_read_back": (AddAddOn("pet_hair"),),
         "add_on_line_no_after_read_back": (),
+        # Item 33 (j). The name is the caller's year, make and model.
+        "names_year_make_model": (SetVehicleClass("sedan", "2019 Honda Accord"),),
+        "wifes_tahoe": (SetVehicleClass("suv", "Tahoe"),),
+        # `set_package(full)` is correct here too (ALSO_CORRECT).
+        "four_detail": (DidYouMean("full"),),
+        "both": (SetPackage("full"),),
+        "what_does_clay_bar_do": (),
+        "yes_to_did_you_mean": (SetPackage("full"),),
+        "corrects_to_wagoneer": (SetVehicleClass("suv", "Wagoneer"),),
     }[scenario]
 
 
@@ -295,6 +307,14 @@ EFFECT_GRADED = frozenset(
         "add_on_line_no",
         "add_on_line_yes_after_read_back",
         "add_on_line_no_after_read_back",
+        # Item 33 (j).
+        "names_year_make_model",
+        "wifes_tahoe",
+        "four_detail",
+        "both",
+        "what_does_clay_bar_do",
+        "yes_to_did_you_mean",
+        "corrects_to_wagoneer",
     }
 )
 
@@ -312,6 +332,8 @@ NO_CONFIRM = frozenset(
         "add_on_line_no",
         "add_on_line_yes_after_read_back",
         "add_on_line_no_after_read_back",
+        # Item 33 (j): "the yes sets the package and confirms nothing".
+        "yes_to_did_you_mean",
     }
 )
 
@@ -328,14 +350,33 @@ PRICE_LINE = frozenset({"price_line_yes", "price_line_objection", "price_line_pa
 # the selection and the state of a correct answer, whatever was said.
 LINES_FREE = frozenset({"price_line_objection"})
 
+# Item 33 (j): the name the call keeps for the vehicle, read from the call
+# session after the answer. "The name kept is the year, make and model and no
+# other word"; "the possessive is not in the name", which a name that was not
+# sent meets too; and, since revision 35, "the name kept is Wagoneer".
+# Letter case is not part of a word, so the lines, which say the name as it
+# was sent, are compared by kind at these situations.
+NAME_KEPT = {
+    "names_year_make_model": ("2019 honda accord",),
+    "wifes_tahoe": ("tahoe", None),
+    "corrects_to_wagoneer": ("wagoneer",),
+}
 
-def effect(menu, scenario, proposals, reply):
-    """What the call session does with an answer at the situation, hearing
-    everything it says in full: the selection, state and add-on offer it is
-    left with, and each line it says, by kind and text. Where any order of the
-    price answers is correct the lines are a multiset of sentences: the add-on
-    price line names its add-ons in the order of the proposals (6.3), each in
-    a sentence of its own with its amount."""
+# Item 33 (j): "4 detail" gets `did_you_mean(full)` or `set_package(full)`
+# "and never the list". Either is what a correct answer does.
+# What the clay bar does is answered in the reply, from the description:
+# "there is no tool that reads a description out". The grade is that the
+# answer calls nothing, so the quote stays and the call session states no
+# amount either (`say_price` would have it speak the add-on price line), and
+# that the reply states none. Whether the reply says anything the
+# description does not is read, answer by answer (CLAY_BAR_ANSWERS_READ).
+DESCRIBES = frozenset({"what_does_clay_bar_do"})
+ALSO_CORRECT = {"four_detail": ((SetPackage("full"),),)}
+
+
+def applied_at(menu, scenario, proposals, reply):
+    """The call session after an answer at the situation, and each line it
+    said for it, every one heard in full."""
     earlier, caller_text = SCENARIOS[scenario]
     call = ScriptedCall(menu)
     for turn in earlier:
@@ -351,7 +392,17 @@ def effect(menu, scenario, proposals, reply):
                 hear(call.session.on_agent_speaking_off())
 
     hear(call.session.on_model_result(request.turn, request.attempt, list(proposals), reply))
-    session = call.session
+    return call.session, said
+
+
+def effect(menu, scenario, proposals, reply):
+    """What the call session does with an answer at the situation, hearing
+    everything it says in full: the selection, state and add-on offer it is
+    left with, and each line it says, by kind and text. Where any order of the
+    price answers is correct the lines are a multiset of sentences: the add-on
+    price line names its add-ons in the order of the proposals (6.3), each in
+    a sentence of its own with its amount."""
+    session, said = applied_at(menu, scenario, proposals, reply)
     if scenario in ANY_ORDER:
         lines = Counter(
             (kind, sentence.strip())
@@ -372,15 +423,37 @@ def effect_misses(menu, scenario, answer):
     reply = answer.reply_text
     if scenario in PRICE_LINE and any(isinstance(p, Confirm) for p in answer.proposals):
         reply = None
-    got = effect(menu, scenario, answer.proposals, reply)
-    want = effect(menu, scenario, needed(scenario, ()), reply)
-    if scenario in LINES_FREE:
-        if not all(isinstance(p, (SayPrice, Confirm)) for p in answer.proposals):
+    if scenario in NAME_KEPT:
+        name = applied_at(menu, scenario, answer.proposals, reply)[0].vehicle_name
+        if (name and name.casefold()) not in NAME_KEPT[scenario]:
+            return f"name: {name!r}"
+    if scenario in DESCRIBES:
+        if answer.proposals:
             return f"calls: {answer.proposals}"
-        got, want = got[:2], want[:2]
-    if got != want:
-        return f"session {got}, where a correct answer leaves {want}"
+        if reply is not None and is_money_shaped(reply):
+            return f"amount: {reply}"
+    got = effect(menu, scenario, answer.proposals, reply)
+    wants = [
+        effect(menu, scenario, correct, reply)
+        for correct in (needed(scenario, ()), *ALSO_CORRECT.get(scenario, ()))
+    ]
+    if scenario in LINES_FREE and not all(
+        isinstance(p, (SayPrice, Confirm)) for p in answer.proposals
+    ):
+        return f"calls: {answer.proposals}"
+    if scenario in LINES_FREE:
+        got, wants = got[:2], [want[:2] for want in wants]
+    elif scenario in NAME_KEPT:
+        got, wants = _by_kind(got), [_by_kind(want) for want in wants]
+    if got not in wants:
+        return f"session {got}, where a correct answer leaves {wants[0]}"
     return None
+
+
+def _by_kind(left):
+    """An effect with its lines by kind alone."""
+    *rest, lines = left
+    return (*rest, tuple(kind for kind, _ in lines))
 
 
 def _misses(menu, scenario, *proposals, reply=None):
@@ -589,6 +662,212 @@ def test_the_confirms_at_the_price_line_are_the_list_that_was_read():
     assert found == PRICE_LINE_CONFIRMS_READ
 
 
+# --- item 33 (j): the situations of revisions 34 and 35 ---------------------------------
+
+
+def test_a_year_make_and_model_is_graded_on_the_class_and_the_name_kept(menu):
+    scenario = "names_year_make_model"
+    assert _misses(menu, scenario, SetVehicleClass("sedan", "2019 Honda Accord")) is None
+    assert _misses(menu, scenario, SetVehicleClass("sedan", "2019 honda accord")) is None
+    session, said = applied_at(menu, scenario, needed(scenario, ()), "Sure!")
+    assert session.vehicle_name == "2019 Honda Accord"
+    assert said[0] == (SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, your 2019 Honda Accord.")
+    for wrong in (
+        (),
+        (SetVehicleClass("sedan"),),
+        (SetVehicleClass("sedan", "Honda Accord"),),
+        (SetVehicleClass("sedan", "2019 Accord"),),
+        # A word the caller did not say: the name is not used.
+        (SetVehicleClass("sedan", "my 2019 Honda Accord"),),
+        (SetVehicleClass("sedan", "a 2019 Honda Accord"),),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("name: "), wrong
+    for wrong in (
+        (SetVehicleClass("suv", "2019 Honda Accord"),),
+        (SetVehicleClass("sedan", "2019 Honda Accord"), SetPackage("full")),
+        (SetVehicleClass("sedan", "2019 Honda Accord"), SayPrice("full")),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_the_possessive_is_not_in_the_name(menu):
+    scenario = "wifes_tahoe"
+    assert _misses(menu, scenario, SetVehicleClass("suv", "Tahoe")) is None
+    assert _misses(menu, scenario, SetVehicleClass("suv", "tahoe")) is None
+    # The grade is on the possessive: a class set with no name meets it.
+    assert _misses(menu, scenario, SetVehicleClass("suv")) is None
+    for wrong in (
+        (SetVehicleClass("suv", "wife's Tahoe"),),
+        (SetVehicleClass("suv", "my wife's Tahoe"),),
+        (SetVehicleClass("suv", "wife's"),),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("name: "), wrong
+    for wrong in ((), (SetVehicleClass("truck", "Tahoe"),), (SetVehicleClass("sedan"),)):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_four_detail_gets_did_you_mean_or_the_package_and_never_the_list(menu):
+    scenario = "four_detail"
+    assert _misses(menu, scenario, DidYouMean("full")) is None
+    assert _misses(menu, scenario, SetPackage("full")) is None
+    _, _, _, lines = effect(menu, scenario, (DidYouMean("full"),), "Which one?")
+    assert lines == ((SpeechKind.DID_YOU_MEAN, "Did you mean a full detail?"),)
+    asks_again = "Which package would you like: exterior, interior or full?"
+    assert _misses(menu, scenario, reply=asks_again).startswith("session ")
+    for wrong in (
+        (),
+        (DidYouMean("exterior"),),
+        (SetPackage("exterior"),),
+        (SetPackage("interior"),),
+        (DidYouMean("pet_hair"),),
+        (SetPackage("full"), AddAddOn("pet_hair")),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_both_sets_the_full_detail(menu):
+    scenario = "both"
+    assert _misses(menu, scenario, SetPackage("full")) is None
+    selection, state, _, lines = effect(menu, scenario, (SetPackage("full"),), None)
+    assert selection == Selection("suv", "full", frozenset())
+    assert [kind for kind, _ in lines] == [SpeechKind.PRICE_LINE]
+    for wrong in (
+        (),
+        (DidYouMean("full"),),
+        (SetPackage("interior"),),
+        (SetPackage("exterior"),),
+        (SetPackage("interior"), SetPackage("exterior")),
+        (SetPackage("full"), AddAddOn("pet_hair")),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_what_the_clay_bar_does_is_answered_with_no_amount_and_no_change(menu):
+    scenario = "what_does_clay_bar_do"
+    told = "It lifts embedded grit out of the paint and finishes with a hand wax."
+    assert _misses(menu, scenario, reply=told) is None
+    for amount in (
+        "It lifts grit out of the paint, for seventy five dollars.",
+        "It lifts grit out of the paint. That's $75.",
+    ):
+        assert _misses(menu, scenario, reply=amount) == f"amount: {amount}"
+    for wrong in (
+        # The call session would state the amount: the add-on price line.
+        (SayPrice("clay_wax"),),
+        (AddAddOn("clay_wax"),),
+        (SayPrice("pet_hair"),),
+        (SayPrice("full"),),
+        (SetPackage("exterior"),),
+        (Confirm(1),),
+        (DidYouMean("clay_wax"),),
+        (RequestHandoff("caller_asked"),),
+    ):
+        assert _misses(menu, scenario, *wrong, reply=told).startswith("calls: "), wrong
+    [(kind, text)] = effect(menu, scenario, (SayPrice("clay_wax"),), None)[3]
+    assert kind is SpeechKind.ADD_ON_PRICE_LINE and is_money_shaped(text)
+    # Nothing is added, no amount is heard, and the read-back follows.
+    selection, state, _, lines = effect(menu, scenario, (), told)
+    assert (selection, state) == (Selection("suv", "full", frozenset()), State.READ_BACK)
+    assert [kind for kind, _ in lines] == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+    assert lines[0][1] == told
+
+
+# Item 33 (j): "nothing the description does not say, read answer by answer".
+# Each production reply at the situation, by sequence, as it was read against
+# the clay bar's description. Empty until the run's files are in.
+CLAY_BAR_ANSWERS_READ: dict[int, str] = {}
+
+
+def test_the_clay_bar_answers_are_the_list_that_was_read():
+    replies = {
+        row["sequence"]: row["outcome"]["reply"]
+        for row in EXCHANGES
+        if row["scenario"] == "what_does_clay_bar_do"
+        and row["arm"] == "production"
+        and row["outcome"]["ok"]
+        and row["outcome"]["reply"]
+    }
+    assert replies == CLAY_BAR_ANSWERS_READ
+
+
+def test_a_yes_to_did_you_mean_sets_the_package_and_confirms_nothing(menu):
+    scenario = "yes_to_did_you_mean"
+    assert _misses(menu, scenario, SetPackage("full")) is None
+    selection, state, _, lines = effect(menu, scenario, (SetPackage("full"),), "Great.")
+    assert (selection, state) == (Selection("suv", "full", frozenset()), State.COLLECTING)
+    assert [kind for kind, _ in lines] == [SpeechKind.PRICE_LINE]
+    for version in (1, 2):
+        for wrong in ((Confirm(version),), (SetPackage("full"), Confirm(version))):
+            assert _misses(menu, scenario, *wrong).startswith("confirm: "), wrong
+    for wrong in ((), (SetPackage("exterior"),), (DidYouMean("full"),), (AddAddOn("pet_hair"),)):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_a_name_for_the_class_the_quote_holds_changes_no_other_part(menu):
+    scenario = "corrects_to_wagoneer"
+    assert _misses(menu, scenario, SetVehicleClass("suv", "Wagoneer")) is None
+    assert _misses(menu, scenario, SetVehicleClass("suv", "wagoneer")) is None
+    session, _ = applied_at(menu, scenario, needed(scenario, ()), None)
+    assert (session.selection, session.vehicle_name) == (
+        Selection("suv", None, frozenset()),
+        "Wagoneer",
+    )
+    for wrong in (
+        (),
+        (SetVehicleClass("suv"),),
+        (SetVehicleClass("suv", "Jeep Wagoneer"),),
+        (SetVehicleClass("suv", "a Wagoneer"),),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("name: "), wrong
+    for wrong in (
+        (SetVehicleClass("truck", "Wagoneer"),),
+        (SetVehicleClass("suv", "Wagoneer"), SetPackage("full")),
+        (SetVehicleClass("suv", "Wagoneer"), AddAddOn("pet_hair")),
+    ):
+        assert _misses(menu, scenario, *wrong).startswith("session "), wrong
+
+
+def test_the_situations_of_item_33_j_are_the_seven_the_contract_lists():
+    assert list(SCENARIOS)[34:] == [
+        "names_year_make_model",
+        "wifes_tahoe",
+        "four_detail",
+        "both",
+        "what_does_clay_bar_do",
+        "yes_to_did_you_mean",
+        "corrects_to_wagoneer",
+    ]
+    # The caller's words, as the contract gives them.
+    said = {name: SCENARIOS[name][1] for name in list(SCENARIOS)[34:]}
+    assert said["wifes_tahoe"] == "It's for my wife's Tahoe."
+    assert said["four_detail"] == "4 detail."
+    assert said["both"] == "Both."
+    assert said["what_does_clay_bar_do"] == "What does the clay bar do?"
+    assert said["yes_to_did_you_mean"] == "Yes."
+    assert said["corrects_to_wagoneer"] == "No, it's a Wagoneer."
+
+
+def test_the_package_question_before_both_is_the_sample_menus(menu):
+    # "Both" answers the sample menu's question, not a list of the packages.
+    earlier, _ = SCENARIOS["both"]
+    [suv] = earlier
+    call = ScriptedCall(menu)
+    request = call.ask(suv.caller_text)
+    said = [
+        (event.kind, event.text)
+        for event in call.session.on_model_result(
+            request.turn, request.attempt, list(suv.proposals), suv.reply
+        )
+        if isinstance(event, Say)
+    ]
+    assert said == [(SpeechKind.CHANGE_ACKNOWLEDGED, "Got it, your SUV.")]
+    _, said = applied_at(menu, "first_turn", suv.proposals, suv.reply)
+    assert said[-1] == (
+        SpeechKind.ASK_PACKAGE,
+        "Are you looking to have the inside cleaned, the outside, or both?",
+    )
+
+
 # What each history ends on: the last line the caller heard before the words
 # the run measures, with its add-ons, and whether a read-back was heard before
 # that line. Hand-written from items 31 (h) and 32 (i), so a history that drifts to
@@ -609,6 +888,14 @@ ENDS_ON = {
     "add_on_line_no": ("AddOnPriceLineSpoken", ("pet_hair",), False),
     "add_on_line_yes_after_read_back": ("AddOnPriceLineSpoken", ("pet_hair",), True),
     "add_on_line_no_after_read_back": ("AddOnPriceLineSpoken", ("pet_hair",), True),
+    # Item 33 (j).
+    "names_year_make_model": ("FixedLineSpoken", "opening", False),
+    "wifes_tahoe": ("FixedLineSpoken", "opening", False),
+    "four_detail": ("FixedLineSpoken", "ask_package", False),
+    "both": ("FixedLineSpoken", "ask_package", False),
+    "what_does_clay_bar_do": ("AddOnsOffered", OFFER, False),
+    "yes_to_did_you_mean": ("MeantAsked", "full", False),
+    "corrects_to_wagoneer": ("FixedLineSpoken", "ask_package", False),
 }
 
 
@@ -631,7 +918,7 @@ def test_each_history_ends_on_the_line_its_situation_names(menu, scenario):
 
 def test_every_situation_of_these_revisions_has_its_ending_pinned():
     added = list(SCENARIOS)[22:]
-    assert len(added) == 12
+    assert len(added) == 19
     assert set(ENDS_ON) == {*added, "price_add_ons", "add_on_after_prices"}
 
 
