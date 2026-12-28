@@ -57,31 +57,40 @@ def package_question(package_labels: Sequence[str]) -> str:
     return f"Which package would you like: {_one_of(package_labels, 'or')}?"
 
 
-def add_on_question(
-    package_label: str,
-    vehicle_label: str,
-    held_labels: Sequence[str],
-    add_on_labels: Sequence[str],
-) -> str:
-    """The add-on question (6.2 rule 2). It opens with the acknowledgement of
-    what the quote holds, then names by menu label, in menu order, each add-on
-    the selection does not hold, and asks whether the caller wants any. It
-    holds no amount."""
-    return " ".join(
-        [
-            acknowledgement(package_label, vehicle_label, held_labels),
-            f"We also offer {_one_of(add_on_labels, 'and')}.",
-            add_on_follow_up(len(add_on_labels)),
-        ]
+def price_line(priced: Quote, vehicle_label: str) -> str:
+    """The price line (6.2 rule 2, revision 33): what the quote costs before
+    any add-on is offered. The package for the vehicle class with its amount,
+    each add-on held with its amount, the total so far when add-ons are held,
+    and a question. It names everything the quote holds, so it is also the
+    acknowledgement of the response that completed the quote."""
+    base, *add_ons = priced.lines
+    sentences = [
+        "Got it.",
+        f"The {base.label} for your {vehicle_label} is {amount_words(base.cents)}.",
+        *(f"{_sentence_start(line.label)} is {amount_words(line.cents)}." for line in add_ons),
+    ]
+    if add_ons:
+        sentences.append(f"That's {amount_words(priced.total_cents)} so far.")
+    sentences.append("How does that sound?")
+    return " ".join(sentences)
+
+
+def add_on_question(package_label: str, add_on_labels: Sequence[str], total_cents: int) -> str:
+    """The add-on question (6.2 rule 2, revision 33). It names by menu label,
+    in the order of the menu's offer list, each add-on it offers, and asks
+    whether the caller wants to hear about any or keep the quote at its total
+    so far. It names no price of an add-on."""
+    total = amount_words(total_cents)
+    if len(add_on_labels) == 1:
+        return (
+            f"We also have one extra that goes with the {package_label}: {add_on_labels[0]}. "
+            f"Would you like to hear about that, or keep it at {total}?"
+        )
+    return (
+        f"We also have a few extras that go with the {package_label}: "
+        f"{_one_of(add_on_labels, 'and')}. "
+        f"Would you like to hear about any of those, or keep it at {total}?"
     )
-
-
-def acknowledgement(package_label: str, vehicle_label: str, held_labels: Sequence[str]) -> str:
-    """The add-on question's opening sentence (6.2 rule 2, revision 28): the
-    package, the vehicle class and each add-on the selection holds, by menu
-    label. Built from the quote alone, so no word of it is the model's."""
-    held = f", with {_one_of(held_labels, 'and')}" if held_labels else ""
-    return f"Got it, the {package_label} for your {vehicle_label}{held}."
 
 
 def change_acknowledgement(
@@ -93,7 +102,7 @@ def change_acknowledgement(
     can hold add-ons alone or nothing. Built from the quote alone, so no word
     of it is the model's."""
     if vehicle_label is not None and package_label is not None:
-        raise ValueError("a complete selection is acknowledged by the add-on question")
+        raise ValueError("a complete selection is acknowledged by the price line or the read-back")
     held = _one_of(held_labels, "and") if held_labels else None
     main = f"your {vehicle_label}" if vehicle_label is not None else None
     if package_label is not None:
@@ -104,8 +113,8 @@ def change_acknowledgement(
 
 
 def add_on_follow_up(count: int) -> str:
-    """The question after add-on prices (6.2 rule 2, a price-only answer), and the
-    add-on question's own last sentence: about the one add-on, or any of them."""
+    """The question after add-on prices (6.2 rule 2, a price-only answer): about
+    the one add-on, or any of them."""
     return "Would you like to add that?" if count == 1 else "Would you like to add any of those?"
 
 

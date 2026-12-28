@@ -27,6 +27,7 @@ from phone_quote_agent.model_view import (
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
+    PriceLineSpoken,
     ProposalName,
     ProposalOutcome,
     Reason,
@@ -318,14 +319,11 @@ def test_a_response_is_one_assistant_message_and_its_results_open_the_next(call)
         {"type": "tool_result", "tool_use_id": "turn1_call1", "content": "accepted: changed"},
     ]
     # Then what the session said after the response, the current quote, then the
-    # caller. The quote is complete for the first time, so the add-on question
+    # caller. The quote is complete for the first time, so the price line
     # takes the read-back's place (6.2 rule 2).
     assert _texts(messages[2]) == [
-        "(You told them their quote has the package full detail (id full) for the vehicle class "
-        "SUV (id suv). You told them about the add-ons pet hair removal (id pet_hair), "
-        "engine bay cleaning (id engine_bay), headlight restoration (id "
-        "headlight_restoration), clay bar and wax (id clay_wax), odor treatment (id "
-        "odor_treatment), and asked whether they would like to add any of them.)",
+        "(You told them what their quote costs so far: the package full detail (id full) for "
+        "the vehicle class SUV (id suv), and asked how that sounds.)",
         "(The quote now holds: vehicle class SUV (id suv); package full detail (id full); "
         "add-ons none.)",
         "Caller: Yes, that's right.",
@@ -368,7 +366,8 @@ def test_each_tool_call_carries_its_recorded_argument_under_the_tools_own_name(c
     call.turn("Full, with pet hair. What's clay bar?", [
         SetPackage("full"), AddAddOn("pet_hair"), SayPrice("clay_wax")
     ])  # fmt: skip
-    call.turn("No, that's all.", [])  # the add-on question's answer (6.2 rule 2)
+    call.turn("Okay.", [])  # the price line's answer (6.2 rule 2)
+    call.turn("No, that's all.", [])  # the add-on question's answer
     call.turn("Yes.", [Confirm(call.session.version)])
     call.ask("Thanks.")
     messages = call.messages()
@@ -473,7 +472,8 @@ def test_each_request_extends_the_one_before_it(call):
         (None, [SayPrice("exterior"), SetVehicleClass("suv")], "Sure."),
         ("A boat?", [DeclineOffMenu(), object()], None),
         ("Full detail, pet hair.", [SetPackage("full"), AddAddOn("pet_hair")], "Got it."),
-        ("No, that's all.", [], None),  # the add-on question's answer (6.2 rule 2)
+        ("Okay.", [], None),  # the price line's answer (6.2 rule 2)
+        ("No, that's all.", [], None),  # the add-on question's answer
         ("Yes.", [Confirm(3)], "Great."),
     ]:
         if text is None:  # the retry's answer
@@ -485,7 +485,7 @@ def test_each_request_extends_the_one_before_it(call):
         call._heard(call.session.on_model_result(turn, attempt, proposals, reply))
     call.ask("Thanks.")
     rendered.append(call.messages())
-    assert len(rendered) == 6
+    assert len(rendered) == 7
     assert call.session.state is State.CONFIRMED
     results = [b["content"] for b in _blocks(rendered[-1], "tool_result")]
     assert results[-1] == f"accepted: {Reason.CONFIRMED.value}"
@@ -528,7 +528,8 @@ def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_t
         ("Full detail, odor treatment and pet hair. What's odor treatment?",
          [SetPackage("full"), AddAddOn("odor_treatment"), AddAddOn("pet_hair"),
           SayPrice("odor_treatment")], None),
-        ("No, that's all.", [], None),  # the add-on question's answer (6.2 rule 2)
+        ("Sounds good.", [], None),  # the price line's answer (6.2 rule 2)
+        ("No, that's all.", [], None),  # the add-on question's answer
         ("Actually it's a pickup truck.", [SetVehicleClass("truck")], None),
         ("Yes, that's right.", [Confirm(5)], "Great."),
     ]  # fmt: skip
@@ -558,6 +559,7 @@ def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_t
         "(The quote now holds: vehicle class SUV (id suv); package not set; add-ons none.)",
         f"(The quote now holds: {SUV_FULL}.)",
         f"(The quote now holds: {SUV_FULL}.)",
+        f"(The quote now holds: {SUV_FULL}.)",
         "(The quote now holds: vehicle class pickup truck (id truck); package full detail "
         "(id full); add-ons pet hair removal (id pet_hair), odor treatment (id odor_treatment).)",
     ]
@@ -581,8 +583,15 @@ def test_the_current_quote_comes_before_each_caller_turn_and_a_change_shows_in_t
     ):
         priced = quote(chosen, menu)
         produced |= {line.cents for line in priced.lines} | {priced.total_cents}  # fmt: skip
-    said = [s.text for s in call.sent if s.kind in (SpeechKind.READ_BACK, SpeechKind.PRICE)]
-    assert len(said) == 3
+    # The price answer, the price line, the add-on question and two read-backs.
+    money_kinds = (
+        SpeechKind.READ_BACK,
+        SpeechKind.PRICE,
+        SpeechKind.PRICE_LINE,
+        SpeechKind.ASK_ADD_ONS,
+    )
+    said = [s.text for s in call.sent if s.kind in money_kinds]
+    assert len(said) == 5
     words = {amount_words(cents) for cents in produced}
     assert all(any(w in text for w in words) for text in said)
     for messages in rendered:
@@ -639,21 +648,38 @@ def test_a_response_of_only_unnamed_calls_adds_no_assistant_message(menu):
 # --- the view's other shapes ---------------------------------------------------------
 
 
-def test_the_add_on_questions_note_names_what_was_acknowledged_and_each_add_on_offered(call):
-    # 19 (d) and 26 (c): the session's event for the question it sent, as the
-    # model reads it. What was acknowledged and what was offered are each named
-    # by label and menu id, and the add-on held is not among those offered.
+def test_the_price_lines_note_names_everything_the_quote_holds_and_no_amount(call):
+    # 32 (b): the session's event for the price line it sent, as the model
+    # reads it. Each item is named by label and menu id, add-ons in menu order.
+    call.turn("A sedan, full detail, odor treatment and clay bar.", [
+        SetVehicleClass("sedan"), SetPackage("full"), AddAddOn("odor_treatment"),
+        AddAddOn("clay_wax"),
+    ])  # fmt: skip
+    call.ask("Okay.")
+    note = (
+        "(You told them what their quote costs so far: the package full detail (id full) for "
+        "the vehicle class sedan (id sedan), with the add-on clay bar and wax (id clay_wax), "
+        "the add-on odor treatment (id odor_treatment), and asked how that sounds.)"
+    )
+    assert note in _texts(call.messages()[-1])
+    assert not is_money_shaped(note) and not any(ch.isdigit() for ch in note)
+
+
+def test_the_add_on_questions_note_names_each_add_on_offered_and_no_amount(call):
+    # 19 (d) and 32 (b): what was offered is named by label and menu id, in the
+    # order of the offer list, and the add-on held is not among them.
     call.turn("A sedan, full detail, clay bar.", [
         SetVehicleClass("sedan"), SetPackage("full"), AddAddOn("clay_wax")
     ])  # fmt: skip
+    call.turn("Okay.", [])
     call.ask("No thanks.")
-    assert (
-        "(You told them their quote has the package full detail (id full) for the vehicle class "
-        "sedan (id sedan), with clay bar and wax (id clay_wax). You told them about the "
-        "add-ons pet hair removal (id pet_hair), engine bay cleaning (id engine_bay), "
-        "headlight restoration (id headlight_restoration), odor treatment (id "
-        "odor_treatment), and asked whether they would like to add any of them.)"
-    ) in _texts(call.messages()[-1])
+    note = (
+        "(You told them about the add-ons pet hair removal (id pet_hair), odor treatment (id "
+        "odor_treatment), and asked whether they would like to hear about any of them or keep "
+        "their quote as it is.)"
+    )
+    assert note in _texts(call.messages()[-1])
+    assert not is_money_shaped(note) and not any(ch.isdigit() for ch in note)
 
 
 def test_the_note_of_an_acknowledged_change_names_each_item_the_quote_holds(call):
@@ -700,14 +726,20 @@ def test_reply_text_beside_a_change_is_not_in_the_models_input(call):
 
 
 def test_the_note_for_a_question_naming_one_add_on_names_it(menu):
-    held = SelectionView("van", "exterior", ("pet_hair", "clay_wax"))
-    events = [AddOnsOffered(("odor_treatment",), held), CallerSpeech(3, "No thanks.")]
+    events = [AddOnsOffered(("odor_treatment",)), CallerSpeech(3, "No thanks.")]
     [message] = render(events, menu_view(menu))
     assert _texts(message)[0] == (
-        "(You told them their quote has the package exterior detail (id exterior) for the vehicle "
-        "class van (id van), with pet hair removal (id pet_hair), clay bar and wax (id "
-        "clay_wax). You told them about the add-on odor treatment (id odor_treatment), and "
-        "asked whether they would like to add it.)"
+        "(You told them about the add-on odor treatment (id odor_treatment), and asked "
+        "whether they would like to hear about it or keep their quote as it is.)"
+    )
+
+
+def test_the_price_lines_note_with_no_add_on_held_names_the_package_and_the_vehicle(menu):
+    events = [PriceLineSpoken(SelectionView("van", "exterior", ())), CallerSpeech(3, "Okay.")]
+    [message] = render(events, menu_view(menu))
+    assert _texts(message)[0] == (
+        "(You told them what their quote costs so far: the package exterior detail (id "
+        "exterior) for the vehicle class van (id van), and asked how that sounds.)"
     )
 
 
@@ -768,7 +800,8 @@ def _read_back_with_pet_hair(call):
         "An SUV, full detail, pet hair.",
         [SetVehicleClass("suv"), SetPackage("full"), AddAddOn("pet_hair")],
     )
-    call.turn("No, that's all.", [])  # the add-on question's answer (6.2 rule 2)
+    call.turn("Okay.", [])  # the price line's answer (6.2 rule 2)
+    call.turn("No, that's all.", [])  # the add-on question's answer
     assert call.session.state is State.READ_BACK
 
 

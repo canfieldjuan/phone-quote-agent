@@ -23,6 +23,7 @@ from phone_quote_agent.model_view import (
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
+    PriceLineSpoken,
     PriceSpoken,
     ProposalName,
     ProposalOutcome,
@@ -55,13 +56,14 @@ def view():
 
 def speech_events():
     """Every kind of speech to the caller the model's input reports: each fixed
-    line, a price answer, the add-on question, a read-back, the confirmation
-    line and the acknowledgement of a change."""
+    line, a price answer, the price line, the add-on question, a read-back,
+    the confirmation line and the acknowledgement of a change."""
     suv_full = SelectionView("suv", "full", ())
     return [
         *(FixedLineSpoken(kind.value) for kind in FIXED_LINE_KINDS),
         PriceSpoken("clay_wax", "suv"),
-        AddOnsOffered(("pet_hair", "engine_bay"), suv_full),
+        PriceLineSpoken(SelectionView("suv", "full", ("pet_hair",))),
+        AddOnsOffered(("clay_wax", "odor_treatment")),
         QuoteRead(2, suv_full),
         QuoteConfirmed(2),
         ChangeAcknowledged(SelectionView("suv", None, ("pet_hair",))),
@@ -202,7 +204,9 @@ def input_texts(view):
     events = [
         *speech_events(),
         # The add-on question's note for one add-on is worded apart.
-        AddOnsOffered(("odor_treatment",), SelectionView("suv", "full", ("pet_hair",))),
+        AddOnsOffered(("odor_treatment",)),
+        # So is the price line's for a quote that holds no add-on.
+        PriceLineSpoken(SelectionView("suv", "full", ())),
         # So is the acknowledgement of a change that left the quote empty.
         ChangeAcknowledged(SelectionView(None, None, ())),
         CurrentQuote(SelectionView("suv", "full", ())),
@@ -252,7 +256,7 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     tools = {source for source, _ in texts if source.startswith("description of ")}
     assert tools == {f"description of {t['name']}" for t in tool_definitions(view)}
     notes = [t for _, t in texts if t.startswith("(") and not t.startswith(CURRENT_QUOTE)]
-    assert len(notes) == len(speech_events()) + 2
+    assert len(notes) == len(speech_events()) + 3
     # Both forms of the note of an acknowledged change (item 28 (c)).
     assert (
         "(You told them what their quote holds: the vehicle class SUV (id suv), the add-on "
@@ -261,13 +265,13 @@ def test_the_input_reaches_every_note_reason_and_tool(view):
     assert (
         "(You told them you had taken the change, and that their quote holds nothing yet.)"
     ) in notes
-    # Both forms of the add-on question's note, each opening with what was
-    # acknowledged (item 26 (c)).
-    offered = [
-        note for note in notes if note.startswith("(You told them their quote has the package ")
-    ]
-    assert any(". You told them about the add-on " in note for note in offered)
-    assert any(". You told them about the add-ons " in note for note in offered)
+    # Both forms of the add-on question's note and of the price line's
+    # (item 32 (b)).
+    assert sum(note.startswith("(You told them about the add-on ") for note in notes) == 1
+    assert sum(note.startswith("(You told them about the add-ons ") for note in notes) == 1
+    priced = [n for n in notes if n.startswith("(You told them what their quote costs so far")]
+    assert len(priced) == 2
+    assert sum(", with the add-on " in note for note in priced) == 1
 
 
 def test_no_prompt_note_tool_or_result_calls_them_the_caller(view):

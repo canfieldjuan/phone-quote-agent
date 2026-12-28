@@ -230,6 +230,16 @@ class QuotingModel:
         return ModelAnswer([SetVehicleClass("sedan"), SetPackage("full")], None)
 
 
+def _answer(socket, heard, said):
+    """The line reported played in full, then the caller's reply."""
+    for frame in (
+        {"type": "info", "name": "tokensPlayed", "value": heard},
+        {"type": "info", "name": "agentSpeaking", "value": "off"},
+        {"type": "prompt", "voicePrompt": said, "lang": "en-US", "last": True},
+    ):
+        socket.send(json.dumps(frame))
+
+
 def _new_price(path):
     menu = json.loads(path.read_text(encoding="utf-8"))
     menu["base_price_cents"]["sedan"]["full"] = 99900
@@ -259,16 +269,16 @@ def test_a_call_uses_the_menu_loaded_at_startup(tmp_path, monkeypatch, change):
         _open(port, _sign("wss://quote.example.test/relay")) as socket,
     ):
         _say_a_sedan(socket)
-        # The add-on question first (6.2 rule 2); the model's answer to the
-        # caller's reply changes nothing, so the read-back follows.
+        # The price line first, then the add-on question (6.2 rule 2); the
+        # model's answer to each of the caller's replies changes nothing, so
+        # the read-back follows.
+        price = json.loads(socket.recv(timeout=5))["token"]
+        assert price.startswith("Got it. The full detail for your sedan is ")
+        assert amount_words(14000) in price  # the sample price loaded at startup
+        _answer(socket, price, "Sounds good.")
         question = json.loads(socket.recv(timeout=5))["token"]
-        assert question.startswith("Got it, the ") and " We also offer " in question
-        for frame in (
-            {"type": "info", "name": "tokensPlayed", "value": question},
-            {"type": "info", "name": "agentSpeaking", "value": "off"},
-            {"type": "prompt", "voicePrompt": "No, that's all.", "lang": "en-US", "last": True},
-        ):
-            socket.send(json.dumps(frame))
+        assert question.startswith("We also have a few extras that go with the full detail: ")
+        _answer(socket, question, "No, that's all.")
         read_back = json.loads(socket.recv(timeout=5))["token"]
     assert read_back.startswith("Here is your quote.")
     assert amount_words(14000) in read_back  # the sample price loaded at startup

@@ -49,16 +49,14 @@ NOTED = "THINK-MARK-2 answer briefly."
 SPOKEN_REPLY = "Happy to help REPLY-MARK-1."
 UNSPOKEN_REPLY = "REPLY-MARK-2 I have set that."
 ASK_VEHICLE = "What kind of vehicle do you have?"
-ASK_ADD_ONS = (
-    "Got it, the full detail for your SUV. We also offer pet hair removal, engine bay "
-    "cleaning, headlight restoration, clay bar and wax, and odor treatment. Would you like "
-    "to add any of those?"
+PRICE_LINE = (
+    "Got it. The full detail for your SUV is one hundred seventy dollars. How does that sound?"
 )
 READ_BACK = (
     "Here is your quote. Full detail for your SUV, one hundred seventy dollars. Pet hair "
     "removal, forty dollars. Your total is two hundred ten dollars. Does that sound right?"
 )
-HEARD = [FIXED_LINES.one_moment, SPOKEN_REPLY, ASK_VEHICLE, ASK_ADD_ONS, READ_BACK]
+HEARD = [FIXED_LINES.one_moment, SPOKEN_REPLY, ASK_VEHICLE, PRICE_LINE, READ_BACK]
 MARKERS = ["CALLER-MARK", "THINK-MARK", "REPLY-MARK"]
 
 
@@ -156,7 +154,7 @@ def test_on_the_log_holds_each_utterance_each_line_sent_and_each_answer(menu, ca
         # Beside an accepted change the reply is not spoken (revision 29): it
         # has its record, and no agent line of the model-reply kind follows.
         f"turn 2 attempt 1 model reply text: {UNSPOKEN_REPLY}",
-        f"agent line (ask_add_ons): {ASK_ADD_ONS}",
+        f"agent line (price_line): {PRICE_LINE}",
         f"turn 3 caller said: {SAID[2]}",
         "turn 3 attempt 1 model answer: no reply text",
         f"agent line (read_back): {READ_BACK}",

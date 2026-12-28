@@ -85,9 +85,10 @@ class Turn:
 
 SUV = Turn("An SUV.", [SetVehicleClass("suv")], "Got it, an SUV. Which package would you like?")
 FULL = Turn("The full detail.", [SetPackage("full")])
-# The caller's answer to the add-on question, which takes the first read-back's
-# place (6.2 rule 2). Every history that reaches a read-back holds it, as a live
-# call does (section 12 item 19 (f)).
+# The caller's answers to the price line and to the add-on question, which come
+# before the first read-back (6.2 rule 2). Every history that reaches a
+# read-back holds both, as a live call does (section 12 items 19 (f), 32 (a)).
+PRICE_OK = Turn("Sounds good.", [])
 NO_ADD_ONS = Turn("No, that's all.", [])
 # A price-only answer to the add-on question: the follow-up is spoken after it
 # (6.2 rule 2).
@@ -113,7 +114,12 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     "price_question": ((SUV,), "How much does the clay bar and wax add?"),
     "off_menu": ((SUV,), "Do you do ceramic coating?"),
     "confirm_read_back": (
-        (SUV, Turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")]), NO_ADD_ONS),
+        (
+            SUV,
+            Turn("Full, with pet hair.", [SetPackage("full"), AddAddOn("pet_hair")]),
+            PRICE_OK,
+            NO_ADD_ONS,
+        ),
         "Yes, that's right.",
     ),
     # A confirm for a version that was never read is recorded with no
@@ -126,10 +132,13 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     # read-back heard in full except (f). The selection each must leave is
     # tested in test_model_recordings, written from the item.
     # (a) After the read-back of an SUV with the full detail.
-    "change_vehicle": ((SUV, FULL, NO_ADD_ONS), "Actually, it's a pickup truck, not an SUV."),
+    "change_vehicle": (
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS),
+        "Actually, it's a pickup truck, not an SUV.",
+    ),
     # (b) After the same read-back.
     "change_package": (
-        (SUV, FULL, NO_ADD_ONS),
+        (SUV, FULL, PRICE_OK, NO_ADD_ONS),
         "Actually, make that just the exterior detail instead.",
     ),
     # (c) After a read-back with two add-ons.
@@ -140,6 +149,7 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
                 "The full detail, with pet hair removal and the clay bar and wax.",
                 [SetPackage("full"), AddAddOn("pet_hair"), AddAddOn("clay_wax")],
             ),
+            PRICE_OK,
             NO_ADD_ONS,
         ),
         "Take off the clay bar and wax.",
@@ -157,13 +167,14 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
                     AddAddOn("odor_treatment"),
                 ],
             ),
+            PRICE_OK,
             NO_ADD_ONS,
         ),
         "Never mind the add-ons, just the full detail.",
     ),
     # (e) After a read-back, one utterance with two changes.
     "two_changes": (
-        (SUV, Turn("The interior detail.", [SetPackage("interior")]), NO_ADD_ONS),
+        (SUV, Turn("The interior detail.", [SetPackage("interior")]), PRICE_OK, NO_ADD_ONS),
         "Actually it's a van, and add pet hair removal.",
     ),
     # (f) Before a package is chosen, a correction of the vehicle class set.
@@ -184,6 +195,7 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
         (
             SUV,
             FULL,
+            PRICE_OK,
             NO_ADD_ONS,
             Turn("Actually, make it the exterior detail.", [SetPackage("exterior")], None, True),
         ),
@@ -193,15 +205,19 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
     "open_question": ((), "Hi, I'm looking to get my car detailed."),
     "asks_hours": ((), "What time do you open tomorrow?"),
     "asks_area": ((), "Do you come out to my area? I'm on the north side of town."),
-    # Item 19 (f): the package that completes the quote, and the add-on question's answers.
+    # Item 19 (f): the package that completes the quote, and the add-on question's
+    # answers, each after the price line's.
     "package_chosen": ((SUV,), "The full detail, please."),
-    "add_on_no": ((SUV, FULL), "No, that's all."),
-    "add_on_yes": ((SUV, FULL), "Yeah, add the pet hair removal."),
+    "add_on_no": ((SUV, FULL, PRICE_OK), "No, that's all."),
+    "add_on_yes": ((SUV, FULL, PRICE_OK), "Yeah, add the pet hair removal."),
     # Item 20 (b): price answers.
     "price_one": ((SUV,), "How much is the pet hair removal?"),
-    "price_add_ons": ((SUV, FULL), "How much are the add-ons?"),
+    "price_add_ons": ((SUV, FULL, PRICE_OK), "How much are the add-ons?"),
     # After the five price answers and the add-on follow-up.
-    "add_on_after_prices": ((SUV, FULL, ADD_ON_PRICES), "I'll take the odor treatment."),
+    "add_on_after_prices": (
+        (SUV, FULL, PRICE_OK, ADD_ON_PRICES),
+        "I'll take the odor treatment.",
+    ),
 }
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from phone_quote_agent.menu import load_menu, parse_menu
-from phone_quote_agent.model_view import AddOnsOffered, Reason, SelectionView
+from phone_quote_agent.model_view import AddOnsOffered, PriceLineSpoken, Reason, SelectionView
 from phone_quote_agent.money_shape import is_money_shaped
 from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import quote
@@ -20,6 +20,7 @@ from phone_quote_agent.session import (
     DeclineOffMenu,
     EndCall,
     Lines,
+    PriceLine,
     ProposalResult,
     RequestHandoff,
     RequestModel,
@@ -158,12 +159,23 @@ def call(menu):
     return Call(menu)
 
 
-def _to_add_on_question(call) -> Say:
+def _to_price_line(call) -> Say:
     """Opening heard, caller picks a vehicle and a package: the quote is complete
-    for the first time, so the add-on question is sent in the read-back's place."""
+    for the first time, so the price line is sent in the read-back's place."""
     call.hear(OPENING)
     call.say("A sedan, full detail.")
     out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
+    say = call.last_say()
+    assert say.kind is SpeechKind.PRICE_LINE and say in out
+    return say
+
+
+def _to_add_on_question(call) -> Say:
+    """The price line heard and answered with no change: the add-on question
+    is sent in the read-back's place."""
+    call.hear(_to_price_line(call).text)
+    call.say("Sounds good.")
+    out = call.model([])
     say = call.last_say()
     assert say.kind is SpeechKind.ASK_ADD_ONS and say in out
     return say
@@ -239,6 +251,9 @@ def test_read_back_names_the_vehicle_by_its_label_not_its_id(call):
     call.hear(OPENING)
     call.say("An SUV, full detail.")
     call.model([SetVehicleClass("suv"), SetPackage("full")])
+    call.hear(call.last_say().text)  # the price line
+    call.say("Sounds good.")
+    call.model([])
     call.hear(call.last_say().text)  # the add-on question
     call.say("No, that's all.")
     call.model([])
@@ -482,20 +497,33 @@ def test_a_promotion_resets_the_failure_count(call):
 
 
 def test_read_back_due_while_other_speech_plays_waits_for_its_off(call):
-    # The add-on question takes the first read-back's place, under the same
-    # conditions of rule 2: it waits for the reply's off too.
+    # The price line and the add-on question each take the first read-back's
+    # place, under the same conditions of rule 2: each waits for the off of
+    # the speech before it.
     call.hear(OPENING)
     call.say("A sedan, full detail.")
     # The response completes the quote, so its reply text is not spoken (6.3);
-    # the price answer is the speech the add-on question waits behind.
+    # the price answer is the speech the price line waits behind.
     out = call.model(
         [SetVehicleClass("sedan"), SetPackage("full"), SayPrice("pet_hair")], reply="Got it."
     )
     assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.PRICE]
     assert call.played(call.last_say().text) == []  # the stretch has not ended
+    assert call.says(SpeechKind.PRICE_LINE) == []
+    out = call.agent_off()
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.PRICE_LINE]
+    assert call.session.price_line is PriceLine.ASKED
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    call.hear(call.last_say().text)
+    # The answer's reply plays before the add-on question, which waits for its off.
+    call.say("Sounds good.")
+    out = call.model([], reply="Great.")
+    assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.MODEL_REPLY]
+    assert call.played("Great.") == []
     assert call.says(SpeechKind.ASK_ADD_ONS) == []
     out = call.agent_off()
     assert [e.kind for e in out if isinstance(e, Say)] == [SpeechKind.ASK_ADD_ONS]
+    assert call.session.price_line is PriceLine.SETTLED
     assert call.session.add_on_offer is AddOnOffer.ASKED
     call.hear(call.last_say().text)
     # The answer's reply plays before the read-back, which waits for its off.
@@ -767,13 +795,16 @@ def test_an_unhashable_hand_off_reason_is_rejected(call, reason):
 
 # --- the add-on question (section 12 item 19) -----------------------------------------
 
-# Hand-copied from 6.2 rule 2 and the sample menu's add-on labels, in menu order.
-FIVE_ADD_ONS = (
-    "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
-    "clay bar and wax, and odor treatment. Would you like to add any of those?"
+# Hand-copied from 6.2 rule 2, "The price line" and "The add-on question"
+# (revision 33), with the sample menu's amounts for a sedan.
+PRICE_SEDAN_FULL = (
+    "Got it. The full detail for your sedan is one hundred forty dollars. How does that sound?"
 )
-# Hand-copied from 6.2 rule 2, "The acknowledgement" (revision 28).
-GOT_SEDAN_FULL = "Got it, the full detail for your sedan."
+EXTRAS_SEDAN_FULL = (
+    "We also have a few extras that go with the full detail: pet hair removal, "
+    "clay bar and wax, and odor treatment. Would you like to hear about any of those, "
+    "or keep it at one hundred forty dollars?"
+)
 FOLLOW_UP_MANY = "Would you like to add any of those?"
 FOLLOW_UP_ONE = "Would you like to add that?"
 
@@ -808,14 +839,76 @@ def _heard_question(call) -> Say:
 
 def test_a_complete_quote_hears_the_add_on_question_in_the_read_backs_place(call, menu):
     # 19 (a)
-    question = _to_add_on_question(call)
-    assert question.text == f"{GOT_SEDAN_FULL} {FIVE_ADD_ONS}"
+    price = _to_price_line(call)
+    assert price.text == PRICE_SEDAN_FULL
+    assert call.session.price_line is PriceLine.ASKED
+    assert call.session.add_on_offer is AddOnOffer.OPEN
+    assert call.session.view[-1] == PriceLineSpoken(SelectionView("sedan", "full", ()))
+    assert call.says(SpeechKind.ASK_ADD_ONS) == []
+    call.hear(price.text)
+    assert call.says(SpeechKind.ASK_ADD_ONS) == []  # it waits for the caller's answer
+    call.say("Sounds good.")
+    assert call.session.price_line is PriceLine.ASKED  # its result is still due
+    out = call.model([])
+    assert _kinds(out) == [SpeechKind.ASK_ADD_ONS]
+    assert call.last_say().text == EXTRAS_SEDAN_FULL
     assert call.says(SpeechKind.READ_BACK) == []
     assert call.session.pending_read_back is None
+    assert call.session.price_line is PriceLine.SETTLED
     assert call.session.add_on_offer is AddOnOffer.ASKED
-    assert call.session.view[-1] == AddOnsOffered(
-        tuple(item.id for item in menu.add_ons), SelectionView("sedan", "full", ())
-    )
+    # The offer list of the package, in its own order, not the menu's.
+    assert call.session.view[-1] == AddOnsOffered(menu.add_on_offers["full"])
+
+
+def _spoken_through(call, out):
+    """The kinds one response speaks, each line heard in full before the next."""
+    kinds = []
+    while says := [e for e in out if isinstance(e, Say)]:
+        kinds += [s.kind for s in says]
+        out = call.hear(says[-1].text)
+    return kinds
+
+
+@pytest.mark.parametrize(
+    ("proposals", "reply", "before"),
+    [
+        ([], "Glad to hear it.", [SpeechKind.MODEL_REPLY]),
+        ([], None, []),
+        ([Confirm(1)], None, []),
+        ([RequestHandoff("caller_asked")], None, [SpeechKind.NO_ONE_AVAILABLE]),
+        ([DeclineOffMenu()], None, [SpeechKind.OFF_MENU]),
+    ],
+    ids=["reply-that-asks-nothing", "nothing", "rejected-confirm", "caller-asked", "off-menu"],
+)
+def test_the_price_line_is_not_a_gate(call, proposals, reply, before):
+    """32 (b): whatever the answer to the price line, the add-on question is
+    next, and nothing is confirmed."""
+    price = _to_price_line(call)
+    call.hear(price.text)
+    call.say("Yes.")
+    sent = _spoken_through(call, call.model(proposals, reply))
+    assert sent == [*before, SpeechKind.ASK_ADD_ONS]
+    assert call.session.state is State.COLLECTING
+    assert call.session.price_line is PriceLine.SETTLED
+    assert call.session.add_on_offer is AddOnOffer.ASKED
+    assert call.session.snapshots == {}
+    assert call.says(SpeechKind.READ_BACK) == []
+
+
+def test_a_yes_to_the_add_on_question_confirms_nothing(call):
+    """Between the price line and the first read-back no quote has been read,
+    so a `confirm` there is rejected and the read-back is spoken."""
+    _heard_question(call)
+    call.say("Yes.")
+    reply = "Great, you're all set."
+    sent = _spoken_through(call, call.model([Confirm(call.session.version)], reply))
+    assert sent == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+    assert call.session.snapshots == {}
+    # The read-back has now been heard in full: only a yes after it confirms.
+    assert call.session.state is State.READ_BACK
+    call.say("Yes.")
+    call.model([Confirm(call.session.version)])
+    assert call.session.state is State.CONFIRMED
 
 
 def test_no_read_back_until_the_callers_next_turn_is_applied(call):
@@ -832,44 +925,76 @@ def test_no_read_back_until_the_callers_next_turn_is_applied(call):
 
 
 @pytest.mark.parametrize(
-    ("held", "text"),
+    ("held", "price", "offered", "question"),
     [
         (
             ["clay_wax"],
-            "Got it, the full detail for your sedan, with clay bar and wax. "
-            "We also offer pet hair removal, engine bay cleaning, headlight restoration, "
-            "and odor treatment. Would you like to add any of those?",
+            "Got it. The full detail for your sedan is one hundred forty dollars. "
+            "Clay bar and wax is sixty dollars. That's two hundred dollars so far. "
+            "How does that sound?",
+            ("pet_hair", "odor_treatment"),
+            "We also have a few extras that go with the full detail: pet hair removal "
+            "and odor treatment. Would you like to hear about any of those, or keep it "
+            "at two hundred dollars?",
         ),
         (
-            ["pet_hair", "engine_bay", "headlight_restoration", "clay_wax"],
-            "Got it, the full detail for your sedan, with pet hair removal, engine bay "
-            "cleaning, headlight restoration, and clay bar and wax. "
-            "We also offer odor treatment. Would you like to add that?",
+            # Engine bay cleaning is on no list for the full detail: it is
+            # priced and held all the same, and never offered.
+            ["pet_hair", "engine_bay", "clay_wax"],
+            "Got it. The full detail for your sedan is one hundred forty dollars. "
+            "Pet hair removal is thirty dollars. Engine bay cleaning is thirty five "
+            "dollars. Clay bar and wax is sixty dollars. That's two hundred sixty five "
+            "dollars so far. How does that sound?",
+            ("odor_treatment",),
+            "We also have one extra that goes with the full detail: odor treatment. "
+            "Would you like to hear about that, or keep it at two hundred sixty five "
+            "dollars?",
         ),
     ],
-    ids=["one-held", "four-held"],
+    ids=["one-held", "one-left"],
 )
-def test_the_question_names_only_the_add_ons_the_selection_does_not_hold(call, held, text):
-    # 19 (a)
+def test_the_question_names_only_the_listed_add_ons_the_selection_does_not_hold(
+    call, held, price, offered, question
+):
+    # 19 (a), 32 (a) and (c)
     call.hear(OPENING)
     call.say("A sedan, full detail, with some add-ons.")
     out = call.model([SetVehicleClass("sedan"), SetPackage("full"), *map(AddAddOn, held)])
+    assert _kinds(out) == [SpeechKind.PRICE_LINE]
+    assert call.last_say().text == price
+    in_menu_order = tuple(i.id for i in call.session._menu.add_ons if i.id in held)
+    assert call.session.view[-1] == PriceLineSpoken(SelectionView("sedan", "full", in_menu_order))
+    call.hear(price)
+    call.say("Okay.")
+    out = call.model([])
     assert _kinds(out) == [SpeechKind.ASK_ADD_ONS]
-    assert call.last_say().text == text
-    named = tuple(i for i in call.session._menu.add_on_ids() if i not in held)
-    assert set(call.session.view[-1].add_ons) == set(named)
-    assert call.session.view[-1].held == SelectionView("sedan", "full", tuple(held))
+    assert call.last_say().text == question
+    assert call.session.view[-1] == AddOnsOffered(offered)
 
 
-def test_a_selection_holding_every_add_on_gets_the_read_back_and_no_question(call, menu):
-    # 19 (a)
+def test_a_selection_holding_every_listed_add_on_gets_the_read_back_alone(call, menu):
+    # 19 (a), 32 (c): nothing is left to offer, so no price line comes before
+    # the read-back, which says every amount and asks.
     call.hear(OPENING)
-    call.say("A sedan, full detail, with everything.")
-    out = call.model(
-        [SetVehicleClass("sedan"), SetPackage("full"), *(AddAddOn(i.id) for i in menu.add_ons)]
-    )
+    call.say("A sedan, full detail, with the three extras.")
+    listed = menu.add_on_offers["full"]
+    out = call.model([SetVehicleClass("sedan"), SetPackage("full"), *map(AddAddOn, listed)])
     assert _kinds(out) == [SpeechKind.READ_BACK]
     assert call.session.add_on_offer is AddOnOffer.SETTLED
+    assert call.session.price_line is PriceLine.SETTLED
+
+
+def test_a_package_with_an_empty_offer_list_gets_the_read_back_alone(raw_menu):
+    # 32 (c): the menu has add-ons, and none goes with this package.
+    raw_menu["add_on_offers"]["full"] = []
+    call = Call(parse_menu(json.dumps(raw_menu)))
+    call.hear(OPENING)
+    call.say("A sedan, full detail.")
+    out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
+    assert _kinds(out) == [SpeechKind.READ_BACK]
+    assert call.says(SpeechKind.PRICE_LINE) == [] and call.says(SpeechKind.ASK_ADD_ONS) == []
+    assert call.session.add_on_offer is AddOnOffer.SETTLED
+    assert call.session.price_line is PriceLine.SETTLED
 
 
 def test_a_menu_with_no_add_ons_gets_no_question(raw_menu):
@@ -882,7 +1007,7 @@ def test_a_menu_with_no_add_ons_gets_no_question(raw_menu):
     call.say("A sedan, full detail.")
     out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
     assert _kinds(out) == [SpeechKind.READ_BACK]
-    assert call.says(SpeechKind.ASK_ADD_ONS) == []
+    assert call.says(SpeechKind.PRICE_LINE) == [] and call.says(SpeechKind.ASK_ADD_ONS) == []
 
 
 def test_a_turn_begun_by_an_interrupt_during_the_question_settles_it(call):
@@ -924,8 +1049,8 @@ def test_an_interrupt_that_abandons_the_answers_request_settles_it(call):
 
 
 def test_an_interrupt_before_the_question_leaves_the_offer_open(call):
-    # 19 (b): an interrupt that abandons a request settles only an asked
-    # offer. Before the question, the offer stays open and is asked later.
+    # 19 (b): an interrupt that abandons a request settles only a line that
+    # was asked. Before the price line, both stay open and are asked later.
     call.hear(OPENING)
     call.say("A sedan.")
     out = call.session.on_model_failure(call.session.turn, 1)
@@ -933,9 +1058,11 @@ def test_an_interrupt_before_the_question_leaves_the_offer_open(call):
     (wait,) = [e for e in out if isinstance(e, Say)]
     call.talk_over("A sedan, full detail.", heard=wait.text[:3])
     assert call.session.add_on_offer is AddOnOffer.OPEN
+    assert call.session.price_line is PriceLine.OPEN
     out = call.model([SetVehicleClass("sedan"), SetPackage("full")])
-    assert _kinds(out) == [SpeechKind.ASK_ADD_ONS]
-    assert call.session.add_on_offer is AddOnOffer.ASKED
+    assert _kinds(out) == [SpeechKind.PRICE_LINE]
+    assert call.session.price_line is PriceLine.ASKED
+    assert call.session.add_on_offer is AddOnOffer.OPEN
 
 
 def test_nothing_else_settles_the_offer(call):
@@ -965,18 +1092,23 @@ def test_the_question_is_asked_once_per_call(call):
 
 def test_the_question_and_the_follow_up_hold_no_amount(call):
     # 19 (d), 20 (e)
-    for text in (FIVE_ADD_ONS, FOLLOW_UP_MANY, FOLLOW_UP_ONE):
+    for text in (FOLLOW_UP_MANY, FOLLOW_UP_ONE):
         assert not is_money_shaped(text) and not any(ch.isdigit() for ch in text)
 
 
 def test_speech_recorded_by_kind_alone_must_be_a_fixed_line(call):
-    # The add-on question is recorded as its own event, so its note can name
-    # the add-ons; a fixed line is recorded by its kind.
+    # The add-on question and the price line are each recorded as their own
+    # event, so the note can name what was said; a fixed line is recorded by
+    # its kind.
     with pytest.raises(ValueError):
-        call.session._say(SpeechKind.ASK_ADD_ONS, "We also offer things.")
+        call.session._say(SpeechKind.ASK_ADD_ONS, "We also have things.")
     with pytest.raises(ValueError):
-        offered = AddOnsOffered((), SelectionView("sedan", "full", ()))
-        call.session._say(SpeechKind.ONE_MOMENT, "One moment.", offered)
+        call.session._say(SpeechKind.PRICE_LINE, "Got it.")
+    with pytest.raises(ValueError):
+        call.session._say(SpeechKind.ONE_MOMENT, "One moment.", AddOnsOffered(()))
+    with pytest.raises(ValueError):
+        spoken = PriceLineSpoken(SelectionView("sedan", "full", ()))
+        call.session._say(SpeechKind.ONE_MOMENT, "One moment.", spoken)
 
 
 # --- the add-on follow-up (section 12 item 20 (e)) ------------------------------------
@@ -1042,7 +1174,10 @@ def test_any_other_answer_settles_the_offer_with_no_follow_up(call, proposals):
     call.hear(OPENING)
     call.say("A sedan, full detail, engine bay cleaning.")
     call.model([SetVehicleClass("sedan"), SetPackage("full"), AddAddOn("engine_bay")])
-    call.hear(call.last_say().text)
+    call.hear(call.last_say().text)  # the price line
+    call.say("Okay.")
+    call.model([])
+    call.hear(call.last_say().text)  # the add-on question
     assert call.session.add_on_offer is AddOnOffer.ASKED
     call.say("Hmm.")
     kinds = _answer(call, proposals)

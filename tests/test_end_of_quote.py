@@ -24,6 +24,7 @@ from phone_quote_agent.session import (
     Confirm,
     DeclineOffMenu,
     EndCall,
+    PriceLine,
     RequestHandoff,
     RequestModel,
     Say,
@@ -91,8 +92,14 @@ class Call:
         self.turn([SetVehicleClass("suv")])
         return self
 
-    def at_add_on_question(self):
+    def at_price_line(self):
         self.turn([SetVehicleClass("suv"), SetPackage("exterior")])
+        assert self.session.price_line is PriceLine.ASKED
+        return self
+
+    def at_add_on_question(self):
+        self.at_price_line()
+        self.turn([])
         assert self.session.add_on_offer is AddOnOffer.ASKED
         return self
 
@@ -425,9 +432,11 @@ def test_a_change_beside_the_request_is_acknowledged_first():
     call = Call()
     says = call.turn([SetVehicleClass("suv"), RequestHandoff("caller_asked")])
     assert kinds(says) == [K.CHANGE_ACKNOWLEDGED, K.NO_ONE_AVAILABLE, K.ASK_PACKAGE]
-    # The call then goes on to a read-back and a confirmation as any call does.
-    call.turn([SetPackage("exterior")])
-    call.turn([])
+    # The call then goes on to a read-back and a confirmation as any call does:
+    # the price line, the add-on question, the read-back.
+    assert kinds(call.turn([SetPackage("exterior")])) == [K.PRICE_LINE]
+    assert kinds(call.turn([])) == [K.ASK_ADD_ONS]
+    assert kinds(call.turn([])) == [K.READ_BACK]
     version = call.session.version
     assert call.session.state is State.READ_BACK
     assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
