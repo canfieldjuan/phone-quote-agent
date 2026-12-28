@@ -1,0 +1,90 @@
+"""The caller's name for the vehicle: contract section 6.3, revision 34.
+
+The model may pass the year, make and model the caller said beside the vehicle
+class. `admit_name` is the one check that decides whether such a name is kept:
+it must be made of words the caller said in this call, so the model can choose
+among their words and cannot write a name. `read_back_name` is what the
+read-back says of a kept name, where no digit, hyphen or apostrophe is spoken.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from phone_quote_agent.amounts import AMOUNT_WORDS
+from phone_quote_agent.money_shape import is_money_shaped
+
+MAX_WORDS = 6
+# How many final prompts in a row a name's words may be spread over.
+MAX_PROMPTS = 2
+
+# `amount_words` writes "seventy five dollars and fifty cents", and "Chrysler
+# Town and Country" is a vehicle: "and" is admitted by name.
+_REFUSED_WORDS = AMOUNT_WORDS - {"and"}
+
+_LETTER = r"[^\W\d_]"
+# A word: letters, with apostrophes only between them, or a run of digits. So
+# a word ends where a letter meets a digit, and at every other character.
+_WORD = re.compile(rf"{_LETTER}+(?:'{_LETTER}+)*|[0-9]+")
+_YEAR = re.compile(r"(?:19|20)[0-9]{2}")
+_READ_BACK = re.compile(r"[A-Za-z]+(?: [A-Za-z]+)*")
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(text.replace("\u2019", "'").casefold())
+
+
+def _is_name_character(ch: str) -> bool:
+    return ch.isalpha() or ch in "0123456789 -'"
+
+
+def _joiners_stand_between(name: str) -> bool:
+    """Each hyphen or apostrophe has a letter or a digit on both sides."""
+    for at, ch in enumerate(name):
+        if ch in "-'":
+            around = name[at - 1 : at] + name[at + 1 : at + 2]
+            if len(around) != 2 or not all(c.isalpha() or c in "0123456789" for c in around):
+                return False
+    return True
+
+
+def _in_order(words: Sequence[str], heard: Sequence[str]) -> bool:
+    """`words` appear in `heard` in the same order; other words may lie between."""
+    rest = iter(heard)
+    return all(word in rest for word in words)
+
+
+def admit_name(name: str, prompts: Sequence[str]) -> str | None:
+    """The name as it is kept, or None when it is not used.
+
+    `prompts` are the final prompts of this call, oldest first.
+    """
+    kept = " ".join(name.split())
+    if not all(_is_name_character(ch) for ch in name):
+        return None
+    if not _joiners_stand_between(kept):
+        return None
+    words = _words(kept)
+    if not 1 <= len(words) <= MAX_WORDS:
+        return None
+    if is_money_shaped(kept) or any(word in _REFUSED_WORDS for word in words):
+        return None
+    heard = [_words(prompt) for prompt in prompts]
+    for first in range(len(heard)):
+        for count in range(1, MAX_PROMPTS + 1):
+            together = [word for prompt in heard[first : first + count] for word in prompt]
+            if _in_order(words, together):
+                return kept
+    return None
+
+
+def read_back_name(name: str) -> str | None:
+    """What the read-back says for a kept name, or None for the menu's label.
+
+    A year in front is left out; what is left is used when it holds only the
+    letters a to z and spaces.
+    """
+    first, _, rest = name.partition(" ")
+    spoken = rest if _YEAR.fullmatch(first) else name
+    return spoken if _READ_BACK.fullmatch(spoken) else None
