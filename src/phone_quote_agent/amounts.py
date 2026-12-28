@@ -35,7 +35,8 @@ _SCALES = ("", "thousand", "million", "billion")
 
 MAX_SPOKEN_CENTS = 1000 ** len(_SCALES) * 100 - 1
 
-# Every word `amount_words` can write, units and the joining "and" included.
+# Every word `amount_words` can write, units and the joining "and" included,
+# and "zero", which it never writes and which is a number word all the same.
 # A text that must hold no number from outside the quote is checked against it
 # (6.3, the caller's name for the vehicle).
 AMOUNT_WORDS = frozenset(
