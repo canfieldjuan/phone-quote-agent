@@ -168,6 +168,8 @@ def test_no_event_type_has_a_field_for_an_amount():
                 "int",
                 "str",
                 "bool",
+                # Whether a name was used, or none was sent: no amount.
+                "bool | None",
                 "Reason",
                 "RecordedProposal",
                 "SelectionView",

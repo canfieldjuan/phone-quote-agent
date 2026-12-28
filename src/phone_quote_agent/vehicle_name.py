@@ -79,6 +79,14 @@ def admit_name(name: str, prompts: Sequence[str]) -> str | None:
     return None
 
 
+def name_after(holds: str | None, admitted: str | None, *, class_changed: bool) -> str | None:
+    """The name the call holds after an accepted `set_vehicle_class` ("When it
+    is kept and when it goes"). A different class takes the name the proposal
+    brings, or none. The same class keeps the name unless it brings an
+    admitted one."""
+    return admitted if class_changed or admitted is not None else holds
+
+
 def read_back_name(name: str) -> str | None:
     """What the read-back says for a kept name, or None for the menu's label.
 

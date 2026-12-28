@@ -57,6 +57,7 @@ from phone_quote_agent.spoken_lines import (
     price_text,
     read_back_text,
 )
+from phone_quote_agent.vehicle_name import admit_name, name_after, read_back_name
 
 READ_BACK_FAILURE_LIMIT = 2
 MODEL_ATTEMPTS = 2  # the first request and one retry (section 7)
@@ -149,6 +150,8 @@ class Queued(NamedTuple):
 @dataclass(frozen=True, slots=True)
 class SetVehicleClass:
     id: object
+    # The year, make and model as the caller said them (6.3, revision 34).
+    spoken_name: object = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +223,7 @@ class ProposalResult:
     index: int
     accepted: bool
     reason: Reason
+    name_used: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,12 +278,14 @@ def _recorded_as(kind: SpeechKind) -> str:
 class _Plan:
     """What a response will do, read before any of it is applied, so that the
     order of its proposals does not matter (6.3, "Two proposals in one
-    response"). `vehicle_class`: the class the response leaves. `held_back`:
+    response"). `vehicle_class`: the class the response leaves, and
+    `vehicle_name` the caller's name for it that it leaves. `held_back`:
     the indexes of its `add_add_on` proposals that are held back. `asked`:
     the add-ons of the add-on price line it causes, each once, in the order
     of their proposals; empty when it causes none."""
 
     vehicle_class: str | None
+    vehicle_name: str | None
     held_back: frozenset[int]
     asked: tuple[str, ...]
 
@@ -333,6 +339,11 @@ class CallSession:
         # `add_on_price_question`: the add-ons of an add-on price line the
         # caller has not answered yet.
         self.priced: set[str] = set()
+        # 6.3, the caller's name for the vehicle (revision 34): words they
+        # said in this call, admitted by `admit_name`. It lives as long as
+        # the call and is in no snapshot.
+        self.vehicle_name: str | None = None
+        self._name_used: bool | None = None
         self.add_on_price_question: tuple[str, ...] = ()
         self._question_since_turn = 0
         self._question_repeated = False
@@ -497,9 +508,13 @@ class CallSession:
             # Recorded against the state this proposal is applied to, after the
             # ones before it in the response.
             recorded = self._recorded(proposal)
+            self._name_used = None
             was_accepted, reason = self._apply(proposal, lines, index, plan)
-            self._effects.append(ProposalResult(turn, index, was_accepted, reason))
-            self.view.append(ProposalOutcome(turn, index, recorded, was_accepted, reason))
+            name_used = self._name_used
+            self._effects.append(ProposalResult(turn, index, was_accepted, reason, name_used))
+            self.view.append(
+                ProposalOutcome(turn, index, recorded, was_accepted, reason, name_used)
+            )
             if was_accepted:
                 accepted.append(recorded)
                 if reason is Reason.CHANGED and recorded.name in (
@@ -611,7 +626,9 @@ class CallSession:
             if changed and not self._form.selection.is_complete:
                 held = self._selection_view(self._form.selection)
                 sentence = change_acknowledgement(
-                    None if held.vehicle_class is None else self._menu.label(held.vehicle_class),
+                    None
+                    if held.vehicle_class is None
+                    else self._spoken_vehicle(held.vehicle_class, self.vehicle_name),
                     None if held.package is None else self._menu.label(held.package),
                     [self._menu.label(item_id) for item_id in held.add_ons],
                 )
@@ -695,9 +712,16 @@ class CallSession:
                 break  # nothing after a hand-off is applied
         before = self._form.selection
         form = copy.copy(self._form)
+        vehicle_name = self.vehicle_name
         for _, proposal in applied:
             if isinstance(proposal, SetVehicleClass):
-                form.set_vehicle_class(proposal.id)
+                outcome = form.set_vehicle_class(proposal.id)
+                if outcome is not Outcome.REJECTED:
+                    vehicle_name = name_after(
+                        vehicle_name,
+                        self._admitted(proposal.spoken_name),
+                        class_changed=outcome is Outcome.CHANGED,
+                    )
         vehicle_class = form.selection.vehicle_class
         priced = self.priced if vehicle_class == before.vehicle_class else set()
         add_on_ids = self._menu.add_on_ids()
@@ -736,7 +760,33 @@ class CallSession:
             for item_id, was_held_back in asked
             if was_held_back or (item_id not in before.add_ons and item_id not in after.add_ons)
         ]
-        return _Plan(vehicle_class, frozenset(held_back), tuple(dict.fromkeys(named)))
+        return _Plan(vehicle_class, vehicle_name, frozenset(held_back), tuple(dict.fromkeys(named)))
+
+    def _admitted(self, spoken_name: object) -> str | None:
+        """The name as it is kept, or None: 6.3's one admission check, against
+        the final prompts of this call."""
+        if type(spoken_name) is not str:
+            return None
+        prompts = [event.text for event in self.view if isinstance(event, CallerSpeech)]
+        return admit_name(spoken_name, prompts)
+
+    def _spoken_vehicle(self, vehicle_class: str, name: str | None) -> str:
+        """What stands in "your {...}" outside the read-back (6.3, "Where it
+        is spoken")."""
+        return name or self._menu.label(vehicle_class)
+
+    def _set_vehicle_class(self, item_id: object, spoken_name: object) -> tuple[bool, Reason]:
+        """A name never makes the proposal fail (6.4): the class is set as if
+        none had been sent, and the outcome says whether a name was used."""
+        outcome = self._form.set_vehicle_class(item_id)
+        if outcome is not Outcome.REJECTED:
+            admitted = self._admitted(spoken_name)
+            self.vehicle_name = name_after(
+                self.vehicle_name, admitted, class_changed=outcome is Outcome.CHANGED
+            )
+            if spoken_name is not None:
+                self._name_used = admitted is not None
+        return self._changed(outcome)
 
     def _add_on_price_line(self, add_ons: tuple[str, ...]) -> Queued:
         """The line as it is sent. Every amount is read from the quote now: a
@@ -828,8 +878,8 @@ class CallSession:
         if self.state is State.HANDOFF:
             return False, Reason.HANDING_OFF
         match proposal:
-            case SetVehicleClass(id=item_id):
-                return self._changed(self._form.set_vehicle_class(item_id))
+            case SetVehicleClass(id=item_id, spoken_name=spoken_name):
+                return self._set_vehicle_class(item_id, spoken_name)
             case SetPackage(id=item_id):
                 return self._changed(self._form.set_package(item_id))
             case AddAddOn(id=item_id):
@@ -915,7 +965,7 @@ class CallSession:
             return True, Reason.PRICE_ANSWER
         text = price_text(
             self._menu.label(item),
-            self._menu.label(vehicle_class),
+            self._spoken_vehicle(vehicle_class, plan.vehicle_name),
             item_price(item, vehicle_class, self._menu),
         )
         lines.append(Queued(SpeechKind.PRICE, text, PriceSpoken(item, vehicle_class)))
@@ -1067,7 +1117,10 @@ class CallSession:
                     self.price_line = PriceLine.SETTLED
                 elif self.price_line is PriceLine.OPEN:
                     # Every amount is read from the quote when the line is sent.
-                    text = price_line(quote(selection, self._menu), vehicle_label)
+                    text = price_line(
+                        quote(selection, self._menu),
+                        self._spoken_vehicle(selection.vehicle_class, self.vehicle_name),
+                    )
                     held = self._selection_view(selection)
                     self._say(SpeechKind.PRICE_LINE, text, PriceLineSpoken(held))
                     self.price_line = PriceLine.ASKED
@@ -1084,7 +1137,10 @@ class CallSession:
             if self.add_on_offer is not AddOnOffer.SETTLED:
                 return
             version = self._form.version
-            text = read_back_text(quote(selection, self._menu), vehicle_label)
+            # A read-back must be reported played in full, so it says of the
+            # name only what the traces showed reported as sent (6.3).
+            in_read_back = read_back_name(self.vehicle_name) if self.vehicle_name else None
+            text = read_back_text(quote(selection, self._menu), in_read_back or vehicle_label)
             # The note states the selection the spoken read-back was priced from.
             self._say(
                 SpeechKind.READ_BACK, text, QuoteRead(version, self._selection_view(selection))
