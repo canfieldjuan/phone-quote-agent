@@ -43,6 +43,7 @@ from phone_quote_agent.model_view import (
     ItemView,
     MenuView,
     ModelReply,
+    NameAcknowledged,
     PriceLineSpoken,
     PriceSpoken,
     ProposalName,
@@ -109,10 +110,15 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
 
 UNNAMED_CALL_NOTE = "A tool call in your last reply named no tool you have, and was rejected: {}."
 
+# 6.3, a change of the caller's name for the vehicle alone. It says what they
+# heard and nothing of what the quote holds.
+NAME_ACKNOWLEDGED_NOTE = "You told them you had their vehicle as they said it."
+
 # 6.3, the caller's name for the vehicle: what the result of an accepted
-# `set_vehicle_class` adds when it brought a name. Fixed words; the name
-# itself is in the quote note, never in a tool result.
-NAME_USED_NOTE = "the name was used"
+# `set_vehicle_class` adds when the name it brought was not used. Fixed
+# words. They do not say the call holds no name, because a refused name for
+# the same class keeps the earlier one, and they do not ask for it again. A
+# name that was used adds nothing: the quote note carries it.
 NAME_NOT_USED_NOTE = "the name was not used: a name must be words they said"
 
 
@@ -296,6 +302,8 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 add("user", [_text(f"({_price_line(held, labels)})")])
             case ChangeAcknowledged(held=held):
                 add("user", [_text(f"({_change_acknowledged(held, labels)})")])
+            case NameAcknowledged():
+                add("user", [_text(f"({NAME_ACKNOWLEDGED_NOTE})")])
     if not messages or messages[-1]["role"] != "user":
         # A request is made for a caller turn, recorded before it is sent.
         raise ValueError("the view does not end with input for the model")
@@ -326,9 +334,8 @@ def _response(
         result: Block = {"type": "tool_result", "tool_use_id": call_id}
         if outcome.accepted:
             result["content"] = f"accepted: {outcome.reason.value}"
-            if outcome.name_used is not None:
-                note = NAME_USED_NOTE if outcome.name_used else NAME_NOT_USED_NOTE
-                result["content"] += f"; {note}"
+            if outcome.name_used is False:
+                result["content"] += f"; {NAME_NOT_USED_NOTE}"
         else:
             result["content"] = outcome.reason.value
             result["is_error"] = True

@@ -8,8 +8,8 @@ import pytest
 from test_end_of_quote import MENU, Call
 
 from phone_quote_agent.model_input import (
+    NAME_ACKNOWLEDGED_NOTE,
     NAME_NOT_USED_NOTE,
-    NAME_USED_NOTE,
     render,
     system_prompt,
 )
@@ -51,7 +51,8 @@ def quote_notes(rendered):
 @pytest.mark.parametrize(
     ("name", "result"),
     [
-        ("Grand Cherokee", f"accepted: changed; {NAME_USED_NOTE}"),
+        # A name that was used adds nothing: the quote note carries it.
+        ("Grand Cherokee", "accepted: changed"),
         ("Honda Civic", f"accepted: changed; {NAME_NOT_USED_NOTE}"),
         ("", f"accepted: changed; {NAME_NOT_USED_NOTE}"),
         (None, "accepted: changed"),
@@ -66,7 +67,6 @@ def test_the_tool_result_says_whether_the_name_was_used(name, result):
 
 
 def test_the_words_of_the_outcome_are_fixed_and_say_what_a_name_must_be():
-    assert NAME_USED_NOTE == "the name was used"
     assert NAME_NOT_USED_NOTE == "the name was not used: a name must be words they said"
 
 
@@ -75,10 +75,12 @@ def test_a_refused_name_beside_the_class_the_quote_holds_is_said_too():
     call.turn([SetVehicleClass("suv", "Grand Cherokee")], caller_text=JEEP)
     call.turn([SetVehicleClass("suv", "Honda Civic")], caller_text="Yes, an SUV.")
     shown = blocks(messages(call), "tool_result")
+    # It does not say the call holds no name: the earlier one is kept.
     assert [s["content"] for s in shown] == [
-        f"accepted: changed; {NAME_USED_NOTE}",
+        "accepted: changed",
         f"accepted: no_op; {NAME_NOT_USED_NOTE}",
     ]
+    assert call.session.vehicle_name == "Grand Cherokee"
 
 
 def test_a_rejected_proposal_says_nothing_about_its_name():
@@ -156,6 +158,26 @@ def test_every_other_note_names_the_vehicle_class_by_its_label_alone():
     assert any("You read the quote back" in note for note in others)
     assert any("SUV (id suv)" in note for note in others)
     assert not any("Cherokee" in note for note in others)
+
+
+# --- a change of the name alone ----------------------------------------------------------
+
+
+def test_the_note_for_a_change_of_the_name_alone_says_what_they_heard_and_no_more():
+    """After a read-back of a package and an add-on, "Got it, your Wagoneer."
+    says nothing of what the quote holds, and neither does its note."""
+    call = Call()
+    version = call.read_back()
+    call.turn([SetVehicleClass("suv", "Wagoneer")], caller_text="No, it's a Wagoneer.")
+    assert call.session.version == version
+    rendered = messages(call)
+    assert NAME_ACKNOWLEDGED_NOTE == "You told them you had their vehicle as they said it."
+    assert notes(rendered).count(f"({NAME_ACKNOWLEDGED_NOTE})") == 1
+    assert not any("You told them what their quote holds" in note for note in notes(rendered)[-4:])
+    # The name is in the quote note that follows, and in no other note.
+    assert '"Wagoneer"' in quote_notes(rendered)[-1]
+    others = [note for note in notes(rendered) if not note.startswith("(The quote now")]
+    assert not any("Wagoneer" in note for note in others)
 
 
 # --- what the model is told to send ------------------------------------------------------

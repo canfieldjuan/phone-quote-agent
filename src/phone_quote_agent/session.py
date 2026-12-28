@@ -23,6 +23,7 @@ from phone_quote_agent.model_view import (
     CurrentQuote,
     FixedLineSpoken,
     ModelReply,
+    NameAcknowledged,
     PriceLineSpoken,
     PriceSpoken,
     ProposalName,
@@ -223,7 +224,6 @@ class ProposalResult:
     index: int
     accepted: bool
     reason: Reason
-    name_used: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,10 +513,9 @@ class CallSession:
             recorded = self._recorded(proposal)
             self._name_used = None
             was_accepted, reason = self._apply(proposal, lines, index, plan)
-            name_used = self._name_used
-            self._effects.append(ProposalResult(turn, index, was_accepted, reason, name_used))
+            self._effects.append(ProposalResult(turn, index, was_accepted, reason))
             self.view.append(
-                ProposalOutcome(turn, index, recorded, was_accepted, reason, name_used)
+                ProposalOutcome(turn, index, recorded, was_accepted, reason, self._name_used)
             )
             if was_accepted:
                 accepted.append(recorded)
@@ -678,15 +677,15 @@ class CallSession:
                 # The price line and the read-back each name the vehicle, and
                 # acknowledge the name when one is the next speech of this
                 # response. Otherwise it is acknowledged first.
-                vehicle_class = self._form.selection.vehicle_class
-                assert vehicle_class is not None and self.vehicle_name is not None
+                assert self.vehicle_name is not None
                 self._queue.insert(
                     queued_before,
                     Queued(
                         SpeechKind.CHANGE_ACKNOWLEDGED,
                         change_acknowledgement(self.vehicle_name, None, []),
-                        # What the sentence said the quote holds: the vehicle.
-                        ChangeAcknowledged(SelectionView(vehicle_class, None, ())),
+                        # A marker of its own: the sentence said nothing of
+                        # what the quote holds, and the quote may be complete.
+                        NameAcknowledged(),
                     ),
                 )
             silent = len(self._queue) == queued_before

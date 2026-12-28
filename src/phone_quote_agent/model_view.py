@@ -182,6 +182,13 @@ class ChangeAcknowledged:
     held: SelectionView
 
 
+@dataclass(frozen=True, slots=True)
+class NameAcknowledged:
+    """The acknowledgement of a change of the caller's name for the vehicle
+    alone was sent (6.3, revision 34). It holds no name: the current-quote
+    note carries the name, and the sentence's wording is not here."""
+
+
 ViewEvent = (
     CallerSpeech
     | CurrentQuote
@@ -195,6 +202,7 @@ ViewEvent = (
     | PriceLineSpoken
     | AddOnPriceLineSpoken
     | ChangeAcknowledged
+    | NameAcknowledged
 )
 
 
