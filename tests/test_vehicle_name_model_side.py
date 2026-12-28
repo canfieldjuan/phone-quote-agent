@@ -191,4 +191,11 @@ def test_the_system_prompt_says_what_to_pass_as_the_name():
         'they used, and no other word, such as "my" or whose it is.'
     ) in prompt
     assert "A tool result says when a name was not used: a name must be words they said." in prompt
+    # The rule against setting a part again must not keep a later name back.
+    assert "never set again a part the quote already holds as they want it" in prompt
+    assert (
+        "Do this when the quote already has that vehicle class too: when they give or "
+        "correct the year, make or model later, call set_vehicle_class again with the same "
+        "id and the name."
+    ) in prompt
     assert not is_money_shaped(prompt)
