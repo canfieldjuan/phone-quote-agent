@@ -83,13 +83,15 @@ def _without_year(held: str) -> list[str]:
 def _with_new_year(kept: str, held: str) -> str | None:
     """ "A year alone, or a corrected year" (revision 35): the new year and
     then the held name without its year, when `kept` is a year alone or a year
-    followed by exactly those words, compared without case. None for any other
-    name, which is judged as a name is."""
+    followed by exactly those words. The two are compared word by word as
+    admission splits a name into words, so "F150" and "F-150" are the same
+    two words, and the result keeps the held name's own spelling. None for
+    any other name, which is judged as a name is."""
     year, *rest = kept.split(" ")
-    if not _YEAR.fullmatch(year):
+    if not _YEAR.fullmatch(year) or not _joiners_stand_between(kept):
         return None
     held_rest = _without_year(held)
-    if rest and [word.casefold() for word in rest] != [word.casefold() for word in held_rest]:
+    if rest and _words(" ".join(rest)) != _words(" ".join(held_rest)):
         return None
     return " ".join([year, *held_rest])
 
