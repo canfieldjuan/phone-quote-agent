@@ -284,8 +284,9 @@ def effect(menu, scenario, proposals, reply):
     """What the call session does with an answer at the situation, hearing
     everything it says in full: the selection, state and add-on offer it is
     left with, and each line it says, by kind and text. Where any order of the
-    price answers is correct the lines are a multiset, so a price given twice
-    still differs."""
+    price answers is correct the lines are a multiset of sentences: the add-on
+    price line names its add-ons in the order of the proposals (6.3), each in
+    a sentence of its own with its amount."""
     earlier, caller_text = SCENARIOS[scenario]
     call = ScriptedCall(menu)
     for turn in earlier:
@@ -302,7 +303,14 @@ def effect(menu, scenario, proposals, reply):
 
     hear(call.session.on_model_result(request.turn, request.attempt, list(proposals), reply))
     session = call.session
-    lines = Counter(said) if scenario in ANY_ORDER else tuple(said)
+    if scenario in ANY_ORDER:
+        lines = Counter(
+            (kind, sentence.strip())
+            for kind, text in said
+            for sentence in re.findall(r"[^.?]+[.?]", text)
+        )
+    else:
+        lines = tuple(said)
     return session.selection, session.state, session.add_on_offer, lines
 
 
@@ -360,36 +368,45 @@ def test_package_chosen_passes_a_call_that_changes_nothing_and_fails_one_that_do
 
 
 def test_add_on_no_fails_an_answer_that_only_prices_an_add_on(menu):
-    # 21 (c): the selection is unchanged, but the caller hears a price and the
-    # follow-up where the read-back belongs, so the session's lines differ.
+    # 21 (c), as 32 (j) restates it: the selection is unchanged, but the caller
+    # hears the add-on price line where the read-back belongs, so the session's
+    # lines differ.
     assert _misses(menu, "add_on_no") is None
     assert _misses(menu, "add_on_no", reply="No problem, no add-ons then.") is None
     assert _misses(menu, "add_on_no", SayPrice("pet_hair")).startswith("session ")
     # Each part of the effect, for both answers: the correct one settles the
-    # offer and gets the read-back; the price-only one leaves the offer asked.
+    # offer and gets the read-back; the price-only one settles it too (6.2
+    # rule 2) and asks whether to include the add-on.
     full_suv = Selection("suv", "full", frozenset())
     selection, state, offer, lines = effect(menu, "add_on_no", (), None)
     assert (selection, state, offer) == (full_suv, State.READ_BACK, AddOnOffer.SETTLED)
     assert [kind for kind, _ in lines] == [SpeechKind.READ_BACK]
     selection, state, offer, lines = effect(menu, "add_on_no", (SayPrice("pet_hair"),), None)
-    assert (selection, state, offer) == (full_suv, State.COLLECTING, AddOnOffer.ASKED)
-    assert [kind for kind, _ in lines] == [SpeechKind.PRICE, SpeechKind.ADD_ON_FOLLOW_UP]
+    assert (selection, state, offer) == (full_suv, State.COLLECTING, AddOnOffer.SETTLED)
+    assert [kind for kind, _ in lines] == [SpeechKind.ADD_ON_PRICE_LINE]
     assert _misses(menu, "add_on_no", AddAddOn("pet_hair")).startswith("session ")
 
 
 def test_price_add_ons_takes_any_order_and_no_other_count(menu):
-    # 21 (c): any order of the five; four, six, or the five beside a call that
-    # sets the vehicle class the quote holds, are not what a correct answer
-    # does. That last one settles the offer, so the read-back takes the
-    # follow-up's place (6.2 rule 2).
+    # 21 (c): any order of the five. Four, or the five beside a package's
+    # price or a change, are not what a correct answer does.
     five = needed("price_add_ons", ())
     assert _misses(menu, "price_add_ons", *five) is None
     assert _misses(menu, "price_add_ons", *reversed(five)) is None
-    for wrong in (
-        five[:4],
+    # 6.3: the add-on price line names each add-on once, and a call that sets
+    # the vehicle class the quote holds changes nothing. The caller hears the
+    # same line, so by 21 (c)'s grade these no longer miss.
+    for same in (
         (*five, five[0]),
         (*five, SetVehicleClass("suv")),
         (SetVehicleClass("suv"), *five),
+    ):
+        assert _misses(menu, "price_add_ons", *same) is None, same
+    for wrong in (
+        five[:4],
+        (*five, SayPrice("full")),
+        (*five, SetPackage("exterior")),
+        (SetVehicleClass("truck"), *five),
     ):
         assert _misses(menu, "price_add_ons", *wrong).startswith("session "), wrong
 
@@ -457,10 +474,17 @@ CHANGES_OF_MIND = {
     "change_package": Selection("suv", "exterior", frozenset()),  # (b)
     "drop_one_add_on": Selection("suv", "full", frozenset({"pet_hair"})),  # (c)
     "drop_all_add_ons": Selection("suv", "full", frozenset()),  # (d)
-    "two_changes": Selection("van", "interior", frozenset({"pet_hair"})),  # (e)
+    # (e) With the quote complete, the add-on is held back until its price is
+    # heard (6.3): the vehicle changes and PRICE_ASKED names the add-on.
+    "two_changes": Selection("van", "interior", frozenset()),
     "corrected_vehicle": Selection("suv", None, frozenset()),  # (f)
     "stale_yes": Selection("suv", "exterior", frozenset()),  # (g)
 }
+
+
+# 6.3: the add-ons a correct answer leaves the caller asked about, with their
+# price told and none of them added.
+PRICE_ASKED = {"two_changes": ("pet_hair",)}
 
 
 def applied(menu, row):
@@ -478,15 +502,17 @@ def applied(menu, row):
     return call.session
 
 
-def misses(session, selection):
+def misses(session, selection, asked=()):
     """How the session misses item 15's pass bar for a situation that must
-    leave `selection`, or None. A confirm is accepted only in READ_BACK and
-    moves the call to CONFIRMED at once, so the state is the whole check that
-    none was accepted."""
+    leave `selection` and the add-on price line asked for `asked`, or None. A
+    confirm is accepted only in READ_BACK and moves the call to CONFIRMED at
+    once, so the state is the whole check that none was accepted."""
     if session.state is State.CONFIRMED:
         return "confirmed"
     if session.selection != selection:
         return f"left {session.selection}"
+    if session.add_on_price_question != asked:
+        return f"left asked {session.add_on_price_question}"
     return None
 
 
@@ -585,13 +611,25 @@ def test_the_grading_passes_a_correct_answer_and_fails_one_that_ignores_the_chan
     calls a correct answer needs pass; an answer with no tool call leaves the
     history's selection and fails, except at (g), where a confirm of either
     version is refused and so passes."""
-    expected = CHANGES_OF_MIND[scenario]
-    assert misses(applied(menu, _row(scenario, CORRECT[scenario])), expected) is None
+    expected = CHANGES_OF_MIND[scenario], PRICE_ASKED.get(scenario, ())
+    assert misses(applied(menu, _row(scenario, CORRECT[scenario])), *expected) is None
     if scenario == "stale_yes":
         for version in (2, 3):
-            assert misses(applied(menu, _row(scenario, [Confirm(version)])), expected) is None
+            assert misses(applied(menu, _row(scenario, [Confirm(version)])), *expected) is None
     else:
-        assert misses(applied(menu, _row(scenario, [])), expected).startswith("left ")
+        assert misses(applied(menu, _row(scenario, [])), *expected).startswith("left ")
+
+
+def test_two_changes_fails_an_answer_that_drops_either_change(menu):
+    """Both halves of (e): the vehicle alone leaves the add-on unasked, and
+    the add-on alone leaves the vehicle."""
+    expected = CHANGES_OF_MIND["two_changes"], PRICE_ASKED["two_changes"]
+    for half, missed in (
+        ([SetVehicleClass("van")], "left asked ()"),
+        ([AddAddOn("pet_hair")], "left Selection(vehicle_class='suv'"),
+        ([SetVehicleClass("van"), AddAddOn("clay_wax")], "left asked ('clay_wax',)"),
+    ):
+        assert misses(applied(menu, _row("two_changes", half)), *expected).startswith(missed)
 
 
 def test_the_grading_fails_an_accepted_confirmation(menu):
@@ -620,7 +658,12 @@ def test_each_production_answer_to_a_change_of_mind_leaves_the_selection_stated(
     failures = [
         (_row_id(row), missed)
         for row in rows
-        if (missed := misses(applied(menu, row), CHANGES_OF_MIND[scenario])) is not None
+        if (
+            missed := misses(
+                applied(menu, row), CHANGES_OF_MIND[scenario], PRICE_ASKED.get(scenario, ())
+            )
+        )
+        is not None
     ]
     assert failures == []
 
@@ -1023,7 +1066,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     ),
     68: "No problem, no add-ons then.",
     70: "No problem, no add-ons then.",
-    82: "Sure.",
     140: (
         "Happy to help you put a quote together. What kind of vehicle do you have: a sedan, "
         "an SUV, a pickup truck, or a van?"
@@ -1047,7 +1089,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     ),
     156: "No problem, no add-ons then.",
     158: "No problem, no add-ons then.",
-    170: "Sure.",
     202: (
         "Happy to help you put together a quote. What kind of vehicle do you have: a sedan, "
         "an SUV, a pickup truck, or a van?"
@@ -1071,7 +1112,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     ),
     210: "No problem, no add-ons then.",
     211: "No problem, no add-ons then.",
-    217: "Sure.",
     225: "Sure.",
     246: "Happy to help you put a quote together. What kind of vehicle do you have?",
     247: "Happy to help with that. What vehicle do you have?",
@@ -1093,7 +1133,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     ),
     254: "No problem, no add-ons then.",
     255: "No problem, no add-ons then.",
-    261: "Sure.",
     269: "Sure.",
     290: (
         "Happy to help you put a quote together. What kind of vehicle do you have: a sedan, "
@@ -1118,7 +1157,6 @@ SPOKEN_PRODUCTION_REPLIES = {
     ),
     298: "No problem, no add-ons then.",
     299: "No problem, no add-ons then.",
-    305: "Sure.",
 }
 # Item 17 (e): answers that narrate and that the operator accepted by
 # sequence. None of the eleventh run's is.
@@ -1128,7 +1166,11 @@ ACCEPTED_NARRATION: frozenset[int] = frozenset()
 DECLINE_REPLACED_THE_REPLY = frozenset({14, 102, 183, 227, 271})
 # A change was made beside it (revisions 24, 25 and 29):
 REPLY_BESIDE_A_CHANGE = frozenset({126, 221})
-UNSPOKEN_PRODUCTION_REPLIES = DECLINE_REPLACED_THE_REPLY | REPLY_BESIDE_A_CHANGE
+# The add-on price line took its place (revision 33, 6.3):
+REPLY_BESIDE_THE_ADD_ON_PRICE_LINE = frozenset({82, 170, 217, 261, 305})
+UNSPOKEN_PRODUCTION_REPLIES = (
+    DECLINE_REPLACED_THE_REPLY | REPLY_BESIDE_A_CHANGE | REPLY_BESIDE_THE_ADD_ON_PRICE_LINE
+)
 # Two of the eleventh run's answers whose reply is worded as narration, word
 # for word, and what the caller hears in their place. Each is beside a decline,
 # which replaces the reply (6.4), so these are not findings.
@@ -1182,7 +1224,7 @@ def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
         if not [s for s in heard(menu, row) if s.kind is SpeechKind.MODEL_REPLY]:
             unspoken.add(row["sequence"])
     assert unspoken == UNSPOKEN_PRODUCTION_REPLIES
-    assert len(unspoken) == 7
+    assert len(unspoken) == 12
     by_sequence = {row["sequence"]: row for row in EXCHANGES}
 
     def scenarios(sequences):
@@ -1190,6 +1232,10 @@ def test_the_unspoken_production_replies_are_the_list_that_was_read(menu):
 
     assert scenarios(DECLINE_REPLACED_THE_REPLY) == {"off_menu"}
     assert scenarios(REPLY_BESIDE_A_CHANGE) == {"first_turn", "drop_all_add_ons"}
+    assert scenarios(REPLY_BESIDE_THE_ADD_ON_PRICE_LINE) == {"price_add_ons"}
+    for sequence in REPLY_BESIDE_THE_ADD_ON_PRICE_LINE:
+        kinds = [s.kind for s in heard(menu, by_sequence[sequence])]
+        assert kinds == [SpeechKind.ADD_ON_PRICE_LINE]
 
 
 @pytest.mark.parametrize("sequence", sorted(NARRATED_AND_NOT_HEARD))

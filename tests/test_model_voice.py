@@ -164,10 +164,6 @@ FIXED_LINE_NOTE_TEXT = {
     ),
     "confirm_question": "You asked them whether the quote they heard is right.",
     "all_set": "You told them they are all set and thanked them for calling.",
-    "add_on_follow_up": (
-        "You asked them whether they would like to add the add-on or add-ons "
-        "you just gave the price of."
-    ),
 }
 
 

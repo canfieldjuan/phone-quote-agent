@@ -10,13 +10,16 @@ from test_end_of_quote import MENU, Call, K, kinds
 
 from phone_quote_agent.fixed_lines import FIXED_LINES
 from phone_quote_agent.model_view import ModelReply, QuoteConfirmed, Reason
+from phone_quote_agent.quote_form import Selection
 from phone_quote_agent.session import (
+    AddAddOn,
     Confirm,
     DeclineOffMenu,
     RequestHandoff,
     Say,
     SayPrice,
     SetPackage,
+    SetVehicleClass,
     State,
 )
 from phone_quote_agent.spoken_lines import all_set_line, confirmation_line
@@ -167,7 +170,7 @@ def test_an_interrupt_that_abandons_the_answers_request_ends_the_hold():
         ([], EXPLAINS, [K.MODEL_REPLY]),
         ([RequestHandoff("caller_asked")], None, [K.NO_ONE_AVAILABLE]),
         ([DeclineOffMenu()], None, [K.OFF_MENU]),
-        ([SayPrice("clay_wax")], None, [K.PRICE]),
+        ([SayPrice("full")], None, [K.PRICE]),
         ([], None, []),
     ],
     ids=["reply-that-explains", "caller-asked", "off-menu", "price-answer", "nothing"],
@@ -270,7 +273,7 @@ def _two_questions_waiting(state):
     call = Call()
     version = call.read_back(None) if state is State.READ_BACK else call.confirmed()
     call.ask("How much is the clay bar?")
-    [price] = call.answer([SayPrice("clay_wax")])
+    [price] = call.answer([SayPrice("full")])
     call.ask("What does it do?")
     assert call.answer([], ASKS) == []
     call.ask("And the wax?")
@@ -318,7 +321,7 @@ def test_a_reply_that_asks_dropped_from_the_queue_holds_nothing():
     call = Call()
     version = call.read_back()
     call.ask("How much is pet hair?")
-    call.answer([SayPrice("pet_hair")])
+    call.answer([SayPrice("full")])
     call.ask("What is it?")
     assert call.answer([], ASKS) == []
     call._take(call.session.on_interrupt())  # the price answer and the reply are dropped
@@ -337,7 +340,7 @@ def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(r
     call = Call()
     version = call.read_back()
     call.ask("How much is pet hair?")
-    [price] = call.answer([SayPrice("pet_hair")])
+    [price] = call.answer([SayPrice("full")])
     call.ask("What is it?")
     assert call.answer([], ASKS) == []
     call.ask("Hmm.")  # begun before the model's question is sent
@@ -361,6 +364,35 @@ def test_an_older_turns_result_puts_no_confirm_question_on_the_models_question(r
     # The answer to the model's question ends the hold as before.
     assert heard(call.turn([Confirm(version)], ADDED)) == [CONFIRM_QUESTION]
     assert kinds(call.turn([Confirm(version)])) == [K.CONFIRMATION]
+
+
+def test_a_waiting_add_on_price_line_states_the_vehicle_it_is_sent_for():
+    """6.3, `priced`: an add-on counts as priced when its price for the
+    vehicle class the quote now holds was sent. A line still waiting when a
+    later response changes the class states the new class's amounts, and the
+    read-back waits for its answer."""
+    call = Call()
+    call.read_back(None)
+    call.ask("How much is the exterior?")
+    [price] = call.answer([SayPrice("exterior")])
+    call.ask("And add the clay bar.")
+    assert call.answer([AddAddOn("clay_wax")]) == []  # the line waits behind the price answer
+    call.ask("Sorry, it's a van.")
+    assert call.answer([SetVehicleClass("van")]) == []
+    assert call.session.priced == set() and call.session.add_on_price_question == ()
+    [line] = hear(call, price.text)
+    assert (line.kind, line.text) == (
+        K.ADD_ON_PRICE_LINE,
+        "Clay bar and wax is an additional ninety dollars, which would bring your total to "
+        "one hundred eighty dollars. Would you like me to include that?",
+    )
+    assert call.session.priced == {"clay_wax"}
+    assert call.session.add_on_price_question == ("clay_wax",)
+    assert hear(call, line.text) == []  # no read-back on top of its question
+    # A yes adds it at the price they heard.
+    [read] = call.turn([AddAddOn("clay_wax")])
+    assert read.kind is K.READ_BACK and "one hundred eighty dollars" in read.text
+    assert call.session.selection == Selection("van", "exterior", frozenset({"clay_wax"}))
 
 
 # --- which question was last ------------------------------------------------------------

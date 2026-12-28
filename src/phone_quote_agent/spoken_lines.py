@@ -112,10 +112,23 @@ def change_acknowledgement(
     return f"Got it, {main}, with {held}." if held else f"Got it, {main}."
 
 
-def add_on_follow_up(count: int) -> str:
-    """The question after add-on prices (6.2 rule 2, a price-only answer): about
-    the one add-on, or any of them."""
-    return "Would you like to add that?" if count == 1 else "Would you like to add any of those?"
+def add_on_price_line(add_ons: Sequence[tuple[str, int]], total_cents: int | None) -> str:
+    """The add-on price line (6.3, revision 33): what each add-on the caller
+    asked about would add, by menu label, before anything is added. For one,
+    the total the quote would come to with it, and whether to include it.
+    For several no total is said: the caller has not said which they want,
+    and the read-back states the total of what they pick."""
+    if total_cents is not None:
+        [(label, cents)] = add_ons
+        return (
+            f"{_sentence_start(label)} is an additional {amount_words(cents)}, which would "
+            f"bring your total to {amount_words(total_cents)}. Would you like me to include that?"
+        )
+    each = [
+        f"{_sentence_start(label)} is an additional {amount_words(cents)}."
+        for label, cents in add_ons
+    ]
+    return " ".join([*each, "Would you like to add any of those?"])
 
 
 def _one_of(labels: Sequence[str], conjunction: str) -> str:

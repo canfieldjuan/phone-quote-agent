@@ -52,11 +52,11 @@ ASK_VEHICLE = "What kind of vehicle do you have?"
 PRICE_LINE = (
     "Got it. The full detail for your SUV is one hundred seventy dollars. How does that sound?"
 )
-READ_BACK = (
-    "Here is your quote. Full detail for your SUV, one hundred seventy dollars. Pet hair "
-    "removal, forty dollars. Your total is two hundred ten dollars. Does that sound right?"
+ADD_ON_PRICE_LINE = (
+    "Pet hair removal is an additional forty dollars, which would bring your total to "
+    "two hundred ten dollars. Would you like me to include that?"
 )
-HEARD = [FIXED_LINES.one_moment, SPOKEN_REPLY, ASK_VEHICLE, PRICE_LINE, READ_BACK]
+HEARD = [FIXED_LINES.one_moment, SPOKEN_REPLY, ASK_VEHICLE, PRICE_LINE, ADD_ON_PRICE_LINE]
 MARKERS = ["CALLER-MARK", "THINK-MARK", "REPLY-MARK"]
 
 
@@ -157,7 +157,7 @@ def test_on_the_log_holds_each_utterance_each_line_sent_and_each_answer(menu, ca
         f"agent line (price_line): {PRICE_LINE}",
         f"turn 3 caller said: {SAID[2]}",
         "turn 3 attempt 1 model answer: no reply text",
-        f"agent line (read_back): {READ_BACK}",
+        f"agent line (add_on_price_line): {ADD_ON_PRICE_LINE}",
     ]
     held = "\n".join(messages(caplog))
     assert "THINK-MARK" not in held

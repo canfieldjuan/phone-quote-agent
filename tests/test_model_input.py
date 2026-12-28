@@ -682,6 +682,34 @@ def test_the_add_on_questions_note_names_each_add_on_offered_and_no_amount(call)
     assert not is_money_shaped(note) and not any(ch.isdigit() for ch in note)
 
 
+def test_the_add_on_price_lines_note_names_the_add_on_and_says_it_is_not_added(call):
+    # 6.3 (revision 33): the model is told what it asked, by label and menu
+    # id, with no amount, and that nothing was added.
+    call.turn("An SUV, exterior detail.", [SetVehicleClass("suv"), SetPackage("exterior")])
+    call.turn("Okay.", [])
+    call.turn("Add the clay bar.", [AddAddOn("clay_wax")])
+    request = call.ask("Hmm.")
+    one = (
+        "(You told them what the add-on clay bar and wax (id clay_wax) would add and what "
+        "their total would be with it, and asked whether to include it. It is not in their "
+        "quote.)"
+    )
+    assert one in _texts(call.messages()[-1])
+    call._heard(call.session.on_model_result(request.turn, request.attempt, [], None))
+    call.turn("And the headlights or the engine bay?", [
+        SayPrice("headlight_restoration"), SayPrice("engine_bay")
+    ])  # fmt: skip
+    call.ask("Hmm.")
+    several = (
+        "(You told them what each of the add-ons headlight restoration (id "
+        "headlight_restoration), engine bay cleaning (id engine_bay) would add, and asked "
+        "whether they would like to add any of them. None of them is in their quote.)"
+    )
+    assert several in _texts(call.messages()[-1])
+    for note in (one, several):
+        assert not is_money_shaped(note) and not any(ch.isdigit() for ch in note)
+
+
 def test_the_note_of_an_acknowledged_change_names_each_item_the_quote_holds(call):
     # 28 (c): the model as the one who spoke, and each item by label and menu id.
     call.turn("An SUV, with pet hair removal.", [SetVehicleClass("suv"), AddAddOn("pet_hair")])

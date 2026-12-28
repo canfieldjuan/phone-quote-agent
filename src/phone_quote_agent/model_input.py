@@ -34,6 +34,7 @@ from typing import Any
 
 from phone_quote_agent.model_tools import TOOLS
 from phone_quote_agent.model_view import (
+    AddOnPriceLineSpoken,
     AddOnsOffered,
     CallerSpeech,
     ChangeAcknowledged,
@@ -90,10 +91,6 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
     SpeechKind.ASK_PACKAGE.value: (
         "You asked them which package they want, naming each package on the menu, "
         "because a vehicle class is set and no package is."
-    ),
-    SpeechKind.ADD_ON_FOLLOW_UP.value: (
-        "You asked them whether they would like to add the add-on or add-ons "
-        "you just gave the price of."
     ),
     SpeechKind.NEUTRAL.value: (
         "A sentence of your reply spoke about money, so it was not said. You told "
@@ -266,6 +263,21 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 note = (
                     f"(You told them about the add-ons {named}, and asked whether they "
                     "would like to hear about any of them or keep their quote as it is.)"
+                )
+                add("user", [_text(note)])
+            case AddOnPriceLineSpoken(add_ons=(item_id,)):
+                note = (
+                    f"(You told them what the add-on {_named(item_id, labels)} would add and "
+                    "what their total would be with it, and asked whether to include it. "
+                    "It is not in their quote.)"
+                )
+                add("user", [_text(note)])
+            case AddOnPriceLineSpoken(add_ons=add_ons):
+                named = ", ".join(_named(item_id, labels) for item_id in add_ons)
+                note = (
+                    f"(You told them what each of the add-ons {named} would add, and asked "
+                    "whether they would like to add any of them. None of them is in their "
+                    "quote.)"
                 )
                 add("user", [_text(note)])
             case PriceLineSpoken(held=held):

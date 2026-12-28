@@ -29,6 +29,7 @@ class Reason(StrEnum):
     VERSION_NOT_CURRENT = "that version is not current"
     CALLER_BEGAN_EARLY = "they began speaking before the quote had been heard"
     ANOTHER_QUESTION = "they were answering another question, and the quote was not confirmed"
+    PRICE_TOLD_FIRST = "they were told its price first, and nothing was added"
     OFF_MENU_LINE = "off-menu line queued"
     NOT_PRICED_ITEM = "item is not a package or an add-on"
     ASKED_FOR_VEHICLE = "asked for the vehicle"
@@ -150,6 +151,15 @@ class AddOnsOffered:
 
 
 @dataclass(frozen=True, slots=True)
+class AddOnPriceLineSpoken:
+    """The add-on price line was sent (6.3, revision 33). `add_ons` are the
+    menu ids whose price it stated, in the order of the proposals that
+    caused it. No amount is recorded."""
+
+    add_ons: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PriceLineSpoken:
     """The price line was sent (6.2 rule 2, revision 33). `held` is the
     complete selection whose price it stated. No amount is recorded."""
@@ -177,6 +187,7 @@ ViewEvent = (
     | PriceSpoken
     | AddOnsOffered
     | PriceLineSpoken
+    | AddOnPriceLineSpoken
     | ChangeAcknowledged
 )
 
