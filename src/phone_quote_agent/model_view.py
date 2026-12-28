@@ -92,6 +92,9 @@ class ProposalOutcome:
     proposal: RecordedProposal
     accepted: bool
     reason: Reason
+    # 6.3, the caller's name for the vehicle: whether the name an accepted
+    # `set_vehicle_class` brought was used. None when it brought none.
+    name_used: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
