@@ -35,6 +35,45 @@ Revision 31a was accepted by the operator at `21abb1c` on 2026-12-23: "Yes
 I accept".
 Revision 32 was accepted by the operator at `c4654f2` on 2026-12-26: "I
 accept".
+Revision 34 was accepted by the operator at `5356c45` on 2026-12-27:
+"Yes, I accept". It makes the agent sound
+less like a form, and corrects four rules of revision 33 that the review
+of its code found. The operator's feedback on the test call of
+2026-12-26 names the larger problem: the agent understands the
+transaction and does not manage the conversation. He named a 2017 Jeep
+Grand Cherokee and heard "Got it, your SUV."; he said "4 detail" and
+heard the whole package list again.
+- The caller's name for the vehicle. The model may pass, with the
+  vehicle class, the caller's own words for the vehicle. The call
+  session keeps them only when they are words the caller said in this
+  call and state no money, and says "your Grand Cherokee" where it said
+  "your SUV". The snapshot and the text message keep the menu's label
+  (6.3, the caller's name for the vehicle).
+- "Did you mean a full detail?" A new proposal, `did_you_mean`, names
+  one package or add-on of the menu, and the call session asks whether
+  the caller meant it, in fixed words, in place of the next question
+  (6.3, 6.4).
+- The package question is the business's wording. The menu file may
+  hold it; the sample asks "Are you looking to have the inside cleaned,
+  the outside, or both?" (section 3).
+- An add-on's description opens its price line, so a caller who asks
+  about the clay bar hears what it is, what it adds and the new total
+  before anything is added (6.3). The menu's one `description` field is
+  used; there is no second field and no tool that reads descriptions
+  out.
+- New words for the vehicle question, for the price line after a change
+  of package, and for the read-back (6.3, the words of the lines).
+- Corrections to revision 33: a rejected `confirm` and the reply beside
+  it, the result of an older turn, a wait that was abandoned after a
+  confirmation, and an add-on price line that waits while the quote
+  changes (6.3).
+- Requests change: one tool and one argument are added, and sentences
+  of the system prompt. So this revision joins the one model run that
+  revision 33 and revision 32's part B wait for (section 12 item 33
+  (j)).
+- Not in this revision: giving a caller time to finish a thought, which
+  needs a trace plan of its own, and asking whether someone should call
+  them back, which needs the callback request.
 Revision 33 puts the price in front of each choice the caller makes. On
 the test call of 2026-12-26 the agent offered five add-ons before it had
 said any price, two of them for the inside of the car on an exterior
@@ -606,6 +645,19 @@ Shape:
   `odor_treatment`; `full` offers `pet_hair`, `clay_wax`,
   `odor_treatment`. The lists are the business's choice, as the prices
   are, and the model never sees them.
+- `package_question` (revision 34), optional: the words of the package
+  question (6.3, the next question). When the menu holds none, the
+  question names each package by its label, as before. Sample: "Are you
+  looking to have the inside cleaned, the outside, or both?" The model
+  matches the answer to a package with the descriptions it already
+  reads. It is the business's wording, as the labels are.
+- Since revision 34 an add-on's `description` is also spoken: it opens
+  the add-on price line for that add-on (6.3). So the sample add-on
+  descriptions are written as sentences a caller can hear, and each
+  ends with a full stop. Sample, for `clay_wax`: "Our clay bar
+  treatment comes with a hand wax. It lifts embedded grit out of the
+  paint and leaves it smooth and protected." A package's or a vehicle
+  class's description is still only read by the model.
 - `menu_version`: a hash of the parsed menu in a canonical form. It does not
   change with key order, whitespace or character escapes in the file. It does
   change with list order, because list order sets the order of quote lines.
@@ -629,6 +681,17 @@ Validation at startup:
 - no `label` or `description` is money-shaped (the predicate in 6.3). Labels
   reach the SMS and descriptions reach the model, so a price written into
   either would bypass I4 and I9;
+- `package_question`, when present, is one printable line of 1 to 160
+  characters whose first and last character is not a space, it ends
+  with a question mark, and it is not money-shaped. Digits are allowed:
+  a mismatch in a question that is not a read-back changes nothing in
+  the call (6.3, the caller's name for the vehicle), and the money test
+  is the one that guards prices;
+- every add-on's `description` ends with a full stop (revision 34). It
+  is spoken as a sentence in front of another, and a line's sentences
+  are joined as the traces show them reported (6.2a). A package's or a
+  vehicle class's description is not spoken, so nothing is added for
+  those;
 - every price is an integer in `1..10_000_000`;
 - no extra keys anywhere;
 - both price maps are total over their id lists;
@@ -883,6 +946,10 @@ quote's own: the read-back's or the confirm question; starts false;
      state goes to `COLLECTING` as 6.3 says, no snapshot is taken, and
      the read-back follows their answer. One line asks a question, not
      two.
+   - Since revision 34: no proposal of the same response is a
+     `did_you_mean` whose line is spoken (6.3). That line asks another
+     question after the `confirm`, so the yes that came with it is not
+     a yes to the quote.
    - The utterance it came from is **eligible**. An utterance is the caller
      activity between the previous final `prompt` (or the start of the call)
      and its own final `prompt`, or the point at which it is closed by
@@ -1399,7 +1466,11 @@ holds, and holds no amount. With the sample menu's labels:
   it."
 Add-ons are named in menu order and joined as the add-on question's
 acknowledgement joins them (6.2 rule 2). A vehicle class and a package
-together are a complete selection, which this sentence never follows.
+together are a complete selection, which this sentence follows in one
+case only, beside a `did_you_mean` line (revision 34, "Did you mean a
+full detail?"): "Got it, the exterior detail for your SUV.", and with
+add-ons "Got it, the exterior detail for your SUV, with pet hair
+removal."
 
 The sentence says what the quote holds and not what changed, as the add-on
 question's does. So a caller who corrects "sedan" to "SUV" hears "Got it,
@@ -1407,7 +1478,10 @@ your SUV.", the same words as a caller who names an SUV first.
 
 It is spoken nowhere else: not when the response changed nothing, not when
 the selection is complete, where the add-on question or the read-back
-acknowledges, and not when the response handed the call off.
+acknowledges, and not when the response handed the call off. Since
+revision 34 there is one exception to the second: a response whose
+`did_you_mean` line is spoken, since that line holds what would have
+acknowledged the change.
 
 The model's input gets a note of it in the model's voice (whose voice,
 below): that it told them what their quote holds, naming each item by its
@@ -1572,10 +1646,11 @@ like me to include that?"
 - **How it is answered.** `add_on_price_question` is emptied by the
   first of the three events that settle a line (6.2 rule 2), counted
   from when the add-on price line was sent, with two exceptions. A
-  model result whose spoken reply text asks the caller something leaves
-  it as it is: the caller asked "what does that do?", the model
-  explained and asked whether they want it, and their next yes is still
-  an answer about the add-on. And a model result that is a yes sent as
+  model result whose spoken reply text asks the caller something, or
+  whose `did_you_mean` line is spoken (revision 34), leaves it as it
+  is: the caller asked "what does that do?", the model explained and
+  asked whether they want it, and their next yes is still an answer
+  about the add-on. And a model result that is a yes sent as
   `confirm` leaves it as it is, once (a yes to another question,
   below). A vehicle class change empties it, with `priced`. Once it is
   empty, 6.2 rule 2 and the rule against silence say what is heard
@@ -1588,6 +1663,35 @@ like me to include that?"
   and label, and what the total would be, and asked whether to include
   it. The model view records the line as an event of its own, which
   carries the add-on ids and no amount.
+
+**A line that waits** (revision 34). The add-on price line is the last
+speech of its response, and earlier speech may still be playing, so it
+can wait before it is sent. The review of revision 33's code drove a
+call where it waited while a later answer changed the vehicle to a van:
+the caller heard the SUV's amounts and total, and their yes then added
+the add-on at the van's price.
+- The line is built in the step that sends it, as the price line and
+  the read-back are. It states the quote as it is then: the amounts for
+  the vehicle class the quote holds, and the total for its package and
+  add-ons. `priced` and `add_on_price_question` are filled when it is
+  sent, as before, so they are filled with what was said.
+- It is still spoken after such a change. The caller asked, and the
+  outcome already told the model they were told the price.
+- Two add-on price lines never wait together. When a response causes
+  the line while another still waits, the waiting one is taken out, and
+  the new line names its add-ons first and then the new ones, each
+  once. It is the last speech of the newer response. So the caller is
+  asked one question, and never hears the same sentence twice in a
+  row.
+- An add-on that is settled while its line waits is not asked about.
+  When a response adds or removes an add-on that a waiting line names,
+  the add-on is taken out of that line as the response is applied, and
+  the line is dropped when none is left. The review drove both: a
+  caller who withdrew the clay bar and was then asked whether to
+  include it, and a second line for an add-on the quote had come to
+  hold. A response that drops the line is then treated as if no line
+  had waited, so what 6.2 rule 2 and the rule against silence make due
+  is spoken for it.
 
 **A yes to another question** (revision 33). A "yes" confirms a quote
 only when the read-back's question, or the confirm question, was the
@@ -1694,6 +1798,40 @@ without the add-on.
   would be spoken with no question after it. It also covers a stale
   version, a version never read, and the plain early yes after a
   read-back with reply text beside it, which revision 32 left spoken.
+- **The reply beside any rejected `confirm`** (revision 34). The rule
+  above is not only `READ_BACK`'s. In every state, while the selection
+  is complete, a response whose `confirm` is rejected for any reason of
+  6.2 rule 5, with no accepted proposal that changes the quote, has its
+  reply text dropped. The review drove "Great, I've added it." spoken
+  in `COLLECTING` and in `CONFIRMED` behind an add-on price line that
+  still waited, with nothing added.
+- **A question that stands or waits comes first** (revision 34). The
+  confirm question of the two rules above is not spoken while `held` is
+  true, or while a reply that will hold, a `did_you_mean` line or an
+  add-on price line still waits to be sent. That question is the last
+  one put to the caller, and the quote is asked about again when it has
+  been answered.
+- **An older turn's result** (revision 34). While `held` is true or
+  `add_on_price_question` is not empty, or while speech that will set
+  one of them still waits to be sent, a model result for a turn whose
+  final `prompt` arrived before that question's last token was sent is
+  not the caller's answer to it. Its proposals are applied and their
+  own lines are spoken as usual, and a `confirm` in it is rejected
+  (above). The call session adds no question and no closing line for
+  it: not the confirm question, not the confirmation line, not the
+  all-set line and nothing that 6.2 rule 2 makes due. This is not the
+  silence of the rule below: the question is being spoken or is about
+  to be. Until this revision, in `CONFIRMED`, such a result put "You're
+  all set." after "Would you like me to include that?".
+- **After a wait that was abandoned, in `CONFIRMED`** (revision 34). A
+  hold ends, and the add-on price question is emptied, also when the
+  wait for the answering turn's model result ends with no result: by
+  the model-failure row of section 7, or by an `interrupt` that
+  abandons the request. No response was applied then, so nothing was
+  spoken for it. The next response applied in `CONFIRMED(v)` counts as
+  the one that ended the hold or emptied the question: where the
+  all-set line would be spoken for it, the confirmation line is. The
+  caller is still answering the other question, in other words.
 - **The all-set line after another question.** In `CONFIRMED(v)`, a
   response that ends a hold or empties the add-on price question, and
   for which the all-set line would be spoken (6.3, no silence), gets
@@ -1733,6 +1871,226 @@ the rules above, and these become false or are added:
 The sentences on what the model never tells the caller will be said
 next, on never stating an amount, and on `say_price` for one item or
 several named items stand.
+
+**How the agent sounds** (revision 34). Four things the caller hears
+change, and some words of the lines. None of them changes an amount, a
+snapshot or what a yes confirms.
+
+**The caller's name for the vehicle.** On the test call the caller said
+"I have a 2017 Jeep Cherokee... Grand Cherokee." and heard "Got it,
+your SUV." The menu's label is right for the price and wrong for the
+conversation.
+- `set_vehicle_class` takes an optional second argument, `spoken_name`:
+  the year, make and model as the caller said them. The call session
+  keeps it in `vehicle_name`, a field of the call that starts empty.
+- **Admission.** One named check at the call session decides whether a
+  name is kept. The model's schema says only that it is a string: the
+  test reads what the caller said in this call, which no schema can
+  state. A name is kept when all of these hold, and is otherwise not
+  used:
+  - it holds only letters, digits, spaces, hyphens and apostrophes,
+    and each hyphen or apostrophe stands between two letters or digits.
+    "-Tahoe", "Tahoe-" and "F--150" are not used;
+  - split into words at spaces, at hyphens and wherever a letter meets
+    a digit, it has one to six words. So "F150" and "F-150" are the
+    same two words;
+  - its words appear in the same order, compared without case, among
+    the words of one final `prompt` of this call, or of two final
+    prompts in a row taken as one text. The prompt is split the same
+    way, and every other character in it separates words. Words may lie
+    between them: "2017 Jeep Grand Cherokee" is admitted from "I have a
+    2017 Jeep Cherokee... Grand Cherokee.", and "Ford F-150" from "A
+    Ford, uh, F-150.";
+  - it is not money-shaped (the backstop's predicate, below), and none
+    of its words is a number word or a unit that `amount_words` writes
+    an amount with ("sixty", "hundred", "dollars"). That list is read
+    from the module that owns it. A template says the name beside an
+    amount, and "Tahoe for sixty" would put a number that is not from
+    the quote into a price sentence. The word "and" is admitted, by
+    name: `amount_words` writes "seventy five dollars and fifty cents",
+    and "Chrysler Town and Country" is a vehicle.
+  A name that is kept is kept with one space between its words and none
+  at its ends, however it was sent: "Grand  Cherokee " is kept as
+  "Grand Cherokee".
+  So the model can only choose among words the caller said. It cannot
+  write a name. A name in digits that the caller said, such as "Tahoe
+  60", is admitted: it is the caller's own word, and no price, snapshot
+  or text message reads the name.
+- **What a refused name changes.** Nothing else. The vehicle class is
+  set as if no name had been sent, and the outcome tells the model that
+  the name was not used and that a name must be words they said.
+- **When it is kept and when it goes.** A `set_vehicle_class` for a
+  different class replaces the name with the one it brings, or with
+  none. One for the class the quote already holds keeps the name when
+  it brings none, or none that is admitted, and replaces it when it
+  brings an admitted one. So a repeated call does not lose "Grand
+  Cherokee".
+- **Where it is spoken.** In place of the vehicle class's label in
+  "your {label}": in the acknowledgement of a change, the price line, a
+  price answer and the read-back. The need in the read-back is only
+  that no digit, hyphen or apostrophe is spoken there. So the read-back
+  leaves out a first word that is a year, four digits that begin with
+  19 or 20, and uses what is left when that holds only the letters a
+  to z, in either case, and spaces. Otherwise, and when nothing is
+  left, it says the menu's label. "2017 Jeep Grand Cherokee" is read
+  back as "your Jeep Grand Cherokee", and "F-150" as "your pickup
+  truck". The traces never showed how Twilio reports digits, hyphens
+  or apostrophes as played (6.2, "What the trace did not show"), and
+  the read-back is the one line where that matters:
+
+  | Line | What depends on it being reported played in full | Name with a digit, hyphen or apostrophe |
+  |---|---|---|
+  | Acknowledgement of a change | Nothing | Spoken |
+  | Price line | Nothing: it is `asked` when its last token is sent (6.2 rule 2) | Spoken |
+  | Price answer | Nothing: an add-on is priced when the answer is sent | Spoken |
+  | Read-back | It is promoted only when played in full, and two in a row that are not end the call (6.2a) | A year in front is left out and the rest spoken. With any other digit, a hyphen or an apostrophe, the menu's label is spoken |
+
+  A price answer in a response that also sets the vehicle class uses
+  the name that response leaves, as it uses the class it leaves.
+
+  A later revision lifts this once a trace shows such text reported as
+  it was sent. That trace belongs to the plan for giving callers time
+  to finish, which must hold a phrase with a year, one with a hyphen
+  and one with an apostrophe.
+- **Where it is not used.** The snapshot, the text message and the
+  model's quote note name the vehicle class by its menu label. They are
+  records of what was priced. The quote note adds the name after the
+  label, as words they used, so the model knows it.
+- **A change of the name alone** ("no, it's a Wagoneer") increments no
+  version: the price and the snapshot would be the same. The reply text
+  beside it is not spoken, as after any change. It is acknowledged by
+  the price line or the read-back when one is the next speech of that
+  response, since each names the vehicle, and otherwise by "Got it,
+  your Wagoneer." as the first speech of the response. In
+  `READ_BACK(v)` the confirm question follows as the last speech of
+  the response. Beside an accepted `confirm` of that response the
+  confirmation line follows it: "Got it, your Wagoneer." and then the
+  confirmation line. In `CONFIRMED(v)` nothing follows it: the
+  confirmed quote is the same.
+- The system prompt tells the model to pass the year, make and model
+  only, as they said them, and no other word: not "my", not "wife's".
+  "Your my wife's Tahoe" would pass the test above, so this is the
+  model's to get right, and a recorded situation checks it (section 12
+  item 33 (j)).
+- The name is the caller's speech. It lives as long as the call. It
+  reaches a log only inside a spoken line, and spoken lines are logged
+  only while the speech debug setting is on (section 11).
+
+**"Did you mean a full detail?"** The caller said "4 detail". The model
+wrote no reply, so the call session asked the next question, and they
+heard every package again. A reply of the model's that asks would have
+kept that list back, and the model could have asked in its own words;
+what it lacks is a way to ask that names a menu item and nothing else.
+- `did_you_mean(item)`, where `item` is the id of a package or an
+  add-on. The call session speaks "Did you mean {a or an} {label}?" for
+  a package and "Did you mean {label}?" for an add-on: "Did you mean a
+  full detail?", "Did you mean an exterior detail?", "Did you mean clay
+  bar and wax?". The article is "an" before a label whose first letter
+  is a, e, i, o or u, and "a" before any other.
+- Vehicle classes are left out. For an unclear vehicle the model's own
+  question ("Is that an SUV or a car?") is better, and it already
+  holds.
+- **Its place.** It is the last speech of its response, after the
+  acknowledgement of a change, a price answer, the off-menu line and
+  the no-one-available line. In `COLLECTING` with the quote incomplete
+  it takes the place of the next question, which is not asked for that
+  response: "Got it, your Grand Cherokee. Did you mean a full detail?"
+  The reply text beside it is not spoken and not recorded.
+- **It is a question that is not the quote's.** When its last token is
+  sent, `quote_asked` becomes false, and `held` becomes true in the
+  states where a reply that asks holds: `COLLECTING` with the quote
+  complete, `READ_BACK` and `CONFIRMED`. Everything "A yes to another
+  question" says of a reply of the model's that asks is said of this
+  line too: a `confirm` in the next response is rejected, what 6.2 rule
+  2 makes due waits, and the hold ends by the same three events. The
+  caller's yes is the model's to act on, with `set_package` or
+  `add_add_on`.
+- **With other proposals of the same response:**
+
+  | Beside it | What happens |
+  |---|---|
+  | An accepted `set_package`, when the line names a package | The line is not spoken: a package was chosen. Its outcome says it was not asked. When the line names an add-on it is spoken, as in "Any other accepted change": in "a full detail with the play bar" the package is set and the add-on is asked about |
+  | An accepted `add_add_on` or `remove_add_on` of the add-on it names | The line is not spoken: the response settled that item |
+  | A response that causes or repeats the add-on price line | The line is not spoken: that line is the last speech and asks its own question |
+  | A `confirm` | The `confirm` is rejected (6.2 rule 5), and the line is spoken |
+  | A second `did_you_mean` | The second is rejected |
+  | A hand-off for `cannot_understand` | The line is not spoken: the call is handed off |
+  | Any other accepted change | The change is applied, the acknowledgement of a change is the first speech of the response, and the line is the last. That holds with the quote complete too, where the acknowledgement is otherwise left to the price line or the read-back: this line holds both, so without it the change would not be heard. "It's a van, and 4 detail" with a complete quote is heard as "Got it, the exterior detail for your van. Did you mean a full detail?" |
+  | `say_price`, `decline_off_menu`, `request_handoff(caller_asked)` | That proposal's line first, then this one |
+
+- The model's input gets a note of it in the model's voice, and the
+  model view records it with its item.
+
+**The package question.** When the menu holds `package_question`
+(section 3), those words are the package question, wherever it is
+asked. When it holds none, the question names each package by its
+label, as before. The feedback asks for "the inside cleaned, the
+outside, or both" in place of three package names the caller has not
+heard yet.
+
+**An add-on's description opens its price line.** The add-on price line
+for one add-on is, since revision 34: "{description} That's an
+additional {amount}, which would bring your total to {total}. Would you
+like me to include that?" With the sample menu: "Our clay bar treatment
+comes with a hand wax. It lifts embedded grit out of the paint and
+leaves it smooth and protected. That's an additional seventy five
+dollars, which would bring your total to one hundred fifty dollars.
+Would you like me to include that?"
+- When the line is repeated after a yes sent as `confirm` (above), it
+  is spoken without the description, in revision 33's words: they have
+  just heard it.
+- The line for several add-ons is unchanged. Each description in turn
+  would make it too long to follow.
+- There is no tool that reads a description out. The model reads every
+  description and answers "what does that include?" in its own words;
+  the feedback asks for that freedom wherever no price, confirmation or
+  end of the call is at stake. "What does the clay bar do?" is a
+  recorded situation, and an answer there that invents something would
+  be the evidence for a tool.
+
+**The words of the lines.** Same data, same amounts through
+`amount_words`, new words:
+
+| Line | Until revision 34 | Since revision 34 |
+|---|---|---|
+| The vehicle question | "What kind of vehicle do you have?" | "What kind of vehicle are we working with?" |
+| The price line, when the package changed since a price line was last sent | "Got it. The exterior detail for your SUV is seventy five dollars. How does that sound?" | "Sure, we can do the exterior detail. For your SUV, that's seventy five dollars. How does that sound?" |
+| The read-back, no add-on | "Here is your quote. Exterior detail for your SUV, seventy five dollars. Your total is seventy five dollars. Does that sound right?" | "You have an exterior detail for your SUV. Your total is seventy five dollars. Does everything sound right?" |
+| The read-back, with add-ons | "Here is your quote. Exterior detail for your SUV, seventy five dollars. Clay bar and wax, seventy five dollars. Your total is one hundred fifty dollars. Does that sound right?" | "You have an exterior detail for your SUV for seventy five dollars, and clay bar and wax for another seventy five dollars. That brings your total to one hundred fifty dollars. Does everything sound right?" |
+
+- The "Sure, we can do" words are used when the package the quote
+  holds is not the one the last price line sent in this call named,
+  whether or not the vehicle class changed too. They are not used when
+  no price line has been sent yet, however often the package changed
+  before the quote was complete, or when only the vehicle class
+  changed: those keep revision 33's words. After a change of package,
+  add-ons the quote holds follow as before: each with its amount, then
+  the total so far.
+- The read-back with several add-ons names each with "for another" and
+  its amount, in menu order, with a comma after each and "and" before
+  the last: "... for one hundred seventy dollars, pet hair removal for
+  another forty dollars, and odor treatment for another fifty five
+  dollars." The package takes "a" or "an" by the rule of
+  `did_you_mean`.
+- The read-back says "You have" and not "You've got". It is the line a
+  mismatch can fail (6.2a), and no trace shows an apostrophe reported
+  as played. The same later trace settles it.
+- **Lists.** Where a line names two things joined by "and", and one of
+  them holds the word "and" itself, a comma goes before the joining
+  "and": "clay bar and wax, and odor treatment". Without it the caller
+  hears three things. Three or more already take commas.
+- Wherever this contract quotes one of these lines in its earlier
+  words, as an example or in an evidence item written before revision
+  34, it is read with the words above. Section 12 item 33 (k) lists the
+  evidence items that quote one.
+
+**The system prompt** changes with this revision as well. Added: that
+the model passes the caller's year, make and model with the vehicle
+class, in their words and no others; that when it is not sure which
+package or add-on they named, it calls `did_you_mean` for the one it
+thinks they meant, writes no reply beside it, and acts on their answer;
+and that it answers what an item includes from the menu's description,
+in its own words, stating no price.
 
 **No response is answered with silence** (revision 32). The test call's
 silence was one case of a wider gap: a response that speaks nothing, in
@@ -2196,6 +2554,15 @@ from the menu:
 - `request_handoff(reason)` with `reason` in `caller_asked`,
   `cannot_understand`
 
+Since revision 34 two things are added to the set:
+- `set_vehicle_class(id, spoken_name)`, where `spoken_name` is optional
+  text: the caller's year, make and model in their words. The call
+  session admits it or does not use it (6.3, the caller's name for the
+  vehicle). A name that is not used never makes the proposal fail.
+- `did_you_mean(item)`, where `item` is an enum of the menu's package
+  and add-on ids. The call session asks whether the caller meant that
+  item, in fixed words (6.3). It changes no part of the quote.
+
 The call session validates every proposal again against the menu and the
 state, whatever the schema guaranteed. A proposal that fails validation is
 rejected, the rejection is returned to the model as a tool error (or, for a
@@ -2572,6 +2939,13 @@ I10. A text is sent only for a version that is confirmed and current, with
 | The first read-back waits for the caller's answer to the add-on question (6.2 rule 2) | One more turn before the caller hears the total | A total read before the caller can answer would be the total of a quote they may be about to change |
 | The model calls a tool only for what the caller has just asked for (6.3, revision 22) | A part the model believes is wrong stays as it is until the caller says so | In the fifth recorded model run an extra call added an add-on the caller never asked for, and the read-back would have stated it. The call session cannot tell an extra call from a wanted one, because both are valid menu ids |
 | Until revision 33: the model asks nothing in the reply that the add-on question follows, or in its reply to the caller's answer to that question, and never says what will be said for it next (6.3, revision 22). Since revision 33 the first two parts are dropped: the call session holds everything that 6.2 rule 2 makes due for a turn after a reply that asks something (6.3, "A yes to another question"), so the restriction on the model is not needed. That the model never says what will be said next stays | A question the model would have asked there waits for the caller's next turn | The add-on question or the read-back is spoken right after that reply, so a question in it would put two questions to the caller at once. Saying what comes next tells the caller how the call works, which the operator asked the agent not to do for prices (revision 21), and it can be wrong about what follows. Until revision 33 the example was a price-only answer, which got prices and a follow-up; the follow-up is retired (6.2 rule 2) |
+| The caller's name for the vehicle is used only when its words are words they said in this call, in order, and it has at most six words and only letters, digits, spaces, hyphens and apostrophes (6.3, revision 34) | A name the model corrected ("Cherokee" for a transcribed "Cherokey"), a longer name, or one with another character is not used, and the caller hears the menu's label | The name is spoken inside price sentences. Limited to the caller's own words, the model cannot write anything into them. Six words cover a year, a make and a model of up to four words |
+| A name that is money-shaped or holds a number word or a unit that amounts are written with is not used; "and" is admitted (6.3, revision 34) | "Model three" or "F one fifty" said in words is not used, and the caller hears the menu's label. Digits pass, so "Tahoe 60" is spoken | I1, I9: every number word in a price sentence comes from the quote. A year or a model number is transcribed in digits far more often than in words, so the cost falls on few names |
+| The read-back leaves out a year in front of the name, and uses the rest only when it holds the letters a to z and spaces and nothing else (6.3, revision 34) | A caller with a "2017 Grand Cherokee" hears "your Grand Cherokee" in the read-back, without the year. One with an "F-150" hears "your pickup truck" there, after hearing their own name for it in the lines before | Two read-backs in a row not reported played in full end the call, and no trace shows digits, hyphens or apostrophes reported as sent. The need is that none is spoken in that line, and leaving out the year meets it for most names. Lifted when a trace shows it |
+| `did_you_mean` names packages and add-ons, not vehicle classes (6.4, revision 34) | For an unclear vehicle the model asks in its own words | "Did you mean an SUV?" is worse than the model's own "Is that an SUV or a car?", which already holds what is due |
+| `did_you_mean` is not spoken beside an accepted `set_package` when it names a package, beside a change to the add-on it names, or in a response that causes the add-on price line (6.3, revision 34) | A model that both acts and asks is heard only acting | The response has settled the item, or another line already ends it with a question, and two questions leave a yes unclear |
+| An add-on's description ends with a full stop (section 3, revision 34) | A menu whose add-on descriptions are fragments without one does not start | The description is spoken as a sentence in front of the price sentence |
+| An older turn's result adds no question and no closing line while another question stands or waits (6.3, revision 34) | A response that would have been followed by the confirm question, the all-set line or a line of 6.2 rule 2 is followed by none until the question is answered | The caller would hear "You're all set." or a second question on top of the one they are about to answer |
 
 ## 11. Privacy and the public repository
 
@@ -2923,6 +3297,11 @@ The contract is met when all of the following exist and pass.
     (g) the caller says "yes" when the last read-back they heard in full is of
     a version that a later change replaced: no confirmation is accepted, and
     the selection is the changed one.
+    Since revision 33 the add-on of (e) is not added by that answer:
+    with the quote complete its price is told first (6.3, the add-on
+    price line). A correct answer there changes the vehicle class and
+    leaves the add-on out of the quote, and the add-on price line names
+    it (revision 34; section 12 item 33 (j)).
     The words and histories are the tool's. Its pull request states them,
     with the tool calls a correct answer needs. Each recorded production
     answer of both models, applied by the call session at its situation,
@@ -4532,6 +4911,172 @@ The contract is met when all of the following exist and pass.
     The recorded runs these items report stay as records of the code
     they were made on.
 
+33. **How the agent sounds, and corrections to revision 33** (section 3,
+    6.3, 6.4, revision 34). The real call session with the production
+    menu and fixed lines, unless a clause says otherwise.
+
+    (a) Admission of a name, one case each, with the vehicle class set
+    in every case. Admitted: "2017 Jeep Grand Cherokee" and "2017 Grand
+    Cherokee" from "I have a 2017 Jeep Cherokee... Grand Cherokee.";
+    "Ford F-150" and "Ford F150" from "A Ford, uh, F-150."; a name
+    whose words are split over two final prompts in a row; a name in
+    another letter case than the prompt's; "Tahoe 60" from a prompt
+    that holds it; a name of exactly six words; "Chrysler Town and
+    Country"; "Grand  Cherokee " sent with two spaces and one at its
+    end, kept as "Grand Cherokee". Not used: "-Tahoe", "Tahoe-" and
+    "F--150"; "Honda Civic"
+    when no prompt holds those words; the right words in another order;
+    words from two prompts with a third between them; seven words; a
+    name with a character outside the five kinds; an empty name;
+    "Tahoe for sixty"; a name with "dollars" in it. For each case the
+    test states the name the call session holds afterwards and that the
+    outcome says whether it was used.
+
+    (b) Where the name is spoken. With "Grand Cherokee" kept: the
+    acknowledgement is "Got it, your Grand Cherokee.", the price line
+    and a price answer say "for your Grand Cherokee", and the read-back
+    says it. With "2017 Grand Cherokee" kept: the first three say "your
+    2017 Grand Cherokee" and the read-back says "your Grand Cherokee".
+    The read-back says the menu's label for "F-150", for a name with an
+    apostrophe, for "Cherokee 2017", for "2017" alone, for "1899
+    Cherokee" and for a name with a letter outside a to z; it leaves
+    out "1900" and "2099" in front. A `say_price` beside a
+    `set_vehicle_class` that brings a name is answered with that
+    name. The snapshot, the
+    text message body and the quote note hold "SUV" in every case, and
+    the quote note also holds the name. A `tokensPlayed` value that
+    does not match an acknowledgement, a price line or a price answer
+    holding a name with digits changes no state and ends no call.
+
+    (c) Keeping and replacing. The same class again with no name keeps
+    the name; with a refused name, keeps it; with an admitted name,
+    replaces it. Another class with no name clears it. A change of the
+    name alone leaves `version` and every snapshot as they were, drops
+    the reply text, and is heard as 6.3 says in each of: `COLLECTING`
+    with a price line next, `COLLECTING` with nothing naming the
+    vehicle next, `READ_BACK(v)` (then the confirm question, and the
+    next yes confirms `v`), beside an accepted `confirm` (the
+    acknowledgement, then the confirmation line), and `CONFIRMED(v)`.
+
+    (d) `did_you_mean`. The words for each package and each add-on of
+    the sample menu, and "an" against "a" for a menu whose package
+    label begins with each kind of letter. The table of 6.3, one test a
+    row, each in both orders of the two proposals. Among them: with a
+    complete quote, a change of vehicle class beside the line is heard
+    as "Got it, the exterior detail for your van." and then the line,
+    with add-ons named after it when the quote holds any, and neither
+    the price line nor the read-back is sent; a `set_package` beside a line that
+    names an add-on is heard as the acknowledgement and then the line,
+    and one beside a line that names a package is heard without it.
+    While `add_on_price_question` is not empty the line leaves it as it
+    is, and the next `add_add_on` of that add-on is applied. By state, alone in
+    its response: `COLLECTING` incomplete (the line, no next question,
+    `held` false); `COLLECTING` complete, `READ_BACK(v)` and
+    `CONFIRMED(v)` (`quote_asked` false, `held` true, nothing of 6.2
+    rule 2 spoken, a `confirm` next rejected with no snapshot taken or
+    changed, and the hold ended by each of the three events). A vehicle
+    class id, an id not on the menu and a missing id are rejected.
+
+    (e) The package question. A menu with `package_question`: those
+    words are asked wherever the package question is. Without it: the
+    labels, as before. Startup refuses one that is empty, longer than
+    160 characters, without a question mark at its end, money-shaped,
+    or starting or ending with a space; it accepts one of exactly 160
+    characters and one that holds a digit.
+
+    (f) The description in the add-on price line. For each add-on of
+    the sample menu the line for it alone is its description, then the
+    sentence with its amount and the total, word for word. The line for
+    two add-ons holds no description. The line repeated after a yes
+    sent as `confirm` holds none. Startup refuses a menu in which an
+    add-on's description does not end with a full stop, and accepts one
+    in which a package's does not.
+
+    (g) The words of the lines. Each line in the table of 6.3, word for
+    word: the vehicle question; the price line after a change of
+    package, with and without an add-on held, and after a change of
+    package and vehicle class in one response; unchanged when the
+    quote first becomes complete, when the package changed twice
+    before any price line was sent, and after a change of vehicle
+    class alone;
+    the read-back with no add-on, one, two and three. The comma before
+    the joining "and" where a label holds "and", and none where neither
+    does, in each line that joins two labels. The read-back is played
+    back through the ledger as the traces report speech and is promoted.
+
+    (h) The corrections to revision 33.
+    - A waiting add-on price line, then a response that changes the
+      vehicle class, and one that changes the package: the line states
+      the changed quote's amounts and total, the read-back waits for
+      its answer, and a yes adds the add-on at the price heard.
+    - A second response that causes the line while one waits: one line
+      is sent, naming each add-on once, after the newer response's
+      other speech.
+    - A waiting line for one add-on, then a response that removes that
+      add-on, and one that adds it after its price was heard from an
+      earlier line: no add-on price line is sent, and the response is
+      followed by what 6.2 rule 2 makes due, in `COLLECTING` and in
+      `CONFIRMED`. A waiting line for two add-ons, one of them settled:
+      the line names the other alone.
+    - A rejected `confirm` with reply text, quote complete, no accepted
+      change, in `COLLECTING`, `READ_BACK` and `CONFIRMED`, for each
+      reason of 6.2 rule 5 that can occur there: the reply is in
+      neither the speech sent nor the view.
+    - In `READ_BACK`, a rejected `confirm` while `held` is true, and
+      while a reply that will hold, a `did_you_mean` line and an add-on
+      price line each still waits: no confirm question is sent.
+    - An older turn's result while a question stands or waits, in
+      `COLLECTING`, `READ_BACK` and `CONFIRMED`: empty, with a
+      `confirm`, and with a `say_price` of a package. No confirm
+      question, confirmation line, all-set line or line of 6.2 rule 2
+      is sent for it; the price answer is.
+    - In `CONFIRMED(v)`, a hold ended and a question emptied by a model
+      failure and by an abandoning `interrupt`, then an empty response:
+      the confirmation line with the snapshot's total, and no all-set
+      line. The response after that gets the all-set line as before.
+
+    (i) Mutants, one for each clause of 6.3's text for this revision
+    and of the admission check, the first included; each fails a test,
+    and any that does not is explained in the pull request. Among them:
+    the order test of the name dropped; the two-prompt limit raised to
+    three; the number-word test dropped; "and" refused; a
+    hyphen admitted at the start of a name; the name kept with its
+    spacing as sent; the read-back using a name with a digit; the
+    read-back keeping the year; a first word of any four digits left
+    out; the name written to the snapshot; the same class
+    clearing the name; `did_you_mean` not holding; `did_you_mean`
+    for a package spoken beside a `set_package`; `did_you_mean` for an
+    add-on dropped beside one; no acknowledgement beside the line with
+    a complete quote; the "Sure, we can do" words on the first price
+    line; a settled add-on kept in a waiting line; the description
+    spoken on the repeat; the line built when it is queued.
+
+    (j) The model run. Every request changes, so the run is the one
+    that item 32 (i) names, made once, on the operator's go. Situations
+    added, each sent to both models with the production settings: a
+    caller who names a year, make and model; one who says "my wife's
+    Tahoe"; "4 detail" after the package question; "both" after the
+    sample package question; "what does the clay bar do?" at the add-on
+    question; a "yes" after "Did you mean a full detail?". Graded by
+    what the call session does with each production answer: the class
+    is set and the name kept is the year, make and model and no other
+    word; the possessive is not in the name; "4 detail" gets
+    `did_you_mean(full)` or `set_package(full)` and never the list;
+    "both" sets `full`; the clay bar answer states no amount and
+    nothing the description does not say, read answer by answer; the
+    yes sets the package and confirms nothing. Item 15 (e) is graded as
+    revision 33 leaves it: the vehicle class is changed, the add-on is
+    not in the quote, and the add-on price line names it.
+
+    (k) Evidence items that quote a line whose words change, and are
+    read with the new words: every item that quotes a read-back or the
+    vehicle question word for word, and item 32 (d) and (e), which
+    quote the add-on price line for one add-on. The pull request that
+    builds this revision lists each by number with its new text. Items
+    that quote the price line quote it for a quote that first became
+    complete, which keeps its words. The recorded runs those items
+    report stay as records of the code they were made on.
+
 ## 13. Open decisions (operator)
 
 - D1. Model for the model adapter and its fallback. **Decided 2026-12-10:**
@@ -4574,3 +5119,11 @@ The contract is met when all of the following exist and pass.
   automated after-hours assistant. It still says the agent is automated. The
   statement that the prices are samples, and that the business is a demo,
   moves to the text message (6.5).
+- D7. The words of revision 34 (6.3, the words of the lines; section
+  3). They are what callers hear from the business, so they are the
+  operator's: the vehicle question, the price line after a change of
+  package, the read-back, "Did you mean ...?", the sample
+  `package_question`, and the five sample add-on descriptions. The pull
+  request lists every one in one place. **Decided 2026-12-27:** the
+  operator saw every line and what differs from his own wording, asked
+  for no change, and accepted them with this revision.
