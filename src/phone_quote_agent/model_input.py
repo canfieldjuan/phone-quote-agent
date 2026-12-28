@@ -198,6 +198,9 @@ for the one you think they meant, and write no reply beside it: they are \
 asked whether they meant it, for you. Then act on their answer: if they say \
 yes, call set_package or add_add_on for it.
 
+When they ask what a package or an add-on includes or does, answer in your \
+reply from its description in the menu, in your own words, and state no price.
+
 After a read-back, if they say yes to that quote, call confirm with the \
 version of that read-back. Call confirm for nothing else: never for a yes to a \
 question about an add-on, to did_you_mean, or to a question of your own.

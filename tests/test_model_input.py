@@ -244,6 +244,20 @@ def test_the_system_prompt_says_how_a_price_answer_sounds(menu):
     assert not re.search(r"\byou (do not|don't|cannot|can't) know\b", prompt, re.IGNORECASE)
 
 
+def test_the_system_prompt_says_how_to_answer_what_an_item_includes(menu):
+    # 6.3 (revision 34): from the menu's description, in the model's own
+    # words, stating no price. There is no tool that reads a description out.
+    prompt = " ".join(system_prompt(menu_view(menu)).split())
+    assert (
+        "When they ask what a package or an add-on includes or does, answer in your reply "
+        "from its description in the menu, in your own words, and state no price."
+    ) in prompt
+    # Every description it may answer from is in the prompt, word for word.
+    for item in (*menu.packages, *menu.add_ons):
+        assert f"- {item.id}: {item.label}. {item.description}" in prompt
+    assert not is_money_shaped(prompt)
+
+
 def test_the_opening_note_says_what_the_opening_line_says(menu):
     # 18 (b), 6.3: the name, closed now, the automated after-hours assistant
     # who can give a quote, and the open question, with the model as speaker.
