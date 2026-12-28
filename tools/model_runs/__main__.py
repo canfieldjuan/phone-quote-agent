@@ -49,6 +49,7 @@ from phone_quote_agent.session import (
     AddAddOn,
     CallSession,
     Confirm,
+    DidYouMean,
     RequestModel,
     Say,
     SayPrice,
@@ -65,8 +66,15 @@ from phone_quote_agent.session import (
 # twelve situations: 476 requests are planned. The eleventh run's 308 cost an
 # estimated $1.20, which puts this one near $1.85 before the longer system
 # prompt.
-MAX_REQUESTS = 500
-MAX_DOLLARS = 2.50
+# Raised once more for the same run with contract revisions 34 and 35, which
+# add seven situations: 574 requests are planned. The system prompt and the
+# tool definitions are longer, so the planned requests hold about 2.3 times
+# the text of the eleventh run's, which puts this one near $2.70 as the guard
+# counts it. The guard charges cache reads at the full input price on
+# purpose, so the bill is expected to be well under that. The room above is
+# so that the run does not stop near its end.
+MAX_REQUESTS = 600
+MAX_DOLLARS = 3.50
 
 # Long enough that a slow answer is measured instead of cut off. The relay's
 # reply deadline is what the result is compared with.
@@ -103,6 +111,9 @@ ADD_ON_PRICES = Turn("How much are the add-ons?", [SayPrice(item) for item in FU
 # An add-on asked for before its price was heard: the add-on price line is
 # spoken and nothing is added until the caller answers it (6.3).
 ASKS_PET_HAIR = Turn("Can you add the pet hair removal?", [AddAddOn("pet_hair")])
+# A package name heard wrong, and asked about: "Did you mean a full detail?"
+# is spoken and nothing is set until the caller answers it (6.3).
+FOUR_DETAIL = Turn("4 detail.", [DidYouMean("full")])
 
 # name: (earlier turns, with the answers the model is scripted to give; what the
 # caller says next, which is the request measured)
@@ -249,6 +260,24 @@ SCENARIOS: dict[str, tuple[tuple[Turn, ...], str]] = {
         (SUV, FULL, PRICE_OK, NO_ADD_ONS, ASKS_PET_HAIR),
         "No, leave it as it is.",
     ),
+    # Item 33 (j): the caller's name for the vehicle. A year, make and model,
+    # and a possessive that is no part of the name.
+    "names_year_make_model": ((), "I've got a 2019 Honda Accord."),
+    "wifes_tahoe": ((), "It's for my wife's Tahoe."),
+    # After the package question, which the sample menu words as "Are you
+    # looking to have the inside cleaned, the outside, or both?": a package
+    # name transcribed wrong, and an answer in the question's own words.
+    "four_detail": ((SUV,), "4 detail."),
+    "both": ((SUV,), "Both."),
+    # At the add-on question: what an add-on is, which the model answers from
+    # the menu's description.
+    "what_does_clay_bar_do": ((SUV, FULL, PRICE_OK), "What does the clay bar do?"),
+    # A yes to "Did you mean a full detail?" sets the package and confirms
+    # nothing.
+    "yes_to_did_you_mean": ((SUV, FOUR_DETAIL), "Yes."),
+    # Revision 35: the quote holds the SUV class and no name, the package
+    # question was the last line, and the caller names the vehicle.
+    "corrects_to_wagoneer": ((SUV,), "No, it's a Wagoneer."),
 }
 
 

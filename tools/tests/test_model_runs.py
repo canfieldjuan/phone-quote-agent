@@ -346,9 +346,15 @@ def lines(path):
 
 
 def test_the_plan_fits_the_caps_fixed_in_code():
-    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (500, 2.50)
-    assert len(entry.plan()) == 476 <= entry.MAX_REQUESTS
-    assert len(entry.SCENARIOS) == 34
+    assert (entry.MAX_REQUESTS, entry.MAX_DOLLARS) == (600, 3.50)
+    assert len(entry.plan()) == 574 <= entry.MAX_REQUESTS
+    assert len(entry.SCENARIOS) == 41
+    # Item 33 (j): seven situations of revisions 34 and 35, each sent to two
+    # models, five times with the production settings and twice with the
+    # comparison settings.
+    added = list(entry.SCENARIOS)[34:]
+    assert len(added) == 7
+    assert sum(scenario in added for _, scenario, _, _ in entry.plan()) == 98
 
 
 def test_a_whole_run_writes_no_key_and_no_id_the_api_assigned(tmp_path, capsys):
