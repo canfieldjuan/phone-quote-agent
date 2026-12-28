@@ -8,7 +8,13 @@ from pathlib import Path
 import pytest
 
 from phone_quote_agent.menu import load_menu, parse_menu
-from phone_quote_agent.model_view import AddOnsOffered, PriceLineSpoken, Reason, SelectionView
+from phone_quote_agent.model_view import (
+    AddOnsOffered,
+    ModelReply,
+    PriceLineSpoken,
+    Reason,
+    SelectionView,
+)
 from phone_quote_agent.opening import opening_line
 from phone_quote_agent.pricing import quote
 from phone_quote_agent.session import (
@@ -894,12 +900,14 @@ def test_the_price_line_is_not_a_gate(call, proposals, reply, before):
 
 def test_a_yes_to_the_add_on_question_confirms_nothing(call):
     """Between the price line and the first read-back no quote has been read,
-    so a `confirm` there is rejected and the read-back is spoken."""
+    so a `confirm` there is rejected and the read-back is spoken. Since
+    revision 34 the reply beside it is not: it says something was confirmed."""
     _heard_question(call)
     call.say("Yes.")
     reply = "Great, you're all set."
     sent = _spoken_through(call, call.model([Confirm(call.session.version)], reply))
-    assert sent == [SpeechKind.MODEL_REPLY, SpeechKind.READ_BACK]
+    assert sent == [SpeechKind.READ_BACK]
+    assert not any(isinstance(e, ModelReply) and e.text == reply for e in call.session.view)
     assert call.session.snapshots == {}
     # The read-back has now been heard in full: only a yes after it confirms.
     assert call.session.state is State.READ_BACK

@@ -306,7 +306,7 @@ class _Plan:
     `confirm`. `meant_at`: the index of its `did_you_mean` that stands, the
     first one that names a package or an add-on. `meant`: the item that one
     names, when its line is spoken (6.3, "With other proposals of the same
-    response")."""
+    response"). `settled`: the add-ons it adds or removes."""
 
     vehicle_class: str | None
     vehicle_name: str | None
@@ -315,6 +315,7 @@ class _Plan:
     repeats: bool
     meant_at: int | None
     meant: str | None
+    settled: frozenset[str]
 
 
 class PriceLine(Enum):
@@ -380,6 +381,11 @@ class CallSession:
         self._question_since_turn = 0
         self._question_repeated = False
         self._question_at_response = False
+        self._waits_at_response = False
+        # 6.3, "After a wait that was abandoned": the wait for the turn that
+        # answered a hold or the add-on price question ended with no result,
+        # and no response has been applied since.
+        self._answer_abandoned = False
         self.turn = 0
         self.snapshots: dict[int, Snapshot] = {}
         self.handoff_reason: str | None = None
@@ -465,10 +471,7 @@ class CallSession:
         self._mark_caller_activity()
         if self._awaiting_model:
             # The interrupt abandons the request: its wait has ended (6.2 rule 2).
-            self._caller_answered()
-            self._end_hold()
-            if self._question_answered():
-                self.add_on_price_question = ()
+            self._wait_ended()
         self.turn += 1
         self._awaiting_model = False
         self._utterance_open = True
@@ -521,7 +524,10 @@ class CallSession:
         self._held_at_response = self.held
         self._asked_at_response = self.quote_asked
         self._question_at_response = bool(self.add_on_price_question)
-        hold_ended = self._end_hold()
+        # The first response applied after a wait that was abandoned counts
+        # as the one that ended the hold or emptied the question.
+        hold_ended = self._end_hold() or self._answer_abandoned
+        self._answer_abandoned = False
         answers_question = self._question_answered()
         lines: list[Queued] = []
         accepted: list[RecordedProposal] = []
@@ -531,6 +537,7 @@ class CallSession:
         # response, so it does not depend on the order of its proposals.
         complete_before = self._form.selection.is_complete
         plan = self._plan(proposals, complete_before)
+        carried = self._settle_waiting_line(plan)
         if plan.vehicle_class != self._form.selection.vehicle_class:
             # Every amount changes with the vehicle class: before any
             # proposal of the response is tested, wherever the change stands.
@@ -626,7 +633,11 @@ class CallSession:
             # causes the add-on price line. Each reply may say that something
             # was confirmed or added (6.3).
             queued_before = len(self._queue)
-            unconfirmed = another_question or (confirm_rejected and self.state is State.READ_BACK)
+            # "The reply beside any rejected `confirm`" (revision 34): in
+            # every state, while the selection is complete.
+            unconfirmed = another_question or (
+                confirm_rejected and self._form.selection.is_complete
+            )
             declined_only = bool(accepted_names) and all(
                 name is ProposalName.DECLINE_OFF_MENU for name in accepted_names
             )
@@ -664,6 +675,10 @@ class CallSession:
                 # their next yes is still an answer about the add-on.
                 self.add_on_price_question = ()
                 question_emptied = True
+            if line_add_ons:
+                # 6.3, "A line that waits": the line that waited was taken
+                # out, and this one names its add-ons first, each once.
+                line_add_ons = tuple(dict.fromkeys((*carried, *line_add_ons)))
             # 6.3, "Held": a spoken reply that asks, or a `did_you_mean`
             # line, with nothing left to collect, holds what 6.2 rule 2 makes
             # due until they answer it.
@@ -767,9 +782,7 @@ class CallSession:
                 # asks holds instead, and so does one still unanswered or
                 # still waiting to be sent: the result of a turn that began
                 # before it was sent puts no second question on top of it.
-                holding = self.held or any(
-                    item.holds or item.kind is SpeechKind.ADD_ON_PRICE_LINE for item in self._queue
-                )
+                holding = self.held or self._question_waits()
                 if not holding and (confirm_rejected or silent or renamed or not self.quote_asked):
                     self._queue.append(
                         Queued(SpeechKind.CONFIRM_QUESTION, self._lines.confirm_question, None)
@@ -779,6 +792,9 @@ class CallSession:
                 and confirmed is None
                 and not line_add_ons
                 and meant is None
+                # 6.3, "An older turn's result": no closing line is put on
+                # top of a question that stands or still waits to be sent.
+                and not (self.held or self.add_on_price_question or self._question_waits())
             ):
                 if another_question or ((hold_ended or question_emptied) and silent):
                     # After a yes to another question "you're all set" would
@@ -797,6 +813,33 @@ class CallSession:
                     self._queue.append(Queued(SpeechKind.ALL_SET, self._all_set, None))
         self._pump()
         return self._drain()
+
+    def _question_waits(self) -> bool:
+        """Speech that will put a question of its own to the caller still
+        waits to be sent: a reply that will hold, a `did_you_mean` line or an
+        add-on price line."""
+        return any(item.holds or item.kind is SpeechKind.ADD_ON_PRICE_LINE for item in self._queue)
+
+    def _settle_waiting_line(self, plan: _Plan) -> tuple[str, ...]:
+        """6.3, "A line that waits", before the response is applied. An add-on
+        the response adds or removes is taken out of a waiting add-on price
+        line, and the line is dropped when none is left. When the response
+        causes a line of its own the waiting one is taken out, so two never
+        wait together; its add-ons are returned for the new line to name
+        first. Then `_waits_at_response` is read: a response that dropped
+        the line is treated as if none had waited."""
+        carried: tuple[str, ...] = ()
+        for at, item in enumerate(self._queue):
+            if isinstance(item.event, AddOnPriceLineSpoken):
+                kept = tuple(a for a in item.event.add_ons if a not in plan.settled)
+                if not kept or plan.asked or plan.repeats:
+                    del self._queue[at]
+                    carried = kept
+                else:
+                    self._queue[at] = item._replace(event=AddOnPriceLineSpoken(kept))
+                break
+        self._waits_at_response = self._question_waits()
+        return carried
 
     def _plan(self, proposals: Sequence[object], complete_before: bool) -> _Plan:
         """Read a response before it is applied, on a copy of the quote form.
@@ -895,6 +938,7 @@ class CallSession:
             repeats,
             None if meant_at is None else meant_at[0],
             meant,
+            frozenset(item for item in settled if isinstance(item, str)),
         )
 
     def _can_be_meant(self, item: object) -> bool:
@@ -989,7 +1033,7 @@ class CallSession:
             self._request_model()
         else:
             # The model-failure row ends the wait for this turn (6.2 rule 2).
-            self._caller_answered()
+            self._wait_ended()
             # The line owed for attempt 1 may still be waiting behind earlier
             # speech. The caller hears it before the hand-off (section 7).
             owed = SpeechKind.ONE_MOMENT in (kind for kind, *_ in self._queue)
@@ -1144,6 +1188,9 @@ class CallSession:
         if (
             self._held_at_response
             or self._question_at_response
+            # "An older turn's result": a question that still waits to be
+            # sent is the next thing put to them, and this is not its answer.
+            or self._waits_at_response
             or plan.asked
             or (self.state is State.READ_BACK and not self._asked_at_response)
         ):
@@ -1358,6 +1405,19 @@ class CallSession:
             self.price_line = PriceLine.SETTLED
         if self.add_on_offer is AddOnOffer.ASKED:
             self.add_on_offer = AddOnOffer.SETTLED
+
+    def _wait_ended(self) -> None:
+        """The wait for a model result has ended with no result, by the
+        model-failure row or by an interrupt that abandons the request. A
+        hold ends and the add-on price question is emptied as a response for
+        the turn would have done (6.3), and nothing was spoken for it."""
+        self._caller_answered()
+        ended = self._end_hold()
+        if self._question_answered():
+            self.add_on_price_question = ()
+            ended = True
+        if ended:
+            self._answer_abandoned = True
 
     def _end_hold(self) -> bool:
         """The wait for a model result has ended (6.2 rule 2), for a turn
