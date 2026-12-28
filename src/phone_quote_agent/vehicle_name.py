@@ -1,10 +1,13 @@
-"""The caller's name for the vehicle: contract section 6.3, revision 34.
+"""The caller's name for the vehicle: contract section 6.3, revisions 34 and 35.
 
 The model may pass the year, make and model the caller said beside the vehicle
 class. `admit_name` is the one check that decides whether such a name is kept:
 it must be made of words the caller said in this call, so the model can choose
-among their words and cannot write a name. `read_back_name` is what the
-read-back says of a kept name, where no digit, hyphen or apostrophe is spoken.
+among their words and cannot write a name. Beside the name the call already
+holds it also keeps a year alone, or a corrected year, as that year and the
+held name. `read_back_name` is what the read-back says of a kept name, where
+no digit, hyphen or apostrophe is spoken, and `read_back_says` is whether that
+is the whole name.
 """
 
 from __future__ import annotations
@@ -55,22 +58,64 @@ def _in_order(words: Sequence[str], heard: Sequence[str]) -> bool:
     return all(word in rest for word in words)
 
 
-def admit_name(name: str, prompts: Sequence[str]) -> str | None:
+def _well_formed(kept: str) -> bool:
+    """Every test of a name that does not read the caller's prompts."""
+    words = _words(kept)
+    return (
+        _joiners_stand_between(kept)
+        and 1 <= len(words) <= MAX_WORDS
+        and not is_money_shaped(kept)
+        and not any(word in _REFUSED_WORDS for word in words)
+    )
+
+
+def _without_year(held: str) -> list[str]:
+    """The held name's words without its year: its first word when that is a
+    year, and otherwise its last word when that is one."""
+    words = held.split(" ")
+    if _YEAR.fullmatch(words[0]):
+        return words[1:]
+    if _YEAR.fullmatch(words[-1]):
+        return words[:-1]
+    return words
+
+
+def _with_new_year(kept: str, held: str) -> str | None:
+    """ "A year alone, or a corrected year" (revision 35): the new year and
+    then the held name without its year, when `kept` is a year alone or a year
+    followed by exactly those words, compared without case. None for any other
+    name, which is judged as a name is."""
+    year, *rest = kept.split(" ")
+    if not _YEAR.fullmatch(year):
+        return None
+    held_rest = _without_year(held)
+    if rest and [word.casefold() for word in rest] != [word.casefold() for word in held_rest]:
+        return None
+    return " ".join([year, *held_rest])
+
+
+def admit_name(name: str, prompts: Sequence[str], *, held: str | None = None) -> str | None:
     """The name as it is kept, or None when it is not used.
 
-    `prompts` are the final prompts of this call, oldest first.
+    `prompts` are the final prompts of this call, oldest first. `held` is the
+    name the call holds when the name comes for the vehicle class the quote
+    already holds, and None otherwise.
     """
     kept = " ".join(name.split())
     if not all(_is_name_character(ch) for ch in name):
         return None
-    if not _joiners_stand_between(kept):
+    heard = [_words(prompt) for prompt in prompts]
+    if held is not None:
+        corrected = _with_new_year(kept, held)
+        if corrected is not None:
+            # The year must be a word they said. The rest was admitted when
+            # it was said. Over six words, the name is not used.
+            year = corrected.partition(" ")[0]
+            said = any(year in prompt for prompt in heard)
+            return corrected if said and _well_formed(corrected) else None
+    if not _well_formed(kept):
         return None
     words = _words(kept)
-    if not 1 <= len(words) <= MAX_WORDS:
-        return None
-    if is_money_shaped(kept) or any(word in _REFUSED_WORDS for word in words):
-        return None
-    heard = [_words(prompt) for prompt in prompts]
     for first in range(len(heard)):
         for count in range(1, MAX_PROMPTS + 1):
             together = [word for prompt in heard[first : first + count] for word in prompt]
@@ -96,3 +141,9 @@ def read_back_name(name: str) -> str | None:
     first, _, rest = name.partition(" ")
     spoken = rest if _YEAR.fullmatch(first) else name
     return spoken if _READ_BACK.fullmatch(spoken) else None
+
+
+def read_back_says(name: str) -> bool:
+    """The read-back says this name whole, so it can acknowledge a change of
+    the name alone (6.3, revision 35). The same check decides both."""
+    return read_back_name(name) == name
