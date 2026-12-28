@@ -109,6 +109,12 @@ FIXED_LINE_NOTES: Mapping[str, str] = {
 
 UNNAMED_CALL_NOTE = "A tool call in your last reply named no tool you have, and was rejected: {}."
 
+# 6.3, the caller's name for the vehicle: what the result of an accepted
+# `set_vehicle_class` adds when it brought a name. Fixed words; the name
+# itself is in the quote note, never in a tool result.
+NAME_USED_NOTE = "the name was used"
+NAME_NOT_USED_NOTE = "the name was not used: a name must be words they said"
+
 
 def system_prompt(view: MenuView) -> str:
     """The instructions and the menu, from the menu view alone."""
@@ -152,6 +158,12 @@ from the menu. Call a tool only for what they have just asked for: never set \
 again a part the quote already holds as they want it, and never add an add-on \
 they did not ask for. When the quote has no vehicle class yet and your reply \
 asks them something, ask what vehicle they have.
+
+When they say the year, make or model of their vehicle, pass it to \
+set_vehicle_class as spoken_name: the year, make and model only, in the words \
+they used, and no other word, such as "my" or whose it is. Their vehicle is \
+then called that when prices and the read-back are said for you. A tool \
+result says when a name was not used: a name must be words they said.
 
 When the quote first has a vehicle class and a package, its price is said for \
 you, and then the extras that go with that package are offered for you. Do not \
@@ -234,8 +246,9 @@ def render(events: Iterable[ViewEvent], menu: MenuView) -> list[Message]:
                 # braces in it are text.
                 note = FIXED_LINE_NOTES[line].format(business_name=menu.business_name)
                 add("user", [_text(f"({note})")])
-            case CurrentQuote(selection=selection):
-                add("user", [_text(f"(The quote now holds: {_parts(selection, labels)}.)")])
+            case CurrentQuote(selection=selection, vehicle_name=vehicle_name):
+                parts = _parts(selection, labels, vehicle_name)
+                add("user", [_text(f"(The quote now holds: {parts}.)")])
             case QuoteRead(version=version, selection=selection):
                 note = (
                     f"(You read the quote back to them as version {version}: "
@@ -313,6 +326,9 @@ def _response(
         result: Block = {"type": "tool_result", "tool_use_id": call_id}
         if outcome.accepted:
             result["content"] = f"accepted: {outcome.reason.value}"
+            if outcome.name_used is not None:
+                note = NAME_USED_NOTE if outcome.name_used else NAME_NOT_USED_NOTE
+                result["content"] += f"; {note}"
         else:
             result["content"] = outcome.reason.value
             result["is_error"] = True
@@ -320,16 +336,26 @@ def _response(
     return calls, results + unnamed
 
 
-def _parts(selection: SelectionView, labels: Mapping[str, str]) -> str:
+def _parts(
+    selection: SelectionView, labels: Mapping[str, str], vehicle_name: str | None = None
+) -> str:
     """Each part of a selection by label and menu id. Built from ids and menu
-    labels only, and a money-shaped label is refused at menu load (6.3)."""
+    labels only, and a money-shaped label is refused at menu load (6.3). The
+    current-quote note adds the caller's name for the vehicle after the
+    label, as words they used: it is admitted from their own speech, and is
+    never money-shaped (revision 34)."""
 
     vehicle = selection.vehicle_class
     package = selection.package
     add_ons = ", ".join(_named(item_id, labels) for item_id in selection.add_ons) or "none"
+    in_the_menu = "not set"
+    if vehicle is not None:
+        in_the_menu = _named(vehicle, labels)
+        if vehicle_name is not None:
+            in_the_menu += f', which they called "{vehicle_name}"'
     return "; ".join(
         [
-            f"vehicle class {_named(vehicle, labels) if vehicle is not None else 'not set'}",
+            f"vehicle class {in_the_menu}",
             f"package {_named(package, labels) if package is not None else 'not set'}",
             f"add-ons {add_ons}",
         ]

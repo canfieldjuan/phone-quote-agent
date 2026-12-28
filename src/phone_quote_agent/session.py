@@ -412,7 +412,9 @@ class CallSession:
         # The current quote, just before the caller's words (6.3). The request
         # is made from this view at once, and only its response can change
         # the selection.
-        self.view.append(CurrentQuote(self._selection_view(self._form.selection)))
+        self.view.append(
+            CurrentQuote(self._selection_view(self._form.selection), self.vehicle_name)
+        )
         self.view.append(CallerSpeech(self.turn, text))
         self._request_model()
         return self._drain()

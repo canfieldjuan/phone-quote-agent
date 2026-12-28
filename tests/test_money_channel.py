@@ -167,6 +167,9 @@ def test_no_event_type_has_a_field_for_an_amount():
             assert field.type in (
                 "int",
                 "str",
+                # The caller's name for the vehicle: their own words, admitted
+                # by a check that refuses money words and number words.
+                "str | None",
                 "bool",
                 # Whether a name was used, or none was sent: no amount.
                 "bool | None",

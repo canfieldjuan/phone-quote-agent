@@ -117,9 +117,12 @@ class SelectionView:
 
 @dataclass(frozen=True, slots=True)
 class CurrentQuote:
-    """What the quote holds, recorded just before each caller speech event."""
+    """What the quote holds, recorded just before each caller speech event.
+    `vehicle_name` is the caller's name for the vehicle, when the call holds
+    one: words they said in this call (6.3, revision 34)."""
 
     selection: SelectionView
+    vehicle_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

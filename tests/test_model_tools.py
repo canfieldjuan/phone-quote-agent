@@ -38,8 +38,9 @@ def definitions(menu):
 
 
 def argument_schema(definition):
-    [schema] = definition["input_schema"]["properties"].values()
-    return schema
+    """The schema of the tool's one required argument."""
+    [name] = definition["input_schema"]["required"]
+    return definition["input_schema"]["properties"][name]
 
 
 def test_the_tools_are_the_proposals_of_6_4(menu):
@@ -67,8 +68,50 @@ def test_every_tool_is_strict_and_closed(menu):
         assert definition["strict"] is True, definition["name"]
         assert schema["type"] == "object"
         assert schema["additionalProperties"] is False
-        assert schema["required"] == list(schema["properties"])
+        # A model on the strict decoder writes properties in schema order and
+        # cannot go back to one it skipped, so an optional one comes last.
+        names = list(schema["properties"])
+        assert schema["required"] == names[: len(schema["required"])]
         assert definition["description"].strip()
+
+
+def test_the_one_optional_argument_is_the_callers_name_for_the_vehicle(menu):
+    """6.4, revision 34. Every argument not required is counted against the
+    strict decoder's limit on optional parameters, so the list is pinned."""
+    optional = [
+        (definition["name"], name)
+        for definition in tool_definitions(menu_view(menu))
+        for name in definition["input_schema"]["properties"]
+        if name not in definition["input_schema"]["required"]
+    ]
+    assert optional == [("set_vehicle_class", "spoken_name")]
+    tool = definitions(menu)["set_vehicle_class"]["input_schema"]
+    assert list(tool["properties"]) == ["id", "spoken_name"]
+    assert tool["required"] == ["id"]
+    # The schema says only that it is text (6.3, "Admission").
+    name = tool["properties"]["spoken_name"]
+    assert set(name) == {"type", "description"}
+    assert name["type"] == "string"
+    assert not is_money_shaped(name["description"])
+
+
+def test_a_name_sent_with_the_vehicle_class_reaches_the_proposal_as_sent():
+    assert decode("set_vehicle_class", {"id": "suv", "spoken_name": "Grand  Cherokee "}) == (
+        SetVehicleClass("suv", "Grand  Cherokee ")
+    )
+    assert decode("set_vehicle_class", {"id": "suv"}) == SetVehicleClass("suv")
+    assert decode("set_vehicle_class", {"id": "suv"}).spoken_name is None
+    # Never repaired: what is not text is the call session's to refuse.
+    assert decode("set_vehicle_class", {"id": "suv", "spoken_name": 2017}) == (
+        SetVehicleClass("suv", 2017)
+    )
+    assert decode("set_vehicle_class", {"spoken_name": "Grand Cherokee"}) == (
+        SetVehicleClass(None, "Grand Cherokee")
+    )
+    # No other tool takes one.
+    assert decode("set_package", {"id": "full", "spoken_name": "Grand Cherokee"}) == (
+        SetPackage("full")
+    )
 
 
 def test_id_fields_are_the_menu_ids_in_menu_order(menu):
