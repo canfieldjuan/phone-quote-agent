@@ -60,6 +60,17 @@ REPLY = "Sure, I've updated that for you!"
         ("2017 a b c d e", "2018", ["2017 a b c d e", A_2018], "2018 a b c d e"),
         # A hyphen in the held name stays as it was kept.
         ("Ford F-150", "2018", ["A Ford F-150.", A_2018], "2018 Ford F-150"),
+        # The two are compared word by word: "F150" and "F-150" are the same
+        # two words, and the held name's own spelling is the one kept.
+        ("2017 Ford F-150", "2018 Ford F150", ["A 2017 Ford F-150.", A_2018], "2018 Ford F-150"),
+        ("2017 Ford F-150", "2018 ford f 150", ["A 2017 Ford F-150.", A_2018], "2018 Ford F-150"),
+        ("2017 Ford F150", "2018 Ford F-150", ["A 2017 Ford F150.", A_2018], "2018 Ford F150"),
+        (
+            "2017 Mercedes-Benz",
+            "2018 Mercedes Benz",
+            ["A 2017 Mercedes-Benz.", A_2018],
+            "2018 Mercedes-Benz",
+        ),
     ],
 )
 def test_a_year_beside_the_held_name_is_kept_as_the_year_and_that_name(held, name, prompts, kept):
@@ -78,6 +89,12 @@ def test_a_year_beside_the_held_name_is_kept_as_the_year_and_that_name(held, nam
         ("a b c d e f", "2018 a b c d e f", ["a b c d e f", A_2018]),
         # A character outside the five kinds.
         ("2017 Grand Cherokee", "2018\tGrand Cherokee", [JEEP, A_2018]),
+        # A hyphen with nothing on one side, beside the year.
+        ("2017", "2018 -", ["A 2017.", A_2018]),
+        ("2017 Ford F-150", "2018 Ford F-150-", ["A 2017 Ford F-150.", A_2018]),
+        # Other digits are other words.
+        ("2017 Ford F-150", "2018 Ford F-15 0", ["A 2017 Ford F-150.", A_2018]),
+        ("2017 Ford F-150", "2018 Ford F-1500", ["A 2017 Ford F-150.", A_2018]),
     ],
 )
 def test_a_year_that_cannot_be_kept_is_not_used(held, name, prompts):
@@ -220,6 +237,39 @@ def test_the_plan_and_the_applied_name_agree_on_a_corrected_year():
         [SayPrice("full"), SetVehicleClass("suv", "2018")],
         caller_text=A_2018 + " How much is the full detail?",
     )
+    assert (
+        K.PRICE,
+        "Full detail for your 2018 Grand Cherokee is one hundred seventy dollars.",
+    ) in heard(says)
+
+
+def test_the_other_spelling_of_the_held_name_still_corrects_the_year():
+    """Driven in review: the call holds "2017 Ford F-150", the caller says
+    "Sorry, it's a 2018.", and the model sends "2018 Ford F150"."""
+    call = Call()
+    call.turn([SetVehicleClass("truck", "2017 Ford F-150")], caller_text="It's a 2017 Ford F-150.")
+    assert call.session.vehicle_name == "2017 Ford F-150"
+    call.turn([SetVehicleClass("truck", "2018 Ford F150")], caller_text=A_2018)
+    assert call.session.vehicle_name == "2018 Ford F-150"
+    says = call.turn([SetPackage("exterior")])
+    [price_line] = [text for kind, text in heard(says) if kind is K.PRICE_LINE]
+    assert "for your 2018 Ford F-150 is " in price_line
+    assert not said_or_shown(call, "2017 Ford F-150 is")
+
+
+def test_a_later_proposal_reads_the_name_the_earlier_ones_of_its_response_leave():
+    from phone_quote_agent.session import SayPrice
+
+    call = Call()
+    says = call.turn(
+        [
+            SetVehicleClass("suv", "Grand Cherokee"),
+            SetVehicleClass("suv", "2018"),
+            SayPrice("full"),
+        ],
+        caller_text="A Grand Cherokee, a 2018. How much is the full detail?",
+    )
+    assert call.session.vehicle_name == "2018 Grand Cherokee"
     assert (
         K.PRICE,
         "Full detail for your 2018 Grand Cherokee is one hundred seventy dollars.",
