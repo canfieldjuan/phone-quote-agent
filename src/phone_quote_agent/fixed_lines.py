@@ -12,17 +12,13 @@ from __future__ import annotations
 from phone_quote_agent.session import Lines
 
 FIXED_LINES = Lines(
-    # 6.4 decline_off_menu, first form: it cannot quote that, the current quote
-    # is unchanged, and a person can help if the caller wants.
-    off_menu=(
-        "I can't give a price for that here, and your current quote hasn't changed. "
-        "A person can help with that if you'd like."
-    ),
+    # 6.4 decline_off_menu, first form: it cannot quote that, and the current
+    # quote is unchanged. Neither form offers a person: none can be reached
+    # (6.6, revision 32 part B).
+    off_menu="I can't give a price for that here, and your current quote hasn't changed.",
     # 6.4 decline_off_menu, second form, for a response that also changed the
     # quote: the same without a word on whether the quote changed.
-    off_menu_changed=(
-        "I can't give a price for that here. A person can help with that if you'd like."
-    ),
+    off_menu_changed="I can't give a price for that here.",
     # 6.2a and 6.6, the trouble line: the closing line for `read_back_failed`
     # and `agent_unavailable`. The line is having trouble; please call again.
     read_back_failed="Sorry, this line is having trouble. Please call again.",

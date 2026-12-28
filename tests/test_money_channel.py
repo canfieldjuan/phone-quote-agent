@@ -90,7 +90,7 @@ class Call:
             Lines(
                 off_menu=OFF_MENU,
                 off_menu_changed=OFF_MENU_CHANGED,
-                read_back_failed="A person will help you.",
+                read_back_failed="Please call again.",
                 cannot_help="Sorry, I cannot help further on this call.",
                 no_one_available="No one is available right now.",
                 confirm_question="Is that quote right?",

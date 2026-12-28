@@ -116,7 +116,7 @@ def test_the_opening_line_is_not_configuration():
 def _session(menu) -> CallSession:
     lines = Lines(
         off_menu="Off menu.",
-        off_menu_changed="I can't quote that. A person can help.",
+        off_menu_changed="I can't quote that.",
         read_back_failed="Trouble.",
         cannot_help="Sorry, I cannot help further on this call.",
         no_one_available="No one is available right now.",

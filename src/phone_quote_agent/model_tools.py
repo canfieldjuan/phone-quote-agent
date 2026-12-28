@@ -123,16 +123,16 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         ProposalName.DECLINE_OFF_MENU,
-        "They asked for something the menu does not cover. They are told it "
-        "cannot be quoted here, that their current quote is unchanged, "
-        "and that a person can help.",
+        "They asked for something the menu does not cover. They are told it cannot be quoted here.",
         DeclineOffMenu,
     ),
     Tool(
         ProposalName.REQUEST_HANDOFF,
-        "Hand the call to a person. caller_asked: they asked for a person or "
-        "accepted the offer of one. cannot_understand: you cannot make progress "
-        "with them.",
+        "No person can be reached on this call, and you offer none. "
+        "caller_asked: they asked for a person; they are told that no one is "
+        "available and that you can still help with their quote. "
+        "cannot_understand: you cannot make progress with them; they are asked "
+        "to call again.",
         RequestHandoff,
         "reason",
         lambda view: {"type": "string", "enum": sorted(MODEL_HANDOFF_REASONS)},
